@@ -2795,7 +2795,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "openpics-ai"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "openpics-core",
@@ -2810,7 +2810,7 @@ dependencies = [
 
 [[package]]
 name = "openpics-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "openpics-ai",
  "openpics-core",
@@ -2832,7 +2832,7 @@ dependencies = [
 
 [[package]]
 name = "openpics-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "proptest",
@@ -2843,7 +2843,7 @@ dependencies = [
 
 [[package]]
 name = "openpics-gpu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "naga",
@@ -2856,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "openpics-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "image",
@@ -2870,7 +2870,7 @@ dependencies = [
 
 [[package]]
 name = "openpics-ops"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cosmic-text",
  "criterion",
@@ -2882,7 +2882,7 @@ dependencies = [
 
 [[package]]
 name = "openpics-showcase"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "openpics-app",

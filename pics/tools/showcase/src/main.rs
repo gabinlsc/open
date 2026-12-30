@@ -40,7 +40,7 @@ fn dump(ctx: &mut Ctx, name: &str, s: &Session) {
     let scene = serde_json::json!({
         "snapshot": snap,
         "keymap": s.keymap_dto(),
-        "status": { "version": "0.1.0", "portable": false, "gpuError": null, "theme": theme },
+        "status": { "version": "0.2.0", "portable": false, "gpuError": null, "theme": theme },
     });
     std::fs::write(ctx.out.join(format!("{name}.json")), serde_json::to_vec(&scene).unwrap()).unwrap();
     let state = s.render_state();
@@ -123,7 +123,7 @@ fn text(s: &mut Session, at: (f64, f64), content: &str, size: f32, color: &str, 
     let id = s.text_add(at.0, at.1).unwrap();
     let dto = TextDto {
         text: content.into(),
-        font: String::new(),
+        font: "Onest".into(), // police de la marque ; sans elle, le moteur prend la police par défaut
         size,
         color: color.into(),
         bold,
@@ -176,18 +176,18 @@ fn main() {
     s.fit().unwrap();
     s.set_tool(Tool::ShapeRect);
     drag(&mut s, (0.0, 0.0), (1600.0, 1000.0));
-    shape_style(&mut s, Some(("#2447d6", 1.0)), None);
+    shape_style(&mut s, Some(("#5e2370", 1.0)), None);
     s.set_tool(Tool::ShapeEllipse);
-    drag(&mut s, (980.0, 120.0), (1480.0, 620.0));
-    shape_style(&mut s, Some(("#ffffff", 0.14)), None);
-    drag(&mut s, (1100.0, 560.0), (1380.0, 840.0));
+    drag(&mut s, (1070.0, 110.0), (1470.0, 510.0));
+    shape_style(&mut s, Some(("#ffc93c", 1.0)), None);
+    drag(&mut s, (1190.0, 580.0), (1450.0, 840.0));
     shape_style(&mut s, None, Some(("#ffffff", 8.0)));
     s.set_tool(Tool::ShapeRoundedRect);
-    drag(&mut s, (120.0, 700.0), (560.0, 780.0));
+    drag(&mut s, (120.0, 690.0), (530.0, 784.0));
     shape_style(&mut s, Some(("#ffffff", 1.0)), None);
     text(&mut s, (120.0, 250.0), "OpenPics", 190.0, "#ffffff", true);
-    text(&mut s, (126.0, 470.0), "L'éditeur d'images libre, local et sans compromis.", 46.0, "#dbe4ff", false);
-    text(&mut s, (156.0, 716.0), "Gratuit · GPLv3", 40.0, "#2447d6", true);
+    text(&mut s, (126.0, 470.0), "L'éditeur d'images libre et local.", 46.0, "#ecdcf2", false);
+    text(&mut s, (160.0, 708.0), "Libre et gratuit", 44.0, "#5e2370", true);
     dump(&mut ctx, "04-vector", &s);
 
     // 06 — plans de travail : plusieurs formats dans un même document.
@@ -242,22 +242,22 @@ fn main() {
     a.actual_size().unwrap();
     a.set_tool(Tool::ShapeRect);
     drag(&mut a, (0.0, 0.0), (1600.0, 1000.0));
-    shape_style(&mut a, Some(("#2447d6", 1.0)), None);
+    shape_style(&mut a, Some(("#5e2370", 1.0)), None);
     art(&mut ctx, "affiche-0", &a);
     a.set_tool(Tool::ShapeEllipse);
-    drag(&mut a, (980.0, 120.0), (1480.0, 620.0));
-    shape_style(&mut a, Some(("#ffffff", 0.14)), None);
-    drag(&mut a, (1100.0, 560.0), (1380.0, 840.0));
+    drag(&mut a, (1070.0, 110.0), (1470.0, 510.0));
+    shape_style(&mut a, Some(("#ffc93c", 1.0)), None);
+    drag(&mut a, (1190.0, 580.0), (1450.0, 840.0));
     shape_style(&mut a, None, Some(("#ffffff", 8.0)));
     art(&mut ctx, "affiche-1", &a);
     a.set_tool(Tool::ShapeRoundedRect);
-    drag(&mut a, (120.0, 700.0), (560.0, 780.0));
+    drag(&mut a, (120.0, 690.0), (530.0, 784.0));
     shape_style(&mut a, Some(("#ffffff", 1.0)), None);
-    text(&mut a, (156.0, 716.0), "Gratuit · GPLv3", 40.0, "#2447d6", true);
+    text(&mut a, (160.0, 708.0), "Libre et gratuit", 44.0, "#5e2370", true);
     art(&mut ctx, "affiche-2", &a);
     text(&mut a, (120.0, 250.0), "OpenPics", 190.0, "#ffffff", true);
     art(&mut ctx, "affiche-3", &a);
-    text(&mut a, (126.0, 470.0), "L'éditeur d'images libre, local et sans compromis.", 46.0, "#dbe4ff", false);
+    text(&mut a, (126.0, 470.0), "L'éditeur d'images libre et local.", 46.0, "#ecdcf2", false);
     art(&mut ctx, "affiche-4", &a);
 
     println!("terminé : {}", ctx.out.display());

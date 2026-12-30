@@ -114,7 +114,7 @@ export function App() {
   return (
     <div className="app" key={lang}>
       <header className="appbar">
-        <img className="brand" src="/favicon.svg" alt="" width={24} height={24} />
+        <img className="brand" src="/pics-blanc.svg" alt="" width={28} height={28} />
         <MenuBar />
       </header>
       {gpuError && (

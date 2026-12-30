@@ -18,11 +18,11 @@ export function defaultStyle(kind: StyleKind): StyleDto {
     case "outer_glow":
       return { kind, color: "#ffd24a", opacity: 0.8, size: 10 };
     case "stroke":
-      return { kind, color: "#2447d6", opacity: 1, size: 3, position: "outside" };
+      return { kind, color: "#5e2370", opacity: 1, size: 3, position: "outside" };
     case "color_overlay":
-      return { kind, color: "#2447d6", opacity: 1, blend: "normal" };
+      return { kind, color: "#5e2370", opacity: 1, blend: "normal" };
     case "gradient_overlay":
-      return { kind, from: "#2447d6", to: "#ffffff", angleDeg: 90, opacity: 1, blend: "normal" };
+      return { kind, from: "#5e2370", to: "#ffffff", angleDeg: 90, opacity: 1, blend: "normal" };
   }
 }
 

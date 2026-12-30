@@ -92,6 +92,7 @@ export function CanvasArea() {
   if (!hasDoc) {
     return (
       <div className="welcome">
+        <img src="/favicon.svg" alt="" width={96} height={96} />
         <h1>{tr("Bienvenue dans OpenPics")}</h1>
         <p>{tr("Créez un document ou ouvrez une image. Vous pouvez aussi glisser des fichiers dans cette fenêtre.")}</p>
         <div className="row">

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OpenPics",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "fr.glsc.open.pics",
   "mainBinaryName": "openpics",
   "build": {
@@ -35,7 +35,17 @@
     "licenseFile": "../../../LICENSE",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
     "windows": {
-      "nsis": { "installMode": "currentUser", "languages": ["French", "English"] }
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["French", "English"],
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/nsis-entete.bmp",
+        "sidebarImage": "installer/nsis-cote.bmp"
+      },
+      "wix": {
+        "bannerPath": "installer/msi-bandeau.bmp",
+        "dialogImagePath": "installer/msi-fond.bmp"
+      }
     }
   }
 }

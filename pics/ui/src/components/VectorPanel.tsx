@@ -123,7 +123,7 @@ export function ShapePanel({ layer, shape }: { layer: LayerDto; shape: ShapeDto 
         </div>
       )}
       <label className="inline">
-        <input type="checkbox" checked={shape.stroke !== null} onChange={(e) => set({ stroke: e.target.checked ? { color: "#2447d6", opacity: 1, width: 3, roundCaps: true } : null })} /> {tr("Contour")}
+        <input type="checkbox" checked={shape.stroke !== null} onChange={(e) => set({ stroke: e.target.checked ? { color: "#5e2370", opacity: 1, width: 3, roundCaps: true } : null })} /> {tr("Contour")}
       </label>
       {shape.stroke && (
         <div className="row">

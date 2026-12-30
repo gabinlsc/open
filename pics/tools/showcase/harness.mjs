@@ -45,7 +45,7 @@ const SHIM = () => {
       if (cmd === "app_status") return sc.status;
       if (cmd === "keymap_get") return sc.keymap;
       if (cmd === "recovery_list" || cmd === "ai_models" || cmd === "actions_list") return [];
-      if (cmd === "fonts_list") return ["Inter", "DejaVu Sans"];
+      if (cmd === "fonts_list") return ["Onest", "DejaVu Sans"];
       if (VOID.has(cmd)) return null;
       return sc.snapshot; // toute commande qui répond par un état renvoie l'état de la scène
     },

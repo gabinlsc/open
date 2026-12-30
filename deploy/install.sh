@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installe / met à jour open.glsc.fr SUR LE SERVEUR, depuis le dépôt public.
 #
-#   curl -fsSL https://raw.githubusercontent.com/gabinlsc/openpics/main/deploy/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/gabinlsc/open/main/deploy/install.sh | sudo bash
 #   curl -fsSL .../install.sh | sudo bash -s -- --dir /var/www/open.glsc.fr --release --nginx
 #
 # Options (variables d'environnement équivalentes entre parenthèses) :
@@ -13,7 +13,7 @@
 # Relancer le script = mettre à jour. Les téléchargements déjà publiés ne sont jamais supprimés.
 set -euo pipefail
 
-REPO="${REPO:-gabinlsc/openpics}"
+REPO="${REPO:-gabinlsc/open}"
 DIR="${DIR:-/var/www/open.glsc.fr}"
 REF="${REF:-main}"
 RELEASE=0 NGINX=0 DRY=0
@@ -72,7 +72,7 @@ if [[ $RELEASE -eq 1 ]]; then
     run install -m 0644 "$WORK/releases.json" "$DIR/pics/releases.json"
     echo "✓ version publiée installée (${#NAMES[@]} fichier(s))"
   else
-    echo "ℹ aucune release publiée pour l'instant : la page de téléchargement affichera « Bientôt »."
+    echo "ℹ aucune release publiée pour l'instant : la page de téléchargement renverra vers GitHub."
   fi
 fi
 

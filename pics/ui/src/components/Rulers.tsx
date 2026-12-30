@@ -39,7 +39,7 @@ function Ruler({ orientation, length }: { orientation: "top" | "left"; length: n
     const ink = cssVar("--ruler-ink");
     ctx.strokeStyle = ink;
     ctx.fillStyle = ink;
-    ctx.font = "10px Inter, system-ui, sans-serif";
+    ctx.font = "10px Onest, system-ui, sans-serif";
     ctx.lineWidth = 1;
     const origin = (horizontal ? view.originX : view.originY) / dpr;
     const ticks = rulerTicks(origin, view.zoom / dpr, length);

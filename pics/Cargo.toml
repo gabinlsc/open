@@ -5,7 +5,7 @@ members = ["tools/showcase", "crates/core", "crates/ops", "crates/io", "crates/g
 default-members = ["tools/showcase", "crates/core", "crates/ops", "crates/io", "crates/gpu", "crates/ai"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-only"

@@ -26,8 +26,8 @@ pub enum Theme {
 impl Theme {
     fn canvas_background(self) -> wgpu::Color {
         match self {
-            Theme::Light => wgpu::Color { r: 0.894, g: 0.906, b: 0.933, a: 1.0 },
-            Theme::Dark => wgpu::Color { r: 0.071, g: 0.094, b: 0.149, a: 1.0 },
+            Theme::Light => wgpu::Color { r: 0.902, g: 0.902, b: 0.906, a: 1.0 },
+            Theme::Dark => wgpu::Color { r: 0.082, g: 0.082, b: 0.090, a: 1.0 },
         }
     }
 
@@ -989,14 +989,14 @@ fn build_lines(frame: &FrameParams<'_>, size: (u32, u32)) -> Vec<LineVertex> {
     }
 
     if let Some(ov) = frame.overlay {
-        let blue = [0.141, 0.278, 0.839, 1.0];
+        let violet = [0.635, 0.231, 0.769, 1.0];
         let white = [1.0, 1.0, 1.0, 1.0];
         let scr = |p: (f64, f64)| {
             let v = vp.doc_to_screen(openpics_core::Vec2::new(p.0, p.1));
             [px(v.x), px(v.y)]
         };
         for seg in ov.segments.iter().take(MAX_OUTLINE_SEGMENTS) {
-            line(scr(seg[0]), scr(seg[1]), blue);
+            line(scr(seg[0]), scr(seg[1]), violet);
         }
         // Carré centré sur `c`, demi-côté `r` (px d'écran).
         let mut square = |c: [f32; 2], r: f32, color: [f32; 4]| {
@@ -1007,15 +1007,15 @@ fn build_lines(frame: &FrameParams<'_>, size: (u32, u32)) -> Vec<LineVertex> {
             line([x0, y1], [x0, y0], color);
         };
         for &h in &ov.handles {
-            square(scr(h), 2.0, blue);
+            square(scr(h), 2.0, violet);
         }
         for &a in &ov.anchors {
-            square(scr(a), 4.0, blue);
+            square(scr(a), 4.0, violet);
             square(scr(a), 3.0, white);
         }
         if let Some(sel) = ov.selected {
             for r in [1.0, 2.0, 3.0, 4.0] {
-                square(scr(sel), r, blue);
+                square(scr(sel), r, violet);
             }
         }
     }
@@ -1173,12 +1173,12 @@ mod tests {
         };
         let plain = r.render_to_rgba8(&base, (100, 100)).unwrap();
         let drawn = r.render_to_rgba8(&FrameParams { overlay: Some(&ov), ..base }, (100, 100)).unwrap();
-        let blue = |p: [u8; 4]| p[2] > 150 && p[0] < 100;
-        assert!(blue(pixel(&drawn, 100, 60, 50)), "le tracé est bleu : {:?}", pixel(&drawn, 100, 60, 50));
-        assert!(blue(pixel(&drawn, 100, 52, 20)), "la poignée est dessinée");
+        let violet = |p: [u8; 4]| p[2] > 150 && p[0] > 120 && p[1] < 100;
+        assert!(violet(pixel(&drawn, 100, 60, 50)), "le tracé est violet : {:?}", pixel(&drawn, 100, 60, 50));
+        assert!(violet(pixel(&drawn, 100, 52, 20)), "la poignée est dessinée");
         assert_eq!(pixel(&drawn, 100, 13, 47), [255, 255, 255, 255], "carré intérieur du point : blanc");
-        assert!(blue(pixel(&drawn, 100, 14, 46)), "carré extérieur du point : bleu");
-        assert!(!blue(pixel(&plain, 100, 60, 50)), "sans repères, pas de tracé");
+        assert!(violet(pixel(&drawn, 100, 14, 46)), "carré extérieur du point : violet");
+        assert!(!violet(pixel(&plain, 100, 60, 50)), "sans repères, pas de tracé");
         assert_eq!(pixel(&drawn, 100, 30, 80), pixel(&plain, 100, 30, 80), "loin des repères, l'image est inchangée");
     }
 

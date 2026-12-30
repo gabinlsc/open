@@ -65,13 +65,15 @@ function s1(t) {
   const iconX = lerp(960 - 120, x0, shift);
   const pop = E.back(seg(t, 0, 0.8));
   put($("s1icon"), { x: iconX, y: 540 - 120, s: lerp(0.5, 1, pop), o: seg(t, 0, 0.3) });
-  $("i-frame").style.strokeDashoffset = 130 * (1 - E.io3(seg(t, 0.6, 1.4)));
-  const sun = E.back(seg(t, 1.2, 1.6));
-  $("i-sun").style.transformOrigin = "26px 27px";
-  $("i-sun").style.transform = `scale(${sun})`;
-  const hill = E.out3(seg(t, 1.3, 1.9));
-  $("i-hill").style.opacity = hill;
-  $("i-hill").style.transform = `translateY(${(1 - hill) * 8}px)`;
+  // Le O se referme sur lui-même, puis ses quatre quarts tournent et deviennent Pics.
+  const versO = [180, -180, -90, 90];
+  document.querySelectorAll("#s1icon .q").forEach((q, i) => {
+    const e = E.io3(seg(t, 0.85 + i * 0.07, 1.65 + i * 0.07));
+    q.style.transformBox = "fill-box";
+    q.style.transformOrigin = "center";
+    q.style.transform = `rotate(${versO[i] * (1 - e)}deg)`;
+    if (i === 1) q.style.fill = e > 0.5 ? "#FFC93C" : "#FFFFFF";
+  });
   const wx = x0 + 240 + 56;
   put($("s1word"), { x: wx, y: 540 - 80 });
   L.letters1.forEach((el, i) => {
@@ -79,9 +81,6 @@ function s1(t) {
     put(el, { y: (1 - e) * 60, o: e });
   });
   put($("s1by"), { x: wx + 10, y: 540 + 96, o: E.out3(seg(t, 3.0, 3.6)) });
-  const g = $("s1glow");
-  put(g, { x: 510 + (iconX - 840) * 0.4, y: 90, s: 1 + Math.sin(t * 1.6) * 0.04, o: E.out3(seg(t, 0, 1.6)) * 0.5 });
-  put($("s1grid"), { y: -((t * 18) % 96), o: 0.07 });
 }
 
 function s2(t) {
@@ -109,7 +108,6 @@ function s3(t) {
 }
 
 function s4(t) {
-  rise($("s4pill"), t, 0.1, 0.5, 24);
   rise($("s4h"), t, 0.25, 0.7, 40);
   rise($("s4p"), t, 0.55, 0.7, 30);
   const e = E.out4(seg(t, 0.2, 1.0));
@@ -126,7 +124,6 @@ function s4(t) {
 }
 
 function s5(t) {
-  rise($("s5pill"), t, 0.1, 0.5, 24);
   rise($("s5h"), t, 0.25, 0.7, 40);
   rise($("s5p"), t, 0.55, 0.7, 30);
   const e = E.out4(seg(t, 0.2, 1.0));
@@ -135,11 +132,10 @@ function s5(t) {
   $("s5after").style.clipPath = r > 0 ? `circle(${r}px at 50% 58%)` : "circle(0px at 50% 58%)";
   const c = E.back(seg(t, 0.9, 1.5));
   put($("s5chip"), { s: lerp(0.85, 1, c), o: seg(t, 0.9, 1.2) });
-  $("s5chiptxt").textContent = t < 2.4 ? "Sélection du sujet" : "Arrière-plan supprimé · masque réversible";
+  $("s5chiptxt").textContent = t < 2.4 ? "Sélection du sujet" : "Arrière-plan supprimé, masque réversible";
 }
 
 function s6(t) {
-  rise($("s6pill"), t, 0.1, 0.5, 24);
   rise($("s6h"), t, 0.25, 0.7, 40);
   rise($("s6p"), t, 0.55, 0.7, 30);
   const e = E.out4(seg(t, 0.2, 1.0));
@@ -162,7 +158,6 @@ function s6(t) {
 }
 
 function s7(t) {
-  rise($("s7pill"), t, 0.1, 0.5, 24);
   rise($("s7h"), t, 0.25, 0.7, 40);
   rise($("s7p"), t, 0.55, 0.7, 30);
   const e = E.out4(seg(t, 0.2, 1.0));
@@ -188,6 +183,7 @@ function s8(t) {
 }
 
 function s9(t) {
+  put($("s9mur"), { y: -((1 - E.out3(seg(t, 0, 4.8))) * 700) });
   [...$("s9lines").children].forEach((el, i) => {
     const a = 0.2 + i * 0.5;
     const e = E.expo(seg(t, a, a + 0.7));
@@ -209,7 +205,6 @@ function s10(t) {
   const b = E.out4(seg(t, 1.6, 2.2));
   put($("s10btn"), { y: (1 - b) * 70, o: b });
   put($("s10by"), { o: E.out3(seg(t, 2.5, 3.1)) });
-  put($("s10glow"), { s: 1 + Math.sin(t * 1.3) * 0.05, o: 0.45 });
 }
 
 const UPDATERS = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10];
@@ -235,7 +230,7 @@ window.seek = (frame) => {
 window.__ready = (async () => {
   await document.fonts.ready;
   await Promise.all([...document.images].map((i) => (i.complete ? 0 : new Promise((r) => (i.onload = i.onerror = r)))));
-  await Promise.all([400, 500, 600].map((w) => document.fonts.load(`${w} 30px Inter`)).concat(document.fonts.load('700 30px "Inter Display"')));
+  await Promise.all([400, 600, 700, 800].map((w) => document.fonts.load(`${w} 30px Onest`)));
   init();
   window.seek(0);
   return true;

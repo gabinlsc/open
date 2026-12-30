@@ -1,8 +1,24 @@
-# Open
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/brand/open-logo-fond-sombre.svg"><img src="site/assets/brand/open-logo.svg" alt="Open" height="64"></picture>
 
-Suite créative libre et locale pour Windows, par [StudioGLSC](https://studio.glsc.fr).
+La suite créative libre et gratuite. Pas de compte, pas de télémétrie : tout reste sur votre ordinateur. Chaque module s'installe seul.
 
-- [`pics/`](pics/) — **OpenPics**, éditeur d'images (GPL-3.0-only)
-- [`site/`](site/) — pages statiques de `open.glsc.fr` : accueil de la suite et page de téléchargement de chaque module
+**[Télécharger sur open.glsc.fr](https://open.glsc.fr)**
 
-Le site est constitué de fichiers statiques à déposer tels quels sur le serveur. La page de téléchargement d'un module lit un fichier `releases.json` placé à côté des binaires (format dans [`pics/docs/PHASE1.md`](pics/docs/PHASE1.md)) et n'affiche aucun lien tant qu'il n'existe pas.
+![Pics, l'éditeur d'images d'Open](site/pics/captures/editeur.webp)
+
+## Les modules
+
+| | Module | Pour quoi faire | Système |
+|---|---|---|---|
+| <img src="site/assets/brand/pics-icone.svg" alt="" width="40"> | [**Pics**](pics/) (OpenPics) | Retoucher, détourer et composer des images | Windows 10 et 11 |
+
+## Le dépôt
+
+- [`pics/`](pics/) : le code de Pics (Rust, Tauri, React)
+- [`site/`](site/) : les pages de open.glsc.fr, en fichiers statiques
+- [`branding/`](branding/) : l'identité, ses règles et le script qui génère logos et icônes
+- [`deploy/`](deploy/) : la mise en ligne
+
+La page de téléchargement lit un fichier `releases.json` placé à côté des binaires (format dans [`pics/docs/PHASE1.md`](pics/docs/PHASE1.md)). S'il manque, elle renvoie vers les versions publiées sur GitHub.
+
+Licence GPL-3.0. Un projet de [StudioGLSC](https://studio.glsc.fr).

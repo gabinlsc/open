@@ -200,6 +200,14 @@ const parcours = {
     }
     for (const b of await p.locator(".tool").all()) await b.click();
     await p.calme();
+    await p.cliquer('.menubar >> text="Préférences"');
+    await p.cliquer(".menu >> text=À propos");
+    await p.click("text=Licences des composants");
+    await p.waitForFunction(() => document.querySelector(".licences")?.value.includes("U²-Net"));
+    c.vrai("version affichée", /Version \d+\.\d+\.\d+/.test(await p.textContent(".modal")));
+    if (process.env.CAPTURES) await p.screenshot({ path: path.join(process.env.CAPTURES, "a-propos.png") });
+    await p.cliquer(".modal >> text=Fermer");
+    c.egal("fenêtre refermée", await p.locator(".modal").count(), 0);
     c.egal("aucune erreur d'outil", await p.locator(".toast.error").count(), 0);
     await p.cliquer("text=Expert");
     await place("image à sa place au retour");

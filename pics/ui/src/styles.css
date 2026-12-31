@@ -386,6 +386,8 @@ input[type="color"]::-webkit-color-swatch { border: 1px solid rgba(128, 128, 128
 .modal > h2 { margin-bottom: 16px; }
 .modal.wide { width: min(740px, calc(100vw - 32px)); }
 .form { display: grid; gap: 14px; }
+.form p { margin: 0; }
+.licences { width: 100%; margin-top: 8px; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
 .form label { display: grid; gap: 4px; flex: 1; font-weight: 500; }
 .form label.inline { display: flex; align-items: center; font-weight: 400; }
 .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }

@@ -5,9 +5,9 @@
   if (!liste) return;
   // Le plus simple d'abord. Un type inconnu garde le libellé de releases.json.
   var TYPES = [
-    [/\.exe$/i, "Installeur", "Le plus simple. S’installe pour vous seul, sans droits d’administrateur."],
+    [/\.msi$/i, "Installeur", "Le plus simple. Pour tous les comptes de l’ordinateur."],
     [/\.zip$/i, "Version portable", "Rien à installer : décompressez le dossier et lancez Pics."],
-    [/\.msi$/i, "Installeur MSI", "Pour déployer Pics sur plusieurs ordinateurs."],
+    [/\.exe$/i, "Installeur sans droits d’administrateur", "Pour votre compte seulement."],
   ];
   function rang(f) { for (var i = 0; i < TYPES.length; i++) if (TYPES[i][0].test(f.name)) return i; return TYPES.length; }
   function mo(f) { return (f.size / 1048576).toFixed(1).replace(".", ",") + " Mo"; }

@@ -103,6 +103,7 @@ function s3(t) {
   const z = E.io3(seg(t, 2.1, 3.3));
   win.style.transform = `translateY(${(1 - e) * 900}px) scale(${lerp(0.94, 1, e) * lerp(1, 1.5, z)})`;
   win.style.opacity = seg(t, 0.1, 0.4);
+  $("s3expert").style.opacity = seg(t, 2.0, 2.3);
   const c = E.back(seg(t, 2.9, 3.5));
   put($("s3chip"), { s: lerp(0.8, 1, c), o: seg(t, 2.9, 3.2), y: (1 - c) * 20 });
 }

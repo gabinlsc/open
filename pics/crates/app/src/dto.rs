@@ -225,6 +225,9 @@ pub struct HistoryDto {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Snapshot {
+    /// Numéro d'ordre : une réponse et un événement peuvent se croiser, l'interface garde le plus récent.
+    #[ts(type = "number")]
+    pub seq: u64,
     pub docs: Vec<DocSummary>,
     #[ts(type = "number | null")]
     pub active_id: Option<u64>,

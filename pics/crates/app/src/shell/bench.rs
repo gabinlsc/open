@@ -1,4 +1,4 @@
-//! Banc d'essai : la vraie application (session, commandes, gestes, rendu), sans fenêtre ni WebView. `tools/banc` la sert
+//! Banc d'essai : la vraie application (session, commandes, gestes, rendu), sans fenêtre ni WebView. `tools/parcours` la sert
 //! à un navigateur, qui affiche la vraie interface.
 
 use std::sync::atomic::Ordering;

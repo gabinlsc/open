@@ -231,6 +231,7 @@ export const ACTIONS: Record<string, ActionDef> = {
   "view.compare": { label: "Comparer avec l'original", run: () => void st().run(() => api.compareSet(!st().snapshot?.comparing)), enabled: hasDoc },
   "tools.scripts": { label: "Scripts et actions…", run: () => st().setDialog({ kind: "scripts" }) },
   "file.browser": { label: "Explorateur de dossier…", run: () => st().setDialog({ kind: "browser" }) },
+  "app.about": { label: "À propos de Pics…", run: () => st().setDialog({ kind: "about" }) },
   "edit.shortcuts": { label: "Raccourcis clavier…", run: () => st().setDialog({ kind: "shortcuts" }) },
   "image.canvas": { label: "Agrandir ou réduire la toile…", run: () => st().setDialog({ kind: "canvasSize" }), enabled: hasDoc },
   "image.rotate_left": { label: "Tourner à gauche", run: () => void st().run(() => api.imageRotate(false)), enabled: hasDoc },

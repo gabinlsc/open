@@ -85,7 +85,7 @@ img,video{display:block;max-width:100%;height:auto}
 .dl li:last-child{border-bottom:2px solid var(--champ)}
 .dl span{display:block;color:var(--doux)}
 .dl .btn{min-height:50px;font-size:1.05rem}
-.aide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 64px;margin-top:44px}
+.aide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 48px;margin-top:44px}
 .aide p{margin-top:10px}
 details{margin-top:36px}summary{cursor:pointer;font-weight:700;padding:10px 0}
 code{font:500 .85em/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;background:var(--champ);padding:.15em .4em;border-radius:6px}

@@ -244,6 +244,33 @@ export function SelectOpDialog({ op }: { op: keyof typeof SELECT_OPS }) {
   );
 }
 
+/** Version, licence, et textes des composants livrés (`tools/licences.py`), lus seulement si on les demande. */
+export function AboutDialog() {
+  const close = () => useStore.getState().setDialog(null);
+  const [version, setVersion] = useState("");
+  const [licences, setLicences] = useState<string | null>(null);
+  useEffect(() => {
+    void api.status().then((s) => setVersion(s.version)).catch(() => undefined);
+  }, []);
+  const read = () => {
+    if (licences === null) void fetch("licences.txt").then((r) => r.text()).then(setLicences).catch(() => setLicences("open.glsc.fr"));
+  };
+  return (
+    <Modal title={tr("À propos de Pics")} onClose={close}>
+      <div className="form">
+        <p>{tr("Version")} {version}</p>
+        <p>{tr("Pics est un logiciel libre (GPL-3.0), un module d'Open. Rien n'est envoyé sur Internet : vos images restent sur votre ordinateur.")}</p>
+        <p>open.glsc.fr<br />github.com/gabinlsc/open</p>
+        <details onToggle={read}>
+          <summary>{tr("Licences des composants")}</summary>
+          <textarea className="licences" readOnly rows={12} value={licences ?? ""} aria-label={tr("Licences des composants")} />
+        </details>
+        <div className="actions"><button className="btn" onClick={close}>{tr("Fermer")}</button></div>
+      </div>
+    </Modal>
+  );
+}
+
 export function Dialogs() {
   const dialog = useStore((s) => s.dialog);
   if (!dialog) return null;
@@ -252,6 +279,8 @@ export function Dialogs() {
       return <NewDocumentDialog />;
     case "canvasSize":
       return <CanvasSizeDialog />;
+    case "about":
+      return <AboutDialog />;
     case "shortcuts":
       return <ShortcutsDialog />;
     case "resize":

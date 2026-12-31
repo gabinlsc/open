@@ -19,7 +19,11 @@ import type { ViewState } from "./ViewState";
  * État complet renvoyé après chaque commande : le frontend remplace son état d'un bloc, ce qui
  * évite toute dérive entre les deux côtés.
  */
-export type Snapshot = { docs: Array<DocSummary>, activeId: number | null, view: ViewState, guides: Array<GuideDto>, 
+export type Snapshot = { 
+/**
+ * Numéro d'ordre : une réponse et un événement peuvent se croiser, l'interface garde le plus récent.
+ */
+seq: number, docs: Array<DocSummary>, activeId: number | null, view: ViewState, guides: Array<GuideDto>, 
 /**
  * Calques du document actif, du plus haut au plus bas.
  */

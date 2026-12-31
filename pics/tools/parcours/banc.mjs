@@ -1,8 +1,7 @@
 // Ouvre la vraie interface branchée sur le vrai moteur (exemple `banc` de l'appli), et la pilote comme une personne.
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,8 +16,9 @@ export async function banc(port, prefs) {
   const cible = process.env.CARGO_TARGET_DIR ?? path.join(racine, "target");
   const programme = path.join(cible, "debug/examples/banc");
   if (!existsSync(programme)) throw new Error(`banc absent : ${programme} (voir tools/README.md)`);
-  const dossier = mkdtempSync(path.join(tmpdir(), "banc-"));
-  copyFileSync(programme, path.join(dossier, "banc"));
+  // Un lien, pas une copie : en mode test, le programme pèse plusieurs centaines de Mo.
+  const dossier = mkdtempSync(path.join(cible, "banc-"));
+  linkSync(programme, path.join(dossier, "banc"));
   writeFileSync(path.join(dossier, "portable"), "");
   if (prefs) {
     mkdirSync(path.join(dossier, "data"));
@@ -47,8 +47,8 @@ export async function banc(port, prefs) {
 let navigateur = null;
 
 export async function page(port, o = {}) {
-  navigateur ??= await chromium.launch();
-  const contexte = await navigateur.newContext({
+  navigateur ??= chromium.launch(); // la promesse, pas son résultat : plusieurs pages s'ouvrent à la fois
+  const contexte = await (await navigateur).newContext({
     viewport: o.taille ?? { width: 1360, height: 812 },
     locale: o.langue ?? "fr-FR",
     colorScheme: o.sombre ? "dark" : "light",
@@ -107,6 +107,6 @@ export async function page(port, o = {}) {
 }
 
 export async function finir() {
-  await navigateur?.close();
+  await (await navigateur)?.close();
   navigateur = null;
 }

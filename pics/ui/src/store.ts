@@ -7,6 +7,7 @@ export type Dialog =
   | { kind: "transform" }
   | { kind: "selectOp"; op: "feather" | "grow" | "shrink" }
   | { kind: "shortcuts" }
+  | { kind: "about" }
   | { kind: "aiModels" }
   | { kind: "palette" }
   | { kind: "recovery" }
@@ -174,6 +175,8 @@ export const useStore = create<UiState>()((set, get) => ({
 
   apply(snapshot) {
     const s = get();
+    // Un état plus ancien, arrivé en retard : le nôtre est meilleur.
+    if (s.snapshot && snapshot.seq < s.snapshot.seq) return;
     // Un essai de filtre abandonné côté cœur (autre calque, autre document) referme son panneau.
     const filter = s.filter && !snapshot.filter && s.snapshot?.filter ? null : s.filter;
     set({ snapshot, space: spaceAfter(s.space, s.snapshot, snapshot), filter });

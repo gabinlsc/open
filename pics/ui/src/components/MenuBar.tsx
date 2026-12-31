@@ -43,6 +43,7 @@ export function MenuBar() {
     { sep: true },
     { action: "view.expert", checked: expert },
     { action: "edit.shortcuts" },
+    { action: "app.about" },
   ];
   const simple: Menu[] = [
     {

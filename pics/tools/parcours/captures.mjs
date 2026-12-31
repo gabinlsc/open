@@ -17,6 +17,7 @@ const texte = async (p, mots, taille, couleur, y) => {
   await p.moteur("text_set", { id: c.id, text: { ...c.text, font: "Onest", size: taille, color: couleur, bold: true } });
   const f = (await p.etat()).frame;
   await p.moteur("layer_set_frame", { frame: { ...f, x: Math.round((1600 - f.width) / 2), y } });
+  await p.cliquer(".layer >> nth=1");
   await p.cliquer(".layer >> nth=0"); // relit l'état, changé ici sans passer par l'interface
 };
 

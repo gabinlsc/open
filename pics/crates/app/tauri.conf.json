@@ -48,6 +48,7 @@
         "sidebarImage": "installer/nsis-cote.bmp"
       },
       "wix": {
+        "language": "fr-FR",
         "bannerPath": "installer/msi-bandeau.bmp",
         "dialogImagePath": "installer/msi-fond.bmp"
       }

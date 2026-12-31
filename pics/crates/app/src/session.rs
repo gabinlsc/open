@@ -62,6 +62,8 @@ pub use recover::AutosaveJob;
 pub use tools::Pointer;
 
 pub struct Session {
+    /// Nombre d'états envoyés à l'interface.
+    seq: std::cell::Cell<u64>,
     docs: Vec<DocEntry>,
     active: Option<DocId>,
     next_doc_id: u64,
@@ -159,6 +161,7 @@ impl Session {
             selection_preview: None,
             pan_modifier: false,
             expert: true,
+            seq: std::cell::Cell::new(0),
             ui_scale: 1.0,
             hover: None,
             picking: false,
@@ -319,16 +322,23 @@ impl Session {
         self.canvas
     }
 
-    /// Redimensionnement de la zone de canvas. Le centre de la vue reste en place, sinon le
-    /// document dériverait vers un coin à chaque agrandissement de la fenêtre.
+    /// Redimensionnement de la zone de canvas. Une image vue en entier le reste. Sinon, le centre de la vue
+    /// reste en place : le document dériverait vers un coin à chaque agrandissement de la fenêtre.
     pub fn set_canvas(&mut self, width: u32, height: u32) {
         let old = self.canvas;
-        self.canvas = Size::new(width, height);
+        let new = Size::new(width, height);
+        self.canvas = new;
         if old.width > 0 && old.height > 0 && width > 0 && height > 0 {
             let (dx, dy) =
                 ((f64::from(width) - f64::from(old.width)) / 2.0, (f64::from(height) - f64::from(old.height)) / 2.0);
             for e in &mut self.docs {
-                e.viewport.pan_by(dx, dy);
+                let mut whole = e.viewport;
+                whole.fit(e.doc.size(), old, FIT_MARGIN_PX);
+                if e.fitted && whole == e.viewport {
+                    e.viewport.fit(e.doc.size(), new, FIT_MARGIN_PX);
+                } else {
+                    e.viewport.pan_by(dx, dy);
+                }
             }
         }
         self.ensure_fitted();
@@ -953,7 +963,9 @@ impl Session {
             Err(_) => (Vec::new(), Vec::new(), None, HistoryDto { names: Vec::new(), position: 0 }, false, false),
         };
         let vp = self.viewport();
+        self.seq.set(self.seq.get() + 1);
         Snapshot {
+            seq: self.seq.get(),
             docs,
             active_id: self.active.map(|d| d.0),
             view: ViewState {
@@ -1537,5 +1549,20 @@ mod tests {
         let flat = s.render_state().document.unwrap().flatten_rgba8();
         assert!(flat[0] > 100, "le gris sombre est ramené vers la teinte de la référence : {}", flat[0]);
         assert!(s.adjustment_match(dark, dark, bright).is_err());
+    }
+
+    #[test]
+    fn a_whole_image_stays_whole_when_the_window_changes() {
+        let mut s = Session::new(ViewSettings::default(), Keymap::default());
+        s.set_canvas(800, 600);
+        s.new_document(None, 2000, 1000).unwrap();
+        s.set_canvas(500, 700);
+        let resized = s.viewport();
+        s.fit().unwrap();
+        assert_eq!(resized, s.viewport());
+        // Dès que la personne a zoomé, son zoom est respecté.
+        s.zoom_to(2.0, None).unwrap();
+        s.set_canvas(900, 700);
+        assert_eq!(s.viewport().zoom, 2.0);
     }
 }

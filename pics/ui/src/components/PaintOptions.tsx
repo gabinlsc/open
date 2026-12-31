@@ -1,102 +1,72 @@
 import { t as tr } from "../i18n";
-import { useEffect, useState } from "react";
-import { api, type PaintOptionsDto, type Tool } from "../api";
+import type { PaintOptionsDto, Tool } from "../api";
 import { useStore } from "../store";
-import { parseNumber } from "../styles";
-import { Percent } from "./LayerPanel";
+import { Block, ColorInput, Swatches, Tiny } from "./Bits";
+import { usePaint } from "./panels/PaintPanel";
+import { Slider } from "./Slider";
 
-const BRUSH_TOOLS: Tool[] = ["brush", "pencil", "eraser", "clone_stamp", "heal", "blur", "sharpen", "smudge", "dodge", "burn", "sponge", "spot_heal", "liquify"];
+const BRUSH_TOOLS: Tool[] = ["brush", "pencil", "eraser", "clone_stamp", "heal", "blur", "sharpen", "smudge", "dodge", "burn", "sponge", "spot_heal", "liquify", "mask_hide", "mask_reveal"];
 const OPACITY_TOOLS: Tool[] = [...BRUSH_TOOLS, "gradient", "bucket"];
-const COLOR_TOOLS: Tool[] = ["brush", "pencil", "bucket", "gradient"];
+const COLOR_TOOLS: Tool[] = ["brush", "pencil", "bucket", "gradient", "eyedropper", "text", "pen", "shape_rect", "shape_rounded_rect", "shape_ellipse", "shape_line"];
 
-function Size({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const commit = () => {
-    const n = parseNumber(text, value, 1, 2000);
-    setText(String(n));
-    if (n !== value) onCommit(n);
-  };
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
-    <label className="num">
-      <span>{tr("Taille (px)")}</span>
-      <input inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+    <label className="field-line">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map(([id, name]) => <option key={id} value={id}>{tr(name)}</option>)}
+      </select>
     </label>
   );
 }
 
-/** Couleurs et réglages des outils de peinture et de retouche. */
+/** Mode Expert : couleurs et tous les réglages des outils de peinture et de retouche. */
 export function PaintOptions() {
   const tool = useStore((s) => s.snapshot?.tool);
-  const o = useStore((s) => s.snapshot?.paintOptions);
-  const run = useStore((s) => s.run);
-  if (!tool || !o || !OPACITY_TOOLS.includes(tool)) return null;
-  const set = (patch: Partial<PaintOptionsDto>) => void run(() => api.setPaintOptions({ ...o, ...patch }));
+  const { options: o, set } = usePaint();
+  if (!tool || !o || (!OPACITY_TOOLS.includes(tool) && !COLOR_TOOLS.includes(tool))) return null;
   const brush = BRUSH_TOOLS.includes(tool);
+  const colors = COLOR_TOOLS.includes(tool);
+  const percent = (label: string, key: "hardness" | "opacity" | "flow" | "spacing" | "smoothing", rest: number, min = 0) => (
+    <Slider label={label} value={o[key] * 100} min={min} max={100} unit=" %" rest={rest} onCommit={(v) => set({ [key]: v / 100 })} />
+  );
   return (
-    <section aria-labelledby="p-paint">
-      <h3 id="p-paint">{tr("Peinture")}</h3>
-      {COLOR_TOOLS.includes(tool) && (
-        <div className="row">
-          <label className="num"><span>{tr("Premier plan")}</span><input type="color" value={o.foreground} onChange={(e) => set({ foreground: e.target.value })} /></label>
-          <label className="num"><span>{tr("Arrière-plan")}</span><input type="color" value={o.background} onChange={(e) => set({ background: e.target.value })} /></label>
-          <button className="btn small ghost" aria-label={tr("Permuter les couleurs")} title={tr("Permuter (X)")} onClick={() => set({ foreground: o.background, background: o.foreground })}>⇄</button>
-        </div>
+    <>
+      {colors && (
+        <Block title={tr("Couleur")}>
+          <div className="row">
+            <ColorInput label={tr("Premier plan")} value={o.foreground} onChange={(foreground) => void set({ foreground })} />
+            <Tiny icon="swap" label={tr("Permuter les couleurs")} onClick={() => void set({ foreground: o.background, background: o.foreground })} />
+            <ColorInput label={tr("Arrière-plan")} value={o.background} onChange={(background) => void set({ background })} />
+          </div>
+          <Swatches label={tr("Couleur")} value={o.foreground} onChange={(foreground) => void set({ foreground })} />
+        </Block>
       )}
-      {brush && <Size value={o.size} onCommit={(size) => set({ size })} />}
-      {brush && tool !== "pencil" && <Percent label={tr("Dureté")} value={o.hardness} onCommit={(hardness) => set({ hardness })} />}
-      <Percent label={tr("Opacité")} value={o.opacity} onCommit={(opacity) => set({ opacity })} />
-      {brush && <Percent label={tr("Flux")} value={o.flow} onCommit={(flow) => set({ flow })} />}
-      {brush && <Percent label={tr("Espacement")} value={Math.min(1, o.spacing)} onCommit={(spacing) => set({ spacing: Math.max(0.02, spacing) })} />}
-      {brush && <Percent label={tr("Lissage")} value={o.smoothing} onCommit={(smoothing) => set({ smoothing })} />}
-      {brush && (
-        <>
-          <label className="inline"><input type="checkbox" checked={o.sizeFromPressure} onChange={(e) => set({ sizeFromPressure: e.target.checked })} /> {tr("Taille selon la pression")}</label>
-          <label className="inline"><input type="checkbox" checked={o.opacityFromPressure} onChange={(e) => set({ opacityFromPressure: e.target.checked })} /> {tr("Opacité selon la pression")}</label>
-        </>
+      {OPACITY_TOOLS.includes(tool) && (
+        <Block title={tr("Pinceau")}>
+          {brush && <Slider label={tr("Taille")} value={o.size} min={1} max={2000} curve={2.6} unit=" px" rest={40} onLive={(size) => set({ size })} onCommit={(size) => set({ size })} />}
+          {brush && tool !== "pencil" && percent(tr("Dureté"), "hardness", 80)}
+          {percent(tr("Opacité"), "opacity", 100)}
+          {brush && percent(tr("Flux"), "flow", 100)}
+          {brush && percent(tr("Espacement"), "spacing", 15, 2)}
+          {brush && percent(tr("Lissage"), "smoothing", 0)}
+          {brush && (
+            <>
+              <label className="check"><input type="checkbox" checked={o.sizeFromPressure} onChange={(e) => void set({ sizeFromPressure: e.target.checked })} /> {tr("Taille selon la pression")}</label>
+              <label className="check"><input type="checkbox" checked={o.opacityFromPressure} onChange={(e) => void set({ opacityFromPressure: e.target.checked })} /> {tr("Opacité selon la pression")}</label>
+            </>
+          )}
+          {tool === "gradient" && (
+            <>
+              <Choice<PaintOptionsDto["gradient"]> label={tr("Forme")} value={o.gradient} options={[["linear", "Linéaire"], ["radial", "Radial"], ["angular", "Angulaire"], ["reflected", "Réfléchi"], ["diamond", "Losange"]]} onChange={(gradient) => void set({ gradient })} />
+              <label className="check"><input type="checkbox" checked={o.gradientToTransparent} onChange={(e) => void set({ gradientToTransparent: e.target.checked })} /> {tr("Finir en transparent")}</label>
+            </>
+          )}
+          {(tool === "dodge" || tool === "burn") && <Choice<PaintOptionsDto["tonalRange"]> label={tr("Tons")} value={o.tonalRange} options={[["shadows", "Ombres"], ["midtones", "Tons moyens"], ["highlights", "Hautes lumières"]]} onChange={(tonalRange) => void set({ tonalRange })} />}
+          {tool === "liquify" && <Choice<PaintOptionsDto["liquifyMode"]> label={tr("Mode")} value={o.liquifyMode} options={[["push", "Pousser"], ["bloat", "Gonfler"], ["pucker", "Pincer"], ["twirl", "Tourbillon"], ["reconstruct", "Reconstruire"]]} onChange={(liquifyMode) => void set({ liquifyMode })} />}
+          {tool === "sponge" && <label className="check"><input type="checkbox" checked={o.saturate} onChange={(e) => void set({ saturate: e.target.checked })} /> {tr("Saturer (sinon désaturer)")}</label>}
+        </Block>
       )}
-      {tool === "gradient" && (
-        <>
-          <label className="field">
-            {tr("Forme")}
-            <select value={o.gradient} onChange={(e) => set({ gradient: e.target.value as PaintOptionsDto["gradient"] })}>
-              <option value="linear">{tr("Linéaire")}</option>
-              <option value="radial">{tr("Radial")}</option>
-              <option value="angular">{tr("Angulaire")}</option>
-              <option value="reflected">{tr("Réfléchi")}</option>
-              <option value="diamond">{tr("Losange")}</option>
-            </select>
-          </label>
-          <label className="inline"><input type="checkbox" checked={o.gradientToTransparent} onChange={(e) => set({ gradientToTransparent: e.target.checked })} /> {tr("Vers la transparence")}</label>
-        </>
-      )}
-      {(tool === "dodge" || tool === "burn") && (
-        <label className="field">
-          {tr("Tons")}
-          <select value={o.tonalRange} onChange={(e) => set({ tonalRange: e.target.value as PaintOptionsDto["tonalRange"] })}>
-            <option value="shadows">{tr("Ombres")}</option>
-            <option value="midtones">{tr("Tons moyens")}</option>
-            <option value="highlights">{tr("Hautes lumières")}</option>
-          </select>
-        </label>
-      )}
-      {tool === "liquify" && (
-        <label className="field">
-          {tr("Mode")}
-          <select value={o.liquifyMode} onChange={(e) => set({ liquifyMode: e.target.value as PaintOptionsDto["liquifyMode"] })}>
-            <option value="push">{tr("Pousser")}</option>
-            <option value="bloat">{tr("Gonfler")}</option>
-            <option value="pucker">{tr("Pincer")}</option>
-            <option value="twirl">{tr("Tourbillon")}</option>
-            <option value="reconstruct">{tr("Reconstruire")}</option>
-          </select>
-        </label>
-      )}
-      {tool === "sponge" && (
-        <label className="inline"><input type="checkbox" checked={o.saturate} onChange={(e) => set({ saturate: e.target.checked })} /> {tr("Saturer (sinon désaturer)")}</label>
-      )}
-      {(tool === "clone_stamp" || tool === "heal") && <p className="muted">{tr("Alt + clic : définir la source, puis peindre.")}</p>}
-      {tool === "patch" && <p className="muted">{tr("Faites une sélection, puis glissez-la vers la zone à copier.")}</p>}
-    </section>
+    </>
   );
 }

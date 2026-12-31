@@ -1,6 +1,7 @@
 import { t as tr } from "../../i18n";
 import { api, type PaintOptionsDto, type Tool } from "../../api";
-import { useStore } from "../../store";
+import { runAction } from "../../actions";
+import { activeLayer, useStore } from "../../store";
 import { Block, Swatches, Tile } from "../Bits";
 import { BlurIcon, BrushIcon, BucketIcon, BurnIcon, CloneIcon, DodgeIcon, EraserIcon, GradientIcon, HealIcon, Icon, LiquifyIcon, PencilIcon, SharpenIcon, SmudgeIcon } from "../Icons";
 import { Slider } from "../Slider";
@@ -60,10 +61,18 @@ export function BrushSize({ soft = true }: { soft?: boolean }) {
 export function PaintPanel() {
   const tool = useStore((s) => s.snapshot?.tool);
   const run = useStore((s) => s.run);
+  const layer = useStore(activeLayer);
   const { options: o, set } = usePaint();
   if (!tool || !o) return null;
   const tiles = (list: typeof DRAW) => list.map((t) => <Tile key={t.id} icon={t.icon} label={tr(t.label)} on={tool === t.id} onClick={() => void run(() => api.setTool(t.id))} />);
   const hint = HINTS[tool];
+  if (layer && !layer.paintable && !layer.isGroup)
+    return (
+      <>
+        <p className="hint">{tr("On ne peint pas directement sur un texte, une forme ou un réglage.")}</p>
+        <button className="btn wide" onClick={() => runAction("layer.new")}>{tr("Peindre sur un nouveau calque")}</button>
+      </>
+    );
   return (
     <>
       <div className="tiles three">{tiles(DRAW)}</div>

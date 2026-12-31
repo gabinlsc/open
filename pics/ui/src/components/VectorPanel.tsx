@@ -1,9 +1,12 @@
-import { t as tr } from "../i18n";
+import { t as tr, tm } from "../i18n";
 import { save } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type LayerDto, type ShapeDto, type TextDto } from "../api";
-import { errorText, useStore } from "../store";
-import { parseNumber } from "../styles";
+import { live } from "../live";
+import { activeDoc, errorText, useStore } from "../store";
+import { Block, Swatches, Switch, Tiny } from "./Bits";
+import { Icon, type IconName } from "./Icons";
+import { Slider } from "./Slider";
 
 let fontCache: string[] | null = null;
 
@@ -19,87 +22,154 @@ function useFonts(): string[] {
   return fonts;
 }
 
-function Num({ label, value, min, max, onCommit }: { label: string; value: number; min: number; max: number; onCommit: (v: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const commit = () => {
-    const n = parseNumber(text, value, min, max);
-    setText(String(n));
-    if (n !== value) onCommit(n);
-  };
+/** Choix d'une police : chaque nom est écrit dans sa police. */
+function FontPicker({ value, onPick }: { value: string; onPick: (font: string) => void }) {
+  const fonts = useFonts();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (open) list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "center" });
+  }, [open]);
+  const q = query.trim().toLowerCase();
+  const found = fonts.filter((f) => f.toLowerCase().includes(q));
   return (
-    <label className="num">
-      <span>{label}</span>
-      <input inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+    <div className="font">
+      <button className="font-now" aria-expanded={open} aria-label={tr("Police")} style={{ fontFamily: value ? `"${value}"` : undefined }} onClick={() => setOpen(!open)}>
+        <span>{value || tr("Police par défaut")}</span>
+        <Icon name="chevron" size={18} />
+      </button>
+      {open && (
+        <div className="font-list" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(false))}>
+          <input autoFocus value={query} placeholder={tr("Chercher une police")} aria-label={tr("Chercher une police")} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && found[0] && onPick(found[0])} />
+          <ul ref={list} role="listbox" aria-label={tr("Polices")}>
+            {found.map((f) => (
+              <li key={f}>
+                <button role="option" aria-selected={f === value} style={{ fontFamily: `"${f}"` }} onClick={() => onPick(f)}>{f}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const ALIGNS: { id: TextDto["align"]; icon: IconName; label: string }[] = [
+  { id: "left", icon: "textLeft", label: "À gauche" },
+  { id: "center", icon: "textCenter", label: "Centré" },
+  { id: "right", icon: "textRight", label: "À droite" },
+  { id: "justify", icon: "textJustify", label: "Justifié" },
+];
+
+/** Édition d'un calque de texte : on le voit s'écrire sur l'image, et tout ce qu'on tape d'un trait s'annule d'un coup. */
+export function TextEditor({ layer, text }: { layer: LayerDto; text: TextDto }) {
+  const run = useStore((s) => s.run);
+  const expert = useStore((s) => s.expert);
+  const docWidth = useStore((s) => activeDoc(s)?.width ?? 1000);
+  const docHeight = useStore((s) => activeDoc(s)?.height ?? 1000);
+  const asked = useStore((s) => s.editText);
+  const [draft, setDraft] = useState<string | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  // « Ajouter un texte » ou double-clic sur l'image : on écrit tout de suite.
+  const handled = useRef(useStore.getState().editText - (freshRequest() ? 1 : 0));
+  useEffect(() => {
+    if (asked === handled.current) return;
+    handled.current = asked;
+    area.current?.focus();
+    area.current?.select();
+  }, [asked]);
+
+  /** Relit le calque : deux réglages coup sur coup ne s'effacent pas l'un l'autre. */
+  const next = (patch: Partial<TextDto>): TextDto => ({ ...(useStore.getState().snapshot?.layers.find((l) => l.id === layer.id)?.text ?? text), ...patch });
+  const preview = (patch: Partial<TextDto>) => run(() => api.textPreview(layer.id, next(patch)));
+  const set = (patch: Partial<TextDto>) => run(() => api.textSet(layer.id, next(patch)));
+  const settle = async (patch: Partial<TextDto>) => {
+    await preview(patch);
+    await run(api.adjustCommit);
+  };
+  const big = Math.max(200, Math.round(docHeight / 2));
+  return (
+    <Block title={tr("Texte")}>
+      <textarea
+        ref={area}
+        rows={3}
+        aria-label={tr("Texte")}
+        value={draft ?? text.text}
+        onChange={(e) => {
+          const value = e.target.value;
+          setDraft(value);
+          void live.push(() => preview({ text: value }));
+        }}
+        onBlur={() => {
+          setDraft(null);
+          void live.settled().then(() => run(api.adjustCommit));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" || (e.key === "Enter" && e.ctrlKey)) {
+            e.stopPropagation();
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      <FontPicker value={text.font} onPick={(font) => void set({ font })} />
+      <div className="row between">
+        <div className="tinies">
+          <Tiny icon="bold" label={tr("Gras")} on={text.bold} onClick={() => void set({ bold: !text.bold })} />
+          <Tiny icon="italic" label={tr("Italique")} on={text.italic} onClick={() => void set({ italic: !text.italic })} />
+        </div>
+        <div className="tinies">
+          {ALIGNS.map((a) => <Tiny key={a.id} icon={a.icon} label={tr(a.label)} on={text.align === a.id} onClick={() => void set({ align: a.id })} />)}
+        </div>
+      </div>
+      <Swatches label={tr("Couleur du texte")} value={text.color} onChange={(color) => void set({ color })} />
+      <Slider label={tr("Taille")} value={text.size} min={4} max={Math.max(big, text.size)} curve={2} unit=" px" rest={Math.min(big, 32)} onLive={(size) => preview({ size })} onCommit={(size) => settle({ size })} />
+      <Slider label={tr("Interligne")} value={text.lineHeight} min={0.5} max={3} step={0.05} rest={1.25} onLive={(lineHeight) => preview({ lineHeight })} onCommit={(lineHeight) => settle({ lineHeight })} />
+      <label className="check">
+        <input type="checkbox" checked={text.boxWidth !== null} onChange={(e) => void set({ boxWidth: e.target.checked ? Math.round(docWidth * 0.8) : null })} /> {tr("Aller à la ligne tout seul")}
+      </label>
+      {text.boxWidth !== null && <Slider label={tr("Largeur du bloc")} value={text.boxWidth} min={20} max={Math.max(docWidth, text.boxWidth)} unit=" px" rest={docWidth} onLive={(boxWidth) => preview({ boxWidth })} onCommit={(boxWidth) => settle({ boxWidth })} />}
+      {expert && <TextPath layer={layer} text={text} />}
+    </Block>
+  );
+}
+
+let lastAsked = 0;
+/** Vrai une seule fois par demande : le panneau peut n'apparaître qu'après elle. */
+function freshRequest(): boolean {
+  const now = useStore.getState().editText;
+  const fresh = now !== lastAsked;
+  lastAsked = now;
+  return fresh;
+}
+
+function TextPath({ layer, text }: { layer: LayerDto; text: TextDto }) {
+  const run = useStore((s) => s.run);
+  const layers = useStore((s) => s.snapshot?.layers ?? []);
+  const shapes = layers.filter((l) => l.shape);
+  if (shapes.length === 0 && !text.hasPath) return null;
+  return (
+    <label className="field-line">
+      <span>{tr("Suivre une forme")}</span>
+      <select value={text.hasPath ? "path" : ""} onChange={(e) => void run(() => api.textSetPath(layer.id, e.target.value === "" ? null : Number(e.target.value)))}>
+        <option value="">{tr("Aucune")}</option>
+        {text.hasPath && <option value="path" disabled>{tr("Tracé actuel")}</option>}
+        {shapes.map((s) => <option key={s.id} value={s.id}>{tm(s.name)}</option>)}
+      </select>
     </label>
   );
 }
 
-/** Édition d'un calque de texte : le texte est la source, le rendu est recalculé à chaque validation. */
-export function TextPanel({ layer, text }: { layer: LayerDto; text: TextDto }) {
-  const run = useStore((s) => s.run);
-  const layers = useStore((s) => s.snapshot?.layers ?? []);
-  const fonts = useFonts();
-  const [draft, setDraft] = useState(text.text);
-  useEffect(() => setDraft(text.text), [text.text, layer.id]);
-  const set = (patch: Partial<TextDto>) => void run(() => api.textSet(layer.id, { ...text, ...patch }));
-  const shapes = layers.filter((l) => l.shape);
-  return (
-    <fieldset className="checks">
-      <legend>{tr("Texte")}</legend>
-      <label className="field">
-        {tr("Contenu")}
-        <textarea rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => draft !== text.text && set({ text: draft })} />
-      </label>
-      <label className="field">
-        {tr("Police")}
-        <input list="fonts-list" value={text.font} placeholder={tr("Police par défaut")} onChange={() => undefined} onBlur={(e) => e.target.value !== text.font && set({ font: e.target.value })} defaultValue={text.font} key={`${layer.id}-${text.font}`} />
-        <datalist id="fonts-list">{fonts.map((f) => <option key={f} value={f} />)}</datalist>
-      </label>
-      <div className="row">
-        <Num label={tr("Corps (px)")} value={text.size} min={1} max={2000} onCommit={(size) => set({ size })} />
-        <Num label={tr("Interligne")} value={text.lineHeight} min={0.5} max={5} onCommit={(lineHeight) => set({ lineHeight })} />
-      </div>
-      <div className="row">
-        <label className="num"><span>{tr("Couleur")}</span><input type="color" value={text.color} onChange={(e) => set({ color: e.target.value })} /></label>
-        <label className="inline"><input type="checkbox" checked={text.bold} onChange={(e) => set({ bold: e.target.checked })} /> {tr("Gras")}</label>
-        <label className="inline"><input type="checkbox" checked={text.italic} onChange={(e) => set({ italic: e.target.checked })} /> {tr("Italique")}</label>
-      </div>
-      <label className="field">
-        {tr("Alignement")}
-        <select value={text.align} onChange={(e) => set({ align: e.target.value as TextDto["align"] })}>
-          <option value="left">{tr("Gauche")}</option>
-          <option value="center">{tr("Centré")}</option>
-          <option value="right">{tr("Droite")}</option>
-          <option value="justify">{tr("Justifié")}</option>
-        </select>
-      </label>
-      <label className="inline">
-        <input type="checkbox" checked={text.boxWidth !== null} onChange={(e) => set({ boxWidth: e.target.checked ? 400 : null })} /> {tr("Texte de paragraphe (retour à la ligne)")}
-      </label>
-      {text.boxWidth !== null && <Num label={tr("Largeur du bloc (px)")} value={text.boxWidth} min={1} max={100000} onCommit={(boxWidth) => set({ boxWidth })} />}
-      <div className="row">
-        <Num label={tr("Position X")} value={text.originX} min={-1e6} max={1e6} onCommit={(originX) => set({ originX })} />
-        <Num label={tr("Position Y")} value={text.originY} min={-1e6} max={1e6} onCommit={(originY) => set({ originY })} />
-      </div>
-      <label className="field">
-        {tr("Texte sur tracé")}
-        <select value={text.hasPath ? "path" : ""} onChange={(e) => void run(() => api.textSetPath(layer.id, e.target.value === "" ? null : Number(e.target.value)))}>
-          <option value="">{tr(text.hasPath ? "Retirer le tracé" : "Aucun")}</option>
-          {shapes.map((s) => <option key={s.id} value={s.id}>{tr("Suivre « ")}{s.name} »</option>)}
-        </select>
-      </label>
-    </fieldset>
-  );
-}
-
-/** Édition d'une forme vectorielle : remplissage, contour, règle, opérations booléennes, sélection, SVG. */
+/** Édition d'une forme vectorielle : remplissage, contour et, en mode Expert, combinaisons et SVG. */
 export function ShapePanel({ layer, shape }: { layer: LayerDto; shape: ShapeDto }) {
   const run = useStore((s) => s.run);
+  const expert = useStore((s) => s.expert);
   const layers = useStore((s) => s.snapshot?.layers ?? []);
   const [other, setOther] = useState<number | null>(null);
-  const set = (patch: Partial<ShapeDto>) => void run(() => api.shapeSetStyle(layer.id, { ...shape, ...patch }));
+  const set = (patch: Partial<ShapeDto>) => run(() => api.shapeSetStyle(layer.id, { ...shape, ...patch }));
   const others = layers.filter((l) => l.shape && l.id !== layer.id);
+  const { fill, stroke } = shape;
   const exportSvg = async () => {
     const path = await save({ defaultPath: `${layer.name}.svg`, filters: [{ name: "SVG", extensions: ["svg"] }] });
     if (!path) return;
@@ -111,44 +181,49 @@ export function ShapePanel({ layer, shape }: { layer: LayerDto; shape: ShapeDto 
     }
   };
   return (
-    <fieldset className="checks">
-      <legend>{tr("Forme")}</legend>
-      <label className="inline">
-        <input type="checkbox" checked={shape.fill !== null} onChange={(e) => set({ fill: e.target.checked ? { color: "#000000", opacity: 1 } : null })} /> {tr("Remplissage")}
-      </label>
-      {shape.fill && (
-        <div className="row">
-          <label className="num"><span>{tr("Couleur")}</span><input type="color" value={shape.fill.color} onChange={(e) => set({ fill: { ...shape.fill!, color: e.target.value } })} /></label>
-          <Num label={tr("Opacité %")} value={Math.round(shape.fill.opacity * 100)} min={0} max={100} onCommit={(v) => set({ fill: { ...shape.fill!, opacity: v / 100 } })} />
-        </div>
+    <>
+      <Block title={tr("Remplissage")} action={<Switch label={tr("Remplissage")} on={fill !== null} onChange={(on) => void set({ fill: on ? { color: "#ffc93c", opacity: 1 } : null })} />}>
+        {fill && (
+          <>
+            <Swatches label={tr("Couleur de remplissage")} value={fill.color} onChange={(color) => void set({ fill: { ...fill, color } })} />
+            {expert && <Slider label={tr("Opacité")} value={fill.opacity * 100} min={0} max={100} unit=" %" rest={100} onCommit={(v) => set({ fill: { ...fill, opacity: v / 100 } })} />}
+          </>
+        )}
+      </Block>
+      <Block title={tr("Contour")} action={<Switch label={tr("Contour")} on={stroke !== null} onChange={(on) => void set({ stroke: on ? { color: "#5e2370", opacity: 1, width: 8, roundCaps: true } : null })} />}>
+        {stroke && (
+          <>
+            <Swatches label={tr("Couleur du contour")} value={stroke.color} onChange={(color) => void set({ stroke: { ...stroke, color } })} />
+            <Slider label={tr("Épaisseur")} value={stroke.width} min={1} max={Math.max(200, stroke.width)} curve={2} unit=" px" rest={8} onCommit={(width) => set({ stroke: { ...stroke, width } })} />
+            {expert && <label className="check"><input type="checkbox" checked={stroke.roundCaps} onChange={(e) => void set({ stroke: { ...stroke, roundCaps: e.target.checked } })} /> {tr("Bouts ronds")}</label>}
+          </>
+        )}
+      </Block>
+      {expert && (
+        <Block title={tr("Forme")}>
+          <label className="check"><input type="checkbox" checked={shape.evenOdd} onChange={(e) => void set({ evenOdd: e.target.checked })} /> {tr("Règle pair-impair (trous)")}</label>
+          {others.length > 0 && (
+            <>
+              <label className="field-line">
+                <span>{tr("Combiner avec")}</span>
+                <select value={other ?? ""} onChange={(e) => setOther(e.target.value === "" ? null : Number(e.target.value))}>
+                  <option value="">{tr("Choisir…")}</option>
+                  {others.map((l) => <option key={l.id} value={l.id}>{tm(l.name)}</option>)}
+                </select>
+              </label>
+              <div className="row wrap">
+                {([["union", "Réunir"], ["intersect", "Croiser"], ["subtract", "Découper"], ["xor", "Exclure"]] as const).map(([op, label]) => (
+                  <button key={op} className="btn small secondary" disabled={other === null} onClick={() => other !== null && void run(() => api.shapeBoolean(layer.id, other, op))}>{tr(label)}</button>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="row wrap">
+            <button className="btn small secondary" onClick={() => void run(() => api.shapeToSelection(layer.id))}>{tr("En faire une sélection")}</button>
+            <button className="btn small secondary" onClick={() => void exportSvg()}>{tr("Exporter en SVG…")}</button>
+          </div>
+        </Block>
       )}
-      <label className="inline">
-        <input type="checkbox" checked={shape.stroke !== null} onChange={(e) => set({ stroke: e.target.checked ? { color: "#5e2370", opacity: 1, width: 3, roundCaps: true } : null })} /> {tr("Contour")}
-      </label>
-      {shape.stroke && (
-        <div className="row">
-          <label className="num"><span>{tr("Couleur")}</span><input type="color" value={shape.stroke.color} onChange={(e) => set({ stroke: { ...shape.stroke!, color: e.target.value } })} /></label>
-          <Num label={tr("Épaisseur")} value={shape.stroke.width} min={0} max={2000} onCommit={(width) => set({ stroke: { ...shape.stroke!, width } })} />
-          <label className="inline"><input type="checkbox" checked={shape.stroke.roundCaps} onChange={(e) => set({ stroke: { ...shape.stroke!, roundCaps: e.target.checked } })} /> {tr("Bouts ronds")}</label>
-        </div>
-      )}
-      <label className="inline"><input type="checkbox" checked={shape.evenOdd} onChange={(e) => set({ evenOdd: e.target.checked })} /> {tr("Règle pair-impair (trous)")}</label>
-      <label className="field">
-        {tr("Combiner avec")}
-        <select value={other ?? ""} onChange={(e) => setOther(e.target.value === "" ? null : Number(e.target.value))}>
-          <option value="">{tr("Choisir une forme…")}</option>
-          {others.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>
-      </label>
-      <div className="row wrap">
-        {([["union", "Union"], ["intersect", "Intersection"], ["subtract", "Soustraction"], ["xor", "Exclusion"]] as const).map(([op, label]) => (
-          <button key={op} className="btn small secondary" disabled={other === null} onClick={() => other !== null && void run(() => api.shapeBoolean(layer.id, other, op))}>{label}</button>
-        ))}
-      </div>
-      <div className="row wrap">
-        <button className="btn small secondary" onClick={() => void run(() => api.shapeToSelection(layer.id))}>{tr("Tracé → sélection")}</button>
-        <button className="btn small secondary" onClick={() => void exportSvg()}>{tr("Exporter en SVG…")}</button>
-      </div>
-    </fieldset>
+    </>
   );
 }

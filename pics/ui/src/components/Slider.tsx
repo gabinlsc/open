@@ -51,7 +51,7 @@ export function Slider({ label, value, min, max, step = 1, rest, unit = "", curv
     change(v);
     await commit(v);
   };
-  const a = toBar(zero) * 100;
+  const a = toBar(min < 0 ? 0 : min) * 100;
   const b = toBar(local) * 100;
   return (
     <div className="slider" onDoubleClick={(e) => e.target instanceof HTMLInputElement && e.target.type === "range" && void jump(zero)}>

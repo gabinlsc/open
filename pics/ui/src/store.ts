@@ -4,7 +4,6 @@ import { api, type CursorEvent, type KeymapDto, type SettingsDto, type Snapshot,
 
 export type Dialog =
   | { kind: "new" }
-  | { kind: "export" }
   | { kind: "transform" }
   | { kind: "selectOp"; op: "feather" | "grow" | "shrink" }
   | { kind: "shortcuts" }
@@ -29,7 +28,7 @@ export interface Notice {
 /** Les cinq espaces de travail : chacun ne montre que ses outils. */
 export type Space = "retouch" | "cutout" | "paint" | "text" | "export";
 /** Onglets de la colonne du mode Expert. */
-export type ExpertTab = "tool" | "retouch" | "effects" | "document";
+export type ExpertTab = "tool" | "retouch" | "effects" | "document" | "export";
 
 const SPACE_OF: Partial<Record<Tool, Space>> = {
   crop: "retouch",

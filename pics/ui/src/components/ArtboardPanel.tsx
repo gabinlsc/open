@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type ArtboardDto } from "../api";
 import { t as tr } from "../i18n";
+import { Block } from "./Bits";
 import { activeDoc, useStore } from "../store";
 import { parseNumber } from "../styles";
 
@@ -33,16 +34,15 @@ export function ArtboardPanel() {
   if (!snapshot || !doc || (list.length === 0 && snapshot.tool !== "artboard")) return null;
   const set = (patch: Partial<ArtboardDto>) => active && void run(() => api.artboardSet({ ...active, ...patch }));
   return (
-    <section aria-labelledby="p-artboards">
-      <h3 id="p-artboards">{tr("Plans de travail")}</h3>
+    <Block title={tr("Plans de travail")}>
       {list.length === 0 ? (
-        <p className="muted">{tr("Glissez sur le document pour dessiner un plan de travail.")}</p>
+        <p className="hint">{tr("Glissez sur le document pour dessiner un plan de travail.")}</p>
       ) : (
-        <ul className="layers" role="listbox" aria-label={tr("Plans de travail")}>
+        <ul className="boards" role="listbox" aria-label={tr("Plans de travail")}>
           {list.map((a) => (
             <li key={a.id} role="option" aria-selected={a.id === active?.id} className={a.id === active?.id ? "active" : ""}>
               <button className="layer-name" onClick={() => void run(() => api.artboardSelect(a.id))}>
-                {a.name} <span className="muted">{a.w} × {a.h}</span>
+                {a.name} <span className="hint">{a.w} × {a.h}</span>
               </button>
             </li>
           ))}
@@ -72,6 +72,6 @@ export function ArtboardPanel() {
       {list.length > 0 && (
         <button className="btn small" onClick={() => useStore.getState().setDialog({ kind: "exportScales", artboards: true })}>{tr("Exporter les plans de travail…")}</button>
       )}
-    </section>
+    </Block>
   );
 }

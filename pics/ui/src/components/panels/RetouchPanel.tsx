@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { t as tr } from "../../i18n";
 import { api } from "../../api";
-import { startFilter } from "../../actions";
+import { startFilter, toggleTool } from "../../actions";
 import { activeLayer, useStore } from "../../store";
 import { Block, Segments, Tile } from "../Bits";
 import { Icon, SpotHealIcon } from "../Icons";
+import { BrushSize } from "./PaintPanel";
 import { Slider } from "../Slider";
 import { Thumb, useSettled } from "../Thumb";
 
@@ -106,8 +107,9 @@ export function RetouchPanel({ effects = true }: { effects?: boolean }) {
       <div className="tiles three">
         <Tile icon={<Icon name="wand" />} label={tr("Auto")} hint={tr("Corrige la lumière et les couleurs d'un coup")} onClick={() => void run(api.retouchAuto)} />
         <Tile icon={<Icon name="crop" />} label={tr("Recadrer")} onClick={() => void run(() => api.setTool("crop"))} />
-        <Tile icon={<SpotHealIcon />} label={tr("Effacer un défaut")} on={tool === "spot_heal"} onClick={() => void run(() => api.setTool(tool === "spot_heal" ? "move" : "spot_heal"))} />
+        <Tile icon={<SpotHealIcon />} label={tr("Effacer un défaut")} on={tool === "spot_heal"} onClick={() => toggleTool("spot_heal")} />
       </div>
+      {tool === "spot_heal" && <BrushSize />}
       <Segments
         label={tr("Réglages de la photo")}
         value={tab}

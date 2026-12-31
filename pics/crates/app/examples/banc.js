@@ -81,6 +81,7 @@
   setInterval(tick, 30);
   // Vrai quand tout ce qui a été demandé est à l'écran.
   window.__calme = async () => {
+    const end = Date.now() + 15000;
     while (queue.length || sending) await new Promise((r) => setTimeout(r, 10));
     for (;;) {
       const before = shown;
@@ -88,7 +89,8 @@
       await tick();
       const { drawn, events } = await (await fetch("/@poll")).json();
       for (const [name, payload] of events) emit(name, payload);
-      if (drawn === shown && before === shown && !events.length) return true;
+      if ((drawn === shown || !rect?.width) && before === shown && !events.length) return true;
+      if (Date.now() > end) throw new Error("l'écran ne se calme pas");
     }
   };
 

@@ -1,6 +1,6 @@
 import { t as tr } from "../../i18n";
 import { api, type Tool } from "../../api";
-import { addImages, runAction } from "../../actions";
+import { addImages, runAction, toggleTool } from "../../actions";
 import { activeLayer, useStore } from "../../store";
 import { Block, Swatches, Tile, Tiny } from "../Bits";
 import { EllipseSelectIcon, Icon, LassoIcon, RectSelectIcon, WandIcon } from "../Icons";
@@ -44,7 +44,6 @@ export function CutoutPanel() {
   const options = useStore((s) => s.snapshot?.toolOptions);
   const run = useStore((s) => s.run);
   const busy = useStore((s) => s.busy > 0);
-  const pick = (t: Tool) => void run(() => api.setTool(tool === t ? "move" : t));
   return (
     <>
       <button className="btn wide big" disabled={!layer?.paintable || busy} onClick={() => runAction("ai.cutout")}>
@@ -55,8 +54,8 @@ export function CutoutPanel() {
       {layer?.hasMask && (
         <Block title={tr("Corriger à la main")} action={<Tiny icon="trash" label={tr("Remettre le fond")} onClick={() => void run(() => api.maskRemove(layer.id))} />}>
           <div className="tiles two">
-            <Tile icon={<Icon name="hide" />} label={tr("Effacer")} on={tool === "mask_hide"} onClick={() => pick("mask_hide")} />
-            <Tile icon={<Icon name="reveal" />} label={tr("Faire revenir")} on={tool === "mask_reveal"} onClick={() => pick("mask_reveal")} />
+            <Tile icon={<Icon name="hide" />} label={tr("Effacer")} on={tool === "mask_hide"} onClick={() => toggleTool("mask_hide")} />
+            <Tile icon={<Icon name="reveal" />} label={tr("Faire revenir")} on={tool === "mask_reveal"} onClick={() => toggleTool("mask_reveal")} />
           </div>
           {(tool === "mask_hide" || tool === "mask_reveal") && <BrushSize />}
         </Block>
@@ -71,7 +70,7 @@ export function CutoutPanel() {
 
       <Block title={tr("Choisir une zone")}>
         <div className="tiles four">
-          {SELECT.map((s) => <Tile key={s.id} icon={s.icon} label={tr(s.label)} on={tool === s.id} onClick={() => pick(s.id)} />)}
+          {SELECT.map((s) => <Tile key={s.id} icon={s.icon} label={tr(s.label)} on={tool === s.id} onClick={() => toggleTool(s.id)} />)}
         </div>
         {tool === "magic_wand" && options && (
           <Slider label={tr("Tolérance")} value={options.tolerance} min={0} max={255} rest={32} onCommit={(tolerance) => run(() => api.setToolOptions({ ...options, tolerance })).then(() => undefined)} />

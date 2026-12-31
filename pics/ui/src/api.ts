@@ -39,7 +39,7 @@ import type { TextDto } from "./gen/TextDto";
 import type { Tool } from "./gen/Tool";
 import type { ToolOptionsDto } from "./gen/ToolOptionsDto";
 
-export type { AlignTo, CanvasEvent, CropDto, DropPlace, ExportDto, FrameDto, RecentDto, ArtboardDto, BatchReport, RecoveryDto, ModelDto, ShapeDto, TextDto, FilterInfoDto, AdjustmentDto, AppStatus, ApiError, AxisDto, BlendInfo, CursorEvent, ImageOp, KeymapDto, LayerDto, LayerPropsDto, PaintOptionsDto, SettingsDto, Snapshot, StyleDto, ThemeChoice, Tool, ToolOptionsDto, TransformDto, ResolvedTheme };
+export type { OpenResult, AlignTo, CanvasEvent, CropDto, DropPlace, ExportDto, FrameDto, RecentDto, ArtboardDto, BatchReport, RecoveryDto, ModelDto, ShapeDto, TextDto, FilterInfoDto, AdjustmentDto, AppStatus, ApiError, AxisDto, BlendInfo, CursorEvent, ImageOp, KeymapDto, LayerDto, LayerPropsDto, PaintOptionsDto, SettingsDto, Snapshot, StyleDto, ThemeChoice, Tool, ToolOptionsDto, TransformDto, ResolvedTheme };
 
 /** Erreur typée côté TS : `code` est stable, `message` est affichable tel quel. */
 export class CommandError extends Error {
@@ -160,6 +160,8 @@ export const api = {
   setPaintOptions: (options: PaintOptionsDto) => call<Snapshot>("paint_options_set", { options }),
   setPanModifier: (held: boolean) => call<void>("pan_modifier_set", { held }),
   setTheme: (choice: ThemeChoice, resolved: ResolvedTheme) => call<void>("theme_set", { choice, resolved }),
+  textPreview: (id: number, text: TextDto) => call<Snapshot>("text_preview", { id, text }),
+  layerPreviewProps: (id: number, props: LayerPropsDto) => call<Snapshot>("layer_preview_props", { id, props }),
   textInsert: (text: string) => call<Snapshot>("text_insert", { text }),
   shapeInsert: (shape: Tool) => call<Snapshot>("shape_insert", { shape }),
   layerNudge: (dx: number, dy: number) => call<Snapshot>("layer_nudge", { dx, dy }),

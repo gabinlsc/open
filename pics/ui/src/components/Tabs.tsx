@@ -7,7 +7,7 @@ import { CloseIcon, PlusIcon } from "./Icons";
 export function Tabs() {
   const snapshot = useStore((s) => s.snapshot);
   const run = useStore((s) => s.run);
-  if (!snapshot) return <div className="tabs" />;
+  if (!snapshot || snapshot.docs.length === 0) return null;
   return (
     <div className="tabs" role="tablist" aria-label={tr("Documents ouverts")}>
       {snapshot.docs.map((d) => {
@@ -26,9 +26,9 @@ export function Tabs() {
           >
             <button role="tab" aria-selected={active} className="tab-main" title={d.path ?? d.name} onClick={() => !active && void run(() => api.docActivate(d.id))}>
               <span className="tab-name">{d.name}</span>
-              {d.dirty && <span className="dirty" role="img" aria-label={tr("modifié")}>●</span>}
+              {d.dirty && <span className="dirty" role="img" aria-label={tr("modifié")} title={tr("Pas encore enregistré")} />}
             </button>
-            <button className="tab-close" aria-label={`Fermer ${d.name}`} onClick={() => requestClose(d.id)}>
+            <button className="tab-close" aria-label={`${tr("Fermer")} ${d.name}`} onClick={() => requestClose(d.id)}>
               <CloseIcon />
             </button>
           </div>

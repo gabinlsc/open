@@ -1,62 +1,47 @@
 import { t as tr } from "../i18n";
 import { useEffect, useState } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
-import { api, CommandError, type TransformDto } from "../api";
+import { api, type TransformDto } from "../api";
 import { parseNumber } from "../styles";
-import { ACTIONS } from "../actions";
+import { ACTIONS, newPage } from "../actions";
 import { chordFromEvent, prettyChord } from "../keys";
 import { activeDoc, errorText, useStore } from "../store";
 import { AiModelsDialog, AiSubjectDialog } from "./AiDialogs";
 import { BrowserDialog, ExportScalesDialog, ResizeDialog, ScriptsDialog } from "./ToolDialogs";
 import { BatchDialog, PaletteDialog, RecoveryDialog } from "./ProductivityDialogs";
+import { FORMATS, FormatList } from "./Home";
 import { Modal } from "./Modal";
 
 const MAX_SIZE = 30000;
-const PRESETS: { label: string; w: number; h: number }[] = [
-  { label: "Full HD (1920 × 1080)", w: 1920, h: 1080 },
-  { label: "4K UHD (3840 × 2160)", w: 3840, h: 2160 },
-  { label: "Carré (1080 × 1080)", w: 1080, h: 1080 },
-  { label: "A4 à 300 ppp (2480 × 3508)", w: 2480, h: 3508 },
-];
+const sane = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_SIZE;
 
 export function NewDocumentDialog() {
   const close = () => useStore.getState().setDialog(null);
   const [name, setName] = useState("");
-  const [w, setW] = useState("1920");
+  const [w, setW] = useState("1080");
   const [h, setH] = useState("1080");
   const width = Number(w);
   const height = Number(h);
-  const valid = [width, height].every((n) => Number.isInteger(n) && n >= 1 && n <= MAX_SIZE);
+  const valid = sane(width) && sane(height);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!valid) return;
-    if (await useStore.getState().run(() => api.docNew(name.trim() || null, width, height))) close();
+    if (valid && (await newPage(name.trim() || null, width, height))) close();
   };
 
   return (
-    <Modal title={tr("Nouveau document")} onClose={close}>
+    <Modal title={tr("Nouvelle page")} onClose={close} wide>
       <form onSubmit={submit} className="form">
-        <label>{tr("Nom")}<input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Sans titre")} /></label>
-        <label>
-          {tr("Modèle")}
-          <select
-            defaultValue=""
-            onChange={(e) => {
-              const p = PRESETS[Number(e.target.value)];
-              if (p) {
-                setW(String(p.w));
-                setH(String(p.h));
-              }
-            }}
-          >
-            <option value="" disabled>{tr("Choisir…")}</option>
-            {PRESETS.map((p, i) => <option key={p.label} value={i}>{tr(p.label)}</option>)}
-          </select>
-        </label>
+        <FormatList
+          picked={FORMATS.find((f) => f.w === width && f.h === height)?.label}
+          onPick={(f) => {
+            setW(String(f.w));
+            setH(String(f.h));
+          }}
+        />
         <div className="row">
-          <label>{tr("Largeur (px)")}<input inputMode="numeric" value={w} onChange={(e) => setW(e.target.value)} aria-invalid={!valid} /></label>
-          <label>{tr("Hauteur (px)")}<input inputMode="numeric" value={h} onChange={(e) => setH(e.target.value)} aria-invalid={!valid} /></label>
+          <label>{tr("Largeur (px)")}<input inputMode="numeric" value={w} onChange={(e) => setW(e.target.value)} aria-invalid={!sane(width)} /></label>
+          <label>{tr("Hauteur (px)")}<input inputMode="numeric" value={h} onChange={(e) => setH(e.target.value)} aria-invalid={!sane(height)} /></label>
+          <label>{tr("Nom")}<input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Sans titre")} /></label>
         </div>
         {!valid && <p className="error" role="alert">{tr("Les dimensions doivent être des entiers de 1 à ")}{MAX_SIZE}.</p>}
         <div className="actions">
@@ -68,56 +53,36 @@ export function NewDocumentDialog() {
   );
 }
 
-const EXPORT_FORMATS = [
-  { ext: "png", label: "PNG (sans perte)" },
-  { ext: "jpg", label: "JPEG" },
-  { ext: "webp", label: "WebP (sans perte)" },
-  { ext: "tiff", label: "TIFF" },
-  { ext: "bmp", label: "BMP" },
-  { ext: "gif", label: "GIF" },
-];
-
-export function ExportDialog() {
+/** Change la place autour de l'image sans toucher à l'image. */
+export function CanvasSizeDialog() {
   const close = () => useStore.getState().setDialog(null);
   const doc = useStore(activeDoc);
-  const [ext, setExt] = useState("png");
-  const [quality, setQuality] = useState(90);
-  const [busy, setBusy] = useState(false);
-
+  const [w, setW] = useState(String(doc?.width ?? 1));
+  const [h, setH] = useState(String(doc?.height ?? 1));
+  const [anchor, setAnchor] = useState(4);
+  if (!doc) return null;
+  const valid = sane(Number(w)) && sane(Number(h));
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const path = await save({ defaultPath: `${doc?.name ?? "image"}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
-    if (!path) return;
-    setBusy(true);
-    try {
-      await api.docExport(path, ext === "jpg" ? quality : null);
-      useStore.getState().notify({ kind: "info", text: `${tr("Exporté :")} ${path}` });
-      close();
-    } catch (err) {
-      useStore.getState().notify({ kind: "error", text: errorText(err) });
-      setBusy(false);
-    }
+    if (valid && (await useStore.getState().run(() => api.canvasResize(Number(w), Number(h), anchor)))) close();
   };
-
+  const NAMES = ["En haut à gauche", "En haut", "En haut à droite", "À gauche", "Au milieu", "À droite", "En bas à gauche", "En bas", "En bas à droite"];
   return (
-    <Modal title={tr("Exporter en image")} onClose={close}>
+    <Modal title={tr("Taille de la toile")} onClose={close}>
       <form onSubmit={submit} className="form">
-        <label>
-          {tr("Format")}
-          <select value={ext} onChange={(e) => setExt(e.target.value)}>
-            {EXPORT_FORMATS.map((f) => <option key={f.ext} value={f.ext}>{tr(f.label)}</option>)}
-          </select>
-        </label>
-        {ext === "jpg" && (
-          <label>
-            {tr("Qualité : ")}{quality}
-            <input type="range" min={1} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))} />
-          </label>
-        )}
-        <p className="muted">{tr("Les calques visibles sont aplatis. Le document n'est pas modifié.")}</p>
+        <div className="row">
+          <label>{tr("Largeur (px)")}<input inputMode="numeric" value={w} onChange={(e) => setW(e.target.value)} aria-invalid={!sane(Number(w))} /></label>
+          <label>{tr("Hauteur (px)")}<input inputMode="numeric" value={h} onChange={(e) => setH(e.target.value)} aria-invalid={!sane(Number(h))} /></label>
+        </div>
+        <div className="anchor-line">
+          <span>{tr("L'image reste")} {tr(NAMES[anchor] ?? "Au milieu").toLowerCase()}.</span>
+          <div className="anchor" role="radiogroup" aria-label={tr("Place de l'image")}>
+            {NAMES.map((n, i) => <button key={n} type="button" role="radio" aria-checked={anchor === i} aria-label={tr(n)} title={tr(n)} className={anchor === i ? "on" : ""} onClick={() => setAnchor(i)} />)}
+          </div>
+        </div>
         <div className="actions">
           <button type="button" className="btn secondary" onClick={close}>{tr("Annuler")}</button>
-          <button type="submit" className="btn" disabled={busy}>{busy ? "Export…" : "Exporter…"}</button>
+          <button type="submit" className="btn" disabled={!valid}>{tr("Appliquer")}</button>
         </div>
       </form>
     </Modal>
@@ -163,7 +128,7 @@ export function ShortcutsDialog() {
       useStore.getState().setKeymap(dto.bindings);
       setError(null);
     } catch (e) {
-      setError(e instanceof CommandError ? e.message : errorText(e));
+      setError(errorText(e));
     }
   };
 
@@ -184,7 +149,8 @@ export function ShortcutsDialog() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [capturing]);
 
-  const actions = Object.keys(keymap).sort((a, b) => (ACTIONS[a]?.label ?? a).localeCompare(ACTIONS[b]?.label ?? b, "fr"));
+  const name = (id: string) => tr(ACTIONS[id]?.label ?? id, "action");
+  const actions = Object.keys(keymap).sort((a, b) => name(a).localeCompare(name(b)));
 
   return (
     <Modal title={tr("Raccourcis clavier")} onClose={close} wide>
@@ -194,7 +160,7 @@ export function ShortcutsDialog() {
         <tbody>
           {actions.map((a) => (
             <tr key={a}>
-              <td>{ACTIONS[a]?.label ?? a}</td>
+              <td>{name(a)}</td>
               <td>{capturing === a ? <em>{tr("Appuyez sur une combinaison… (Échap pour annuler)")}</em> : (keymap[a] ?? []).map((c) => <kbd key={c}>{prettyChord(c)}</kbd>)}</td>
               <td className="cell-actions">
                 <button className="btn small secondary" onClick={() => setCapturing(capturing === a ? null : a)}>{tr("Modifier")}</button>
@@ -284,8 +250,8 @@ export function Dialogs() {
   switch (dialog.kind) {
     case "new":
       return <NewDocumentDialog />;
-    case "export":
-      return <ExportDialog />;
+    case "canvasSize":
+      return <CanvasSizeDialog />;
     case "shortcuts":
       return <ShortcutsDialog />;
     case "resize":

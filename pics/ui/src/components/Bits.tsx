@@ -36,6 +36,15 @@ export function Tiny({ icon, label, on, disabled, onClick }: { icon: IconName; l
   );
 }
 
+/** Interrupteur. */
+export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button className="switch" role="switch" aria-checked={on} aria-label={label} title={label} onClick={() => onChange(!on)}>
+      <i aria-hidden="true" />
+    </button>
+  );
+}
+
 export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: ReactNode; title?: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="segments" role="radiogroup" aria-label={label}>

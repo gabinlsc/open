@@ -1,6 +1,6 @@
 import { t as tr } from "../../i18n";
 import { api } from "../../api";
-import { runAction } from "../../actions";
+import { applyCrop, toggleTool } from "../../actions";
 import { activeDoc, useStore } from "../../store";
 import { Block, Tiny } from "../Bits";
 import { Slider } from "../Slider";
@@ -61,8 +61,8 @@ export function CropPanel() {
       </Block>
       <p className="hint">{Math.round(crop.width)} × {Math.round(crop.height)} px</p>
       <div className="foot">
-        <button className="btn secondary" onClick={() => runAction("tool.move")}>{tr("Annuler")}</button>
-        <button className="btn" onClick={() => void run(api.cropApply)}>{tr("Recadrer")}</button>
+        <button className="btn secondary" onClick={() => toggleTool("crop")}>{tr("Annuler")}</button>
+        <button className="btn" onClick={() => void applyCrop()}>{tr("Recadrer")}</button>
       </div>
     </>
   );

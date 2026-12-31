@@ -25,8 +25,10 @@ $force = [uint32]$args[0]; $stylo = [uint32]$args[1]
 $pts = for ($i = 2; $i -lt $args.Count; $i += 2) { , @(([int]$args[$i] + $o.X), ([int]$args[$i + 1] + $o.Y)) }
 $d = [S]::CreateSyntheticPointerDevice(3, 1, 1)
 if ($d -eq [IntPtr]::Zero) { throw "CreateSyntheticPointerDevice : erreur $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
-# Au-dessus, posé, déplacé, levé.
-[S]::Send($d, 0x20002, $pts[0][0], $pts[0][1], 0, $stylo); Start-Sleep -Milliseconds 40
+# Au-dessus, posé, déplacé, levé. En l'air, un stylet retourné ne dit que « retourné » (2) ; sans cette annonce, Windows
+# ignore la gomme au contact.
+$survol = $stylo -band 3
+[S]::Send($d, 0x20002, $pts[0][0], $pts[0][1], 0, $survol); Start-Sleep -Milliseconds 40
 [S]::Send($d, 0x10006, $pts[0][0], $pts[0][1], $force, $stylo); Start-Sleep -Milliseconds 20
 for ($k = 1; $k -lt $pts.Count; $k++) { for ($t = 1; $t -le 20; $t++) { [S]::Send($d, 0x20006, $pts[$k-1][0] + ($pts[$k][0] - $pts[$k-1][0]) * $t / 20, $pts[$k-1][1] + ($pts[$k][1] - $pts[$k-1][1]) * $t / 20, $force, $stylo); Start-Sleep -Milliseconds 8 } }
-[S]::Send($d, 0x40002, $pts[-1][0], $pts[-1][1], 0, $stylo)
+[S]::Send($d, 0x40002, $pts[-1][0], $pts[-1][1], 0, $survol)

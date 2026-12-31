@@ -13,4 +13,4 @@ L'icône et les visuels des installeurs (`pics/crates/app/icons/`, `pics/crates/
 Les noms en `!ml` (« Wacatac.H!ml ») sont des soupçons automatiques, fréquents sur les programmes récents et non signés. À faire :
 1. Vérifier que l'empreinte du fichier est celle de `SHA256SUMS.txt`.
 2. L'envoyer à Microsoft comme faux positif : https://www.microsoft.com/en-us/wdsi/filesubmission (« Software developer », « Incorrectly detected »).
-3. À terme, signer : c'est la seule solution durable. SignPath Foundation signe gratuitement les logiciels libres (https://signpath.org).
+3. À terme, signer : c'est la seule solution durable. SignPath Foundation signe gratuitement les logiciels libres : le dossier est prêt dans `docs/SIGNATURE.md`.

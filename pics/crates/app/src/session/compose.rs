@@ -88,8 +88,7 @@ impl Session {
         let id = LayerId(id);
         self.entry()?.doc.layer(id)?;
         self.restructure("Dupliquer le calque", |doc, layers| {
-            let set: Vec<Layer> =
-                layers.iter().filter(|l| doc.is_ancestor_or_self(id, l.id)).cloned().collect();
+            let set: Vec<Layer> = layers.iter().filter(|l| doc.is_ancestor_or_self(id, l.id)).cloned().collect();
             let ids: Vec<(LayerId, LayerId)> = set.iter().map(|l| (l.id, LayerId(doc.alloc_id()))).collect();
             let of = |old: LayerId| ids.iter().find(|(a, _)| *a == old).map(|(_, b)| *b);
             let at = layers.iter().position(|l| l.id == id).map_or(layers.len(), |i| i + 1);
@@ -119,7 +118,9 @@ impl Session {
             .find(|l| l.group == parent)
             .ok_or_else(|| SessionError::InvalidArgument("aucun calque en dessous".into()))?;
         if below.adjustment().is_some() {
-            return Err(SessionError::InvalidArgument("le calque du dessous est un réglage : il n'a pas de pixels".into()));
+            return Err(SessionError::InvalidArgument(
+                "le calque du dessous est un réglage : il n'a pas de pixels".into(),
+            ));
         }
         let base = below.id;
         let blend = below.blend;
@@ -314,24 +315,33 @@ impl Session {
         let y = ((f64::from(size.height) - h * k) / 2.0).round();
         let matrix = mul(&translation(x, y), &scaling(k, k));
         let shown = place(&pixels, &matrix, size.width, size.height)?;
-        let kind =
-            if k == 1.0 { LayerKind::Raster } else { LayerKind::Image(Box::new(ImageModel { pixels, matrix })) };
+        let kind = if k == 1.0 { LayerKind::Raster } else { LayerKind::Image(Box::new(ImageModel { pixels, matrix })) };
         self.insert_layer(name.to_owned(), kind, shown)?;
         Ok(())
     }
 
-    pub fn place_file(&mut self, path: &std::path::Path) -> Result<(), SessionError> {
-        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Image").to_owned();
-        let svg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
-        let pixels = if svg {
-            let data = std::fs::read(path)
-                .map_err(|e| SessionError::InvalidArgument(format!("{} : {e}", path.display())))?;
-            openpics_ops::vector::import_svg(&data, 4096).map_err(SessionError::InvalidArgument)?
-        } else {
-            openpics_io::read_image(path)?
-        };
-        self.place_image(&name, pixels)
+    /// Colle un texte venu d'ailleurs comme calque de texte, au centre.
+    pub fn text_paste(&mut self, text: &str) -> Result<(), SessionError> {
+        const MAX_CHARS: usize = 5_000;
+        let size = self.entry()?.doc.size();
+        let text: String = text.trim().replace("\r\n", "\n").chars().take(MAX_CHARS).collect();
+        self.text_add_with(f64::from(size.width) / 2.0, f64::from(size.height) / 2.0, &text)?;
+        Ok(())
     }
+}
+
+/// Lit une image à poser sur le document : son nom et ses pixels. Ne demande pas la session, le décodage est long.
+pub fn read_placeable(path: &std::path::Path) -> Result<(String, TileGrid), SessionError> {
+    const SVG_SIDE: u32 = 4096;
+    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Image").to_owned();
+    let svg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    let pixels = if svg {
+        let data = std::fs::read(path).map_err(openpics_io::IoError::from)?;
+        openpics_ops::vector::import_svg(&data, SVG_SIDE).map_err(SessionError::InvalidArgument)?
+    } else {
+        openpics_io::read_image(path)?
+    };
+    Ok((name, pixels))
 }
 
 /// Le document réduit à un calque, tel qu'il se voit seul.
@@ -353,5 +363,161 @@ fn copy_name(name: &str) -> String {
             format!("{base} copie {}", n.trim().parse::<u32>().map_or(2, |n| n.saturating_add(1)))
         }
         _ => format!("{name} copie"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openpics_core::ViewSettings;
+    use openpics_core::shortcuts::Keymap;
+
+    fn session() -> Session {
+        let mut s = Session::new(ViewSettings::default(), Keymap::default());
+        s.set_canvas(800, 600);
+        s.new_document(None, 100, 100).unwrap();
+        s
+    }
+
+    fn block(s: &mut Session, name: &str, x0: u32, color: [u8; 4]) -> u64 {
+        let mut g = TileGrid::new(100, 100).unwrap();
+        for y in 20..60 {
+            for x in x0..x0 + 20 {
+                g.put_pixel(x, y, color);
+            }
+        }
+        s.insert_layer(name.into(), LayerKind::Raster, g).unwrap()
+    }
+
+    fn names(s: &Session) -> Vec<String> {
+        s.snapshot().layers.iter().map(|l| l.name.clone()).collect()
+    }
+
+    fn image(s: &Session) -> Vec<u8> {
+        s.render_state().document.unwrap().flatten_rgba8()
+    }
+
+    fn select(s: &mut Session, a: (f64, f64), b: (f64, f64)) {
+        let m = openpics_ops::selection::rect(100, 100, a, b).unwrap();
+        s.commit_selection("Test", m).unwrap();
+    }
+
+    #[test]
+    fn layers_drop_above_below_and_into_groups_but_never_into_themselves() {
+        let mut s = session();
+        let a = block(&mut s, "A", 0, [255, 0, 0, 255]);
+        let b = block(&mut s, "B", 10, [0, 255, 0, 255]);
+        let g = s.group_add().unwrap();
+        s.layer_drop(a, b, DropPlace::Above).unwrap();
+        assert_eq!(names(&s), ["Groupe 1", "A", "B", "Arrière-plan"]);
+        s.layer_drop(a, b, DropPlace::Below).unwrap();
+        assert_eq!(names(&s), ["Groupe 1", "B", "A", "Arrière-plan"]);
+        s.layer_drop(b, g, DropPlace::Into).unwrap();
+        assert_eq!(s.snapshot().layers[1].depth, 1);
+        s.layer_drop(g, b, DropPlace::Above).unwrap();
+        assert_eq!(names(&s), ["Groupe 1", "B", "A", "Arrière-plan"], "un groupe n'entre pas dans son contenu");
+        assert!(s.layer_drop(a, b, DropPlace::Into).is_err());
+        s.undo().unwrap();
+        assert_eq!(s.snapshot().layers[1].depth, 0);
+    }
+
+    #[test]
+    fn duplicating_a_group_copies_its_content_and_merging_keeps_the_look() {
+        let mut s = session();
+        let a = block(&mut s, "A", 0, [255, 0, 0, 255]);
+        let g = s.group_add().unwrap();
+        s.layer_drop(a, g, DropPlace::Into).unwrap();
+        s.layer_duplicate(g).unwrap();
+        assert_eq!(names(&s), ["Groupe 1 copie", "A", "Groupe 1", "A", "Arrière-plan"]);
+        let before = image(&s);
+        let top = s.snapshot().layers[0].id;
+        s.layer_merge_down(top).unwrap();
+        s.layer_merge_down(s.snapshot().active_layer_id.unwrap()).unwrap();
+        assert_eq!((names(&s), image(&s) == before), (vec!["Arrière-plan".to_owned()], true));
+        assert!(s.layer_merge_down(s.snapshot().active_layer_id.unwrap()).is_err());
+        s.undo().unwrap();
+        s.flatten_all().unwrap();
+        assert!(s.snapshot().layers.len() == 1 && image(&s) == before);
+    }
+
+    #[test]
+    fn selections_become_layers_get_erased_filled_or_masked() {
+        let mut s = session();
+        block(&mut s, "A", 0, [255, 0, 0, 255]);
+        assert!(s.selection_to_layer(false).is_err(), "pas de sélection");
+        select(&mut s, (0.0, 20.0), (10.0, 60.0));
+        let before = image(&s);
+        s.selection_to_layer(true).unwrap();
+        assert_eq!((names(&s).len(), image(&s) == before), (3, true), "couper ne change rien à l'image");
+        s.layer_nudge(50.0, 0.0).unwrap();
+        assert_eq!(&image(&s)[(30 * 100 + 5) * 4..][..4], [255; 4], "le trou montre le fond");
+        s.selection_fill([0, 0, 255, 0]).unwrap();
+        assert_eq!(&image(&s)[(30 * 100 + 5) * 4..][..4], [0, 0, 255, 255]);
+        s.selection_clear().unwrap();
+        assert_eq!(&image(&s)[(30 * 100 + 5) * 4..][..4], [255; 4]);
+        s.undo().unwrap();
+        s.selection_to_mask().unwrap();
+        assert!(!s.snapshot().has_selection && s.snapshot().layers[0].has_mask);
+    }
+
+    #[test]
+    fn copy_paste_keeps_texts_editable_even_in_another_document() {
+        let mut s = session();
+        assert!(!s.paste().unwrap());
+        s.text_add(50.0, 50.0).unwrap();
+        let (w, h, px) = s.copy().unwrap();
+        assert!(w > 4 && h > 4 && px.len() == (w * h * 4) as usize);
+        s.paste().unwrap();
+        s.paste().unwrap();
+        assert_eq!(s.snapshot().layers.iter().filter(|l| l.text.is_some()).count(), 3);
+        s.new_document(None, 60, 80).unwrap();
+        s.paste().unwrap();
+        assert!(s.snapshot().layers[0].text.is_some());
+        s.cut().unwrap();
+        assert_eq!(s.snapshot().layers.len(), 1);
+        let empty = s.layer_add().unwrap();
+        s.layer_select(empty).unwrap();
+        assert!(s.copy().is_err(), "rien à copier");
+    }
+
+    #[test]
+    fn a_big_picture_is_placed_whole_and_keeps_its_full_size_source() {
+        let mut s = session();
+        let big = TileGrid::from_rgba8(400, 200, &[9, 8, 7, 255].repeat(80_000)).unwrap();
+        s.place_image("Grande", big.clone()).unwrap();
+        let f = s.snapshot().frame.unwrap();
+        assert_eq!((f.x, f.y, f.width, f.height), (0.0, 25.0, 100.0, 50.0));
+        assert!(s.snapshot().layers[0].placed && s.snapshot().layers[0].paintable);
+        let id = s.snapshot().active_id.unwrap();
+        s.close(id).unwrap();
+        s.place_image("Seule", big).unwrap();
+        assert_eq!((s.snapshot().docs[0].width, s.snapshot().docs[0].name.as_str()), (400, "Seule"));
+    }
+
+    #[test]
+    fn pictures_and_drawings_are_read_with_their_name() {
+        let d = tempfile::tempdir().unwrap();
+        let svg = d.path().join("Rond.svg");
+        std::fs::write(
+            &svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>"#,
+        )
+        .unwrap();
+        let (name, px) = read_placeable(&svg).unwrap();
+        assert_eq!((name.as_str(), px.width(), px.height()), ("Rond", 20, 10));
+        assert!(read_placeable(&d.path().join("absent.png")).is_err());
+        let mut s = session();
+        s.text_paste("Une phrase bien trop longue pour tenir sur une image de cent pixels").unwrap();
+        assert!(s.snapshot().frame.unwrap().width <= 100.0, "le texte passe à la ligne");
+    }
+
+    #[test]
+    fn a_background_goes_to_the_bottom_and_changes_colour_in_place() {
+        let mut s = session();
+        s.background_add([255, 201, 60, 255]).unwrap();
+        s.background_add([1, 2, 3, 0]).unwrap();
+        assert_eq!(names(&s), ["Arrière-plan", "Fond"]);
+        assert_eq!(copy_name("Photo copie 4"), "Photo copie 5");
+        assert_eq!(copy_name(&copy_name("Photo")), "Photo copie 2");
     }
 }

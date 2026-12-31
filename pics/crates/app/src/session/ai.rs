@@ -12,7 +12,7 @@ impl Session {
         let e = self.entry()?;
         let id = e.active_layer.ok_or_else(|| SessionError::InvalidArgument("aucun calque sélectionné".into()))?;
         let l = e.doc.layer(id)?;
-        if !l.is_raster() {
+        if !l.is_paintable() {
             return Err(openpics_core::CoreError::NotRaster(l.name.clone()).into());
         }
         Ok((id, l.pixels.clone()))
@@ -66,17 +66,17 @@ impl Session {
 
     pub fn ai_remove_background_with(&mut self, tolerance: f32, model: Option<&str>) -> Result<(), SessionError> {
         let (id, pixels) = self.ai_source()?;
-        if self.entry()?.doc.layer(id)?.mask.is_some() {
-            return Err(SessionError::InvalidArgument("ce calque a déjà un masque : retirez-le d'abord".into()));
-        }
         let mask = self.subject_mask(&pixels, tolerance, model)?;
         let doc = &mut self.entry_mut()?.doc;
-        doc.execute(Box::new(openpics_core::commands::AddMask::new(id, false)))?;
-        let empty = doc.layer(id)?.mask.as_ref().map(|m| m.pixels.clone());
-        if let Some(old) = empty {
-            if let Some(cmd) = ReplaceTiles::between_mask("Supprimer l'arrière-plan", id, &old, &mask) {
-                doc.execute(Box::new(cmd))?;
+        const NAME: &str = "Supprimer l'arrière-plan";
+        // Refaire le détourage remplace le précédent, sans l'empiler.
+        match doc.layer(id)?.mask.as_ref().map(|m| m.pixels.clone()) {
+            Some(old) => {
+                if let Some(cmd) = ReplaceTiles::between_mask(NAME, id, &old, &mask) {
+                    doc.execute(Box::new(cmd))?;
+                }
             }
+            None => doc.execute(Box::new(openpics_core::commands::AddMask::with(NAME, id, mask)))?,
         }
         if model.is_none() {
             self.record(super::script::Step::RemoveBackground(tolerance));
@@ -158,8 +158,9 @@ mod tests {
             s.entry().unwrap().doc.layer(id).unwrap().mask.as_ref().unwrap().pixels.get_pixel(x, y)[0]
         };
         assert_eq!((mask(&s, 20, 20), mask(&s, 2, 2)), (255, 0));
-        assert!(s.ai_remove_background(0.15).is_err(), "déjà un masque");
-        s.undo().unwrap();
+        let n = s.snapshot().history.names.len();
+        s.ai_remove_background(0.15).unwrap();
+        assert_eq!(s.snapshot().history.names.len(), n, "refaire le même détourage n'empile rien");
         s.undo().unwrap();
         assert!(s.entry().unwrap().doc.layer(id).unwrap().mask.is_none());
     }

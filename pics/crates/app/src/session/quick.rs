@@ -69,7 +69,12 @@ impl Session {
     fn new_retouch(&mut self) -> Result<Layer, SessionError> {
         let doc = &mut self.entry_mut()?.doc;
         let (id, s) = (LayerId(doc.alloc_id()), doc.size());
-        Ok(Layer::new_adjustment(id, AdjKind::Basic.label(), TileGrid::new(s.width, s.height)?, Adjustment::new(AdjKind::Basic)))
+        Ok(Layer::new_adjustment(
+            id,
+            AdjKind::Basic.label(),
+            TileGrid::new(s.width, s.height)?,
+            Adjustment::new(AdjKind::Basic),
+        ))
     }
 
     /// Essaie une valeur sur le calque Retouche (créé au besoin), sans l'inscrire dans l'historique.
@@ -158,9 +163,7 @@ impl Session {
         let mut doc = small_doc(&self.entry()?.doc, SMALL)?;
         doc.layers.retain(|l| Some(l.id) != existing);
         let mut adj = Adjustment::new(AdjKind::Basic);
-        for (id, v) in auto_values(&doc.flatten_rgba8()) {
-            adj.set(id, v);
-        }
+        auto_adjust(&mut adj, &doc.flatten_rgba8());
         match existing {
             Some(id) => self.adjustment_commit(id.0, "Retouche automatique".into(), adj),
             None => {
@@ -174,13 +177,27 @@ impl Session {
         }
     }
 
+    /// Valeurs actuelles de la retouche (neutres tant qu'on n'y a pas touché).
+    pub fn retouch_dto(&self) -> crate::dto::AdjustmentDto {
+        let current = self.retouch_layer().and_then(|id| self.adjustment_of(id.0).ok());
+        crate::dto::AdjustmentDto::from(&current.unwrap_or_else(|| Adjustment::new(AdjKind::Basic)))
+    }
+
+    /// Retire la retouche.
+    pub fn retouch_reset(&mut self) -> Result<(), SessionError> {
+        self.adjust_cancel();
+        match self.retouch_layer() {
+            Some(id) => self.adjustment_commit(id.0, "Retouche remise à zéro".into(), Adjustment::new(AdjKind::Basic)),
+            None => Ok(()),
+        }
+    }
+
     // ---- ambiances --------------------------------------------------------------------------------------------------
 
     fn look_layer(&self) -> Option<LayerId> {
         let doc = &self.entry().ok()?.doc;
-        let is_look = |l: &&Layer| {
-            l.name.starts_with(LOOK_PREFIX) && l.adjustment().is_some_and(|a| a.kind == AdjKind::Lut3D)
-        };
+        let is_look =
+            |l: &&Layer| l.name.starts_with(LOOK_PREFIX) && l.adjustment().is_some_and(|a| a.kind == AdjKind::Lut3D);
         doc.layers.iter().rev().find(is_look).map(|l| l.id)
     }
 
@@ -228,7 +245,12 @@ impl Session {
     // ---- vignettes --------------------------------------------------------------------------------------------------
 
     /// Numéro qui change quand l'aspect du calque change : l'interface sait ainsi quelle vignette redemander.
-    pub(super) fn thumb_version(&self, doc: u64, l: &Layer) -> u64 {
+    pub(super) fn thumb_version(&self, doc: &Document, l: &Layer) -> u64 {
+        // La vignette d'un groupe montre son contenu : elle suit chaque changement du document.
+        if l.is_group() {
+            return doc.revision();
+        }
+        let doc = doc.id.0;
         let mask = l.mask.as_ref().filter(|m| m.enabled).map(|m| &m.pixels);
         let mut seen = self.seen.borrow_mut();
         let next = seen.len() as u64 + seen.values().map(|s| s.version).max().unwrap_or(0) + 1;
@@ -243,10 +265,7 @@ impl Session {
         match seen.get(&(doc, l.id.0)) {
             Some(s) if same(s) => s.version,
             _ => {
-                seen.insert(
-                    (doc, l.id.0),
-                    Seen { pixels: l.pixels.clone(), mask: mask.cloned(), version: next },
-                );
+                seen.insert((doc, l.id.0), Seen { pixels: l.pixels.clone(), mask: mask.cloned(), version: next });
                 next
             }
         }
@@ -394,7 +413,7 @@ fn change_name(a: &Adjustment, b: &Adjustment) -> String {
 }
 
 /// Valeurs de retouche déduites de la répartition des tons. Volontairement mesurées : « Auto » doit aider, pas surprendre.
-fn auto_values(rgba: &[u8]) -> Vec<(&'static str, f32)> {
+fn auto_adjust(adj: &mut Adjustment, rgba: &[u8]) {
     let mut hist = [0u32; 256];
     let (mut sums, mut chroma, mut n) = ([0f64; 3], 0f64, 0u32);
     for p in rgba.chunks_exact(4).filter(|p| p[3] > 128) {
@@ -407,16 +426,17 @@ fn auto_values(rgba: &[u8]) -> Vec<(&'static str, f32)> {
         n += 1;
     }
     if n == 0 {
-        return Vec::new();
+        return;
     }
     let at = |q: f32| {
         let mut left = (n as f32 * q) as u32;
-        hist.iter().position(|v| {
-            let hit = *v > left;
-            left = left.saturating_sub(*v);
-            hit
-        })
-        .unwrap_or(255) as f32
+        hist.iter()
+            .position(|v| {
+                let hit = *v > left;
+                left = left.saturating_sub(*v);
+                hit
+            })
+            .unwrap_or(255) as f32
             / 255.0
     };
     let (lo, mid, hi) = (at(0.02), at(0.5), at(0.98));
@@ -425,12 +445,174 @@ fn auto_values(rgba: &[u8]) -> Vec<(&'static str, f32)> {
     // Un gris moyen trop bleu ou trop orangé trahit la lumière ambiante : on en corrige une partie seulement.
     let cast = (mean[0] - mean[2]) / (mean[0] + mean[2]).max(0.05);
     let chroma = (chroma / f64::from(n) / 255.0) as f32;
-    vec![
-        ("light", ((0.47 - mid) * 0.9).clamp(-0.3, 0.45)),
+    for (id, v) in [
         ("contrast", ((0.92 - spread) * 0.8).clamp(0.0, 0.5)),
         ("highlights", if hi > 0.97 && mid > 0.5 { -0.2 } else { 0.0 }),
         ("shadows", ((0.3 - at(0.25)) * 0.8).clamp(0.0, 0.3)),
         ("color", ((0.3 - chroma) * 0.8).clamp(0.0, 0.25)),
         ("warmth", if cast.abs() < 0.08 { 0.0 } else { (-cast * 0.5).clamp(-0.2, 0.25) }),
-    ]
+    ] {
+        adj.set(id, v);
+    }
+    // La lumière se règle en dernier, sur le résultat des autres curseurs : on vise un ton moyen équilibré sans y
+    // aller tout à fait, pour qu'une scène de nuit reste une scène de nuit.
+    let target = mid + (0.48 - mid) * 0.6;
+    let sample: Vec<[f32; 3]> = rgba
+        .chunks_exact(4)
+        .filter(|p| p[3] > 128)
+        .step_by((n as usize / 4096).max(1))
+        .map(|p| [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0))
+        .collect();
+    let (mut low, mut high) = (-0.4f32, 0.8f32);
+    for _ in 0..7 {
+        let v = (low + high) / 2.0;
+        adj.set("light", v);
+        let map = adj.prepare();
+        let mut l: Vec<f32> =
+            sample.iter().map(|c| map.apply(*c)).map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).collect();
+        let m = l.len() / 2;
+        if *l.select_nth_unstable_by(m, f32::total_cmp).1 < target {
+            low = v;
+        } else {
+            high = v;
+        }
+    }
+    adj.set("light", (low + high) / 2.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openpics_core::ViewSettings;
+    use openpics_core::shortcuts::Keymap;
+
+    /// Photo terne : gris de 60 à 120, un peu bleutée.
+    fn session() -> Session {
+        let mut s = Session::new(ViewSettings::default(), Keymap::default());
+        s.set_canvas(800, 600);
+        let px: Vec<u8> = (0..300u32)
+            .flat_map(|y| {
+                (0..400u32).flat_map(move |x| {
+                    let v = 60 + ((x + y) * 60 / 700) as u8;
+                    [v - 10, v, v + 14, 255]
+                })
+            })
+            .collect();
+        s.place_image("Photo", TileGrid::from_rgba8(400, 300, &px).unwrap()).unwrap();
+        s
+    }
+
+    fn image(s: &Session) -> Vec<u8> {
+        s.render_state().document.unwrap().flatten_rgba8()
+    }
+
+    fn value(s: &Session, id: &str) -> f32 {
+        s.snapshot().retouch.params.iter().find(|p| p.id == id).unwrap().value
+    }
+
+    #[test]
+    fn sliders_preview_live_and_leave_one_step() {
+        let mut s = session();
+        let (before, n) = (image(&s), s.snapshot().history.names.len());
+        for i in 1..=5 {
+            s.retouch_preview("light", i as f32 / 10.0).unwrap();
+        }
+        assert!(image(&s) != before && s.snapshot().history.names.len() == n);
+        s.adjust_commit().unwrap();
+        assert_eq!((s.snapshot().history.names.len(), value(&s, "light")), (n + 1, 0.5));
+        s.retouch_preview("color", 0.4).unwrap();
+        s.adjust_cancel();
+        assert_eq!((value(&s, "color"), value(&s, "light")), (0.0, 0.5));
+        s.retouch_preview("color", 0.4).unwrap();
+        s.adjust_commit().unwrap();
+        assert_eq!(s.snapshot().layers.len(), 2, "toujours le même calque de retouche");
+        s.undo().unwrap();
+        s.undo().unwrap();
+        assert!(image(&s) == before && s.snapshot().layers.len() == 1);
+        s.retouch_preview("light", 0.3).unwrap();
+        s.adjust_cancel();
+        assert!(image(&s) == before && s.snapshot().layers.len() == 1);
+        assert!(s.retouch_preview("inconnu", 1.0).is_err());
+        s.adjust_cancel();
+        assert_eq!(s.snapshot().layers.len(), 1);
+    }
+
+    #[test]
+    fn auto_brightens_a_dull_photo_and_is_stable() {
+        let mut s = session();
+        let mean = |v: &[u8]| v.chunks_exact(4).map(|p| u64::from(p[1])).sum::<u64>() / (v.len() as u64 / 4);
+        let before = mean(&image(&s));
+        s.retouch_auto().unwrap();
+        let once = image(&s);
+        assert!(mean(&once) > before + 8, "{} → {}", before, mean(&once));
+        s.retouch_auto().unwrap();
+        assert!(image(&s) == once, "un second clic ne va pas plus loin");
+        s.retouch_reset().unwrap();
+        assert_eq!(mean(&image(&s)), before);
+    }
+
+    #[test]
+    fn looks_replace_each_other_and_can_be_removed() {
+        let mut s = session();
+        let before = image(&s);
+        s.look_set(Some("noir")).unwrap();
+        assert!(image(&s).chunks_exact(4).all(|p| p[0].abs_diff(p[2]) <= 2));
+        s.look_set(Some("dore")).unwrap();
+        assert_eq!((s.snapshot().layers.len(), s.snapshot().look.as_deref()), (2, Some("dore")));
+        s.look_set(None).unwrap();
+        assert!(image(&s) == before && s.snapshot().look.is_none());
+        s.look_set(None).unwrap();
+        assert!(s.look_set(Some("inconnue")).is_err());
+    }
+
+    #[test]
+    fn thumbnails_follow_what_changes_only() {
+        let mut s = session();
+        let top = s.layer_add().unwrap();
+        let v = |s: &Session| s.snapshot().layers.iter().map(|l| (l.id, l.thumb)).collect::<Vec<_>>();
+        let a = v(&s);
+        assert_eq!(a, v(&s), "rien n'a changé");
+        s.background_add([255, 0, 0, 255]).unwrap();
+        let b = v(&s);
+        assert_eq!(b[..2], a[..], "les autres calques gardent leur vignette");
+        let t = s.layer_thumb(a[1].0, 48).unwrap();
+        assert_eq!((t.width(), t.height()), (48, 36));
+        assert_eq!(s.layer_thumb(top, 48).unwrap().width(), 1, "un calque vide n'a rien à montrer");
+        let d = s.doc_thumb(100).unwrap();
+        assert_eq!((d.width(), d.height()), (100, 75));
+    }
+
+    #[test]
+    fn filter_and_look_thumbnails_never_touch_the_document() {
+        let mut s = session();
+        let before = s.entry().unwrap().doc.revision();
+        for f in openpics_ops::filters::REGISTRY {
+            assert_eq!(s.filter_thumb(f.id, 64).unwrap().width(), 64, "{}", f.id);
+        }
+        let plain = s.look_thumb(None, 64).unwrap();
+        for l in openpics_ops::looks::LOOKS {
+            assert!(s.look_thumb(Some(l.id), 64).unwrap().to_rgba8() != plain.to_rgba8(), "{}", l.id);
+        }
+        assert_eq!(s.entry().unwrap().doc.revision(), before);
+        assert_eq!(s.histogram().unwrap().len(), 192);
+        s.look_set(Some("noir")).unwrap();
+        assert!(s.look_thumb(None, 64).unwrap().to_rgba8() == plain.to_rgba8(), "« aucune » montre l'originale");
+    }
+
+    #[test]
+    fn an_export_is_sized_and_weighed_before_being_written() {
+        let s = session();
+        let o = |format: &str, width, quality| ExportDto { format: format.into(), width, quality };
+        let small = s.export_prepare(&o("jpg", Some(100), 60)).unwrap().encode().unwrap();
+        let big = s.export_prepare(&o("jpg", None, 95)).unwrap().encode().unwrap();
+        assert!(small.len() * 3 < big.len());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.jpg");
+        let n = s.export_prepare(&o("jpg", Some(100), 60)).unwrap().write(&path).unwrap();
+        assert_eq!(n, small.len() as u64);
+        let back = openpics_io::read_image(&path).unwrap();
+        assert_eq!((back.width(), back.height()), (100, 75));
+        assert!(s.export_prepare(&o("ocv", None, 90)).is_err() && s.export_prepare(&o("jpg", Some(0), 90)).is_err());
+        assert!(!s.has_transparency().unwrap());
+    }
 }

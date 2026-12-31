@@ -1,8 +1,8 @@
 //! Outils de peinture et de retouche : un trait modifie le calque en direct (sans historique) puis, au
 //! relâchement, devient un seul état d'historique (différence de tuiles entre avant et après).
 
-use openpics_core::commands::ReplaceTiles;
-use openpics_core::{LayerId, TileGrid};
+use openpics_core::commands::{AddLayer, AddMask, ReplaceTiles};
+use openpics_core::{Layer, LayerId, Tile, TileGrid, TileKey};
 use openpics_ops::brush::{PaintKind, PaintStroke};
 use openpics_ops::fill::{Bucket, GradientKind, bucket_fill, gradient};
 use openpics_ops::liquify::{Liquify, LiquifyMode};
@@ -29,8 +29,21 @@ pub(super) enum StrokeKind {
     },
 }
 
+/// Ce que le trait modifie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Pixels,
+    /// Calque ajouté pour ce trait : un texte ou un réglage ne se peignent pas.
+    NewLayer,
+    /// Le masque du calque ; `created` s'il n'existait pas avant ce trait.
+    Mask {
+        created: bool,
+    },
+}
+
 pub(super) struct ActiveStroke {
     layer: LayerId,
+    target: Target,
     tool: Tool,
     kind: StrokeKind,
 }
@@ -53,6 +66,8 @@ fn tool_name(tool: Tool) -> &'static str {
         Tool::Burn => "Densité +",
         Tool::Sponge => "Éponge",
         Tool::Liquify => "Fluidité",
+        Tool::MaskHide => "Cacher au pinceau",
+        Tool::MaskReveal => "Faire revenir au pinceau",
         _ => "Peinture",
     }
 }
@@ -67,11 +82,11 @@ impl Session {
     }
 
     /// Calque actif modifiable : raster, déverrouillé.
-    fn paintable_layer(&self) -> Result<LayerId, SessionError> {
+    pub(super) fn paintable_layer(&self) -> Result<LayerId, SessionError> {
         let e = self.entry()?;
         let id = e.active_layer.ok_or_else(|| SessionError::InvalidArgument("aucun calque sélectionné".into()))?;
         let layer = e.doc.layer(id)?;
-        if !layer.is_raster() {
+        if !layer.is_paintable() {
             return Err(openpics_core::CoreError::NotRaster(layer.name.clone()).into());
         }
         if layer.locks.blocks_painting() {
@@ -87,15 +102,111 @@ impl Session {
         Ok(())
     }
 
+    /// Pinceau et crayon sur un texte, une forme, un groupe ou un réglage : on peint sur un calque neuf, au-dessus.
+    fn layer_to_paint(&mut self, tool: Tool) -> Result<(LayerId, Target), SessionError> {
+        let creates = matches!(tool, Tool::Brush | Tool::Pencil | Tool::Bucket | Tool::Gradient);
+        let e = self.entry()?;
+        let active = e.active_layer.and_then(|a| e.doc.layer(a).ok());
+        if !creates || active.is_some_and(|l| l.is_paintable()) {
+            return Ok((self.paintable_layer()?, Target::Pixels));
+        }
+        let size = e.doc.size();
+        let (index, parent) = active
+            .and_then(|l| e.doc.layers.iter().position(|o| o.id == l.id).map(|i| (i + 1, l.group)))
+            .unwrap_or((e.doc.layers.len(), None));
+        let doc = &mut self.entry_mut()?.doc;
+        let id = LayerId(doc.alloc_id());
+        let mut layer = Layer::new(id, "Peinture", TileGrid::new(size.width, size.height)?);
+        layer.group = parent;
+        doc.layers.insert(index, layer);
+        doc.touch();
+        Ok((id, Target::NewLayer))
+    }
+
+    /// Commence à peindre dans le masque du calque actif, créé au besoin.
+    fn mask_down(&mut self, p: &Pointer, at: (f64, f64)) -> Result<(), SessionError> {
+        let id = self.active_layer_id()?;
+        let hide = self.tool == Tool::MaskHide;
+        let e = self.entry()?;
+        let layer = e.doc.layer(id)?;
+        if layer.locks.blocks_painting() {
+            return Err(openpics_core::CoreError::LayerLocked(layer.name.clone()).into());
+        }
+        let (base, created) = match &layer.mask {
+            Some(m) => (opaque_mask(&m.pixels)?, false),
+            None if hide => {
+                let s = e.doc.size();
+                (opaque_mask(&openpics_core::selection::select_all(s.width, s.height)?)?, true)
+            }
+            None => return Err(SessionError::InvalidArgument("rien n'est caché sur ce calque".into())),
+        };
+        let brush = self.paint.brush(if hide { [0; 3] } else { [255; 3] });
+        let selection = e.doc.selection.clone();
+        if created {
+            let doc = &mut self.entry_mut()?.doc;
+            doc.layer_mut(id)?.mask = Some(openpics_core::Mask::new(base.clone()));
+        }
+        let kind = StrokeKind::Paint(PaintStroke::new(base, PaintKind::Brush, brush, selection));
+        self.stroke = Some(ActiveStroke { layer: id, target: Target::Mask { created }, tool: self.tool, kind });
+        self.paint_move(p, at)
+    }
+
+    /// Cercle du pinceau sous la souris, à sa vraie taille.
+    pub(super) fn brush_overlay(&self) -> Option<openpics_core::EditOverlay> {
+        let round = matches!(
+            self.tool,
+            Tool::Brush
+                | Tool::Pencil
+                | Tool::Eraser
+                | Tool::CloneStamp
+                | Tool::Heal
+                | Tool::SpotHeal
+                | Tool::Blur
+                | Tool::Sharpen
+                | Tool::Smudge
+                | Tool::Dodge
+                | Tool::Burn
+                | Tool::Sponge
+                | Tool::Liquify
+                | Tool::MaskHide
+                | Tool::MaskReveal
+        );
+        if !round || self.pan_modifier || self.filter_preview.is_some() {
+            return None;
+        }
+        let at = self.hover?;
+        let mut rings = vec![(at, f64::from(self.paint.size) / 2.0)];
+        // Tampon et correcteur : un second cercle montre d'où vient la copie.
+        if matches!(self.tool, Tool::CloneStamp | Tool::Heal) {
+            if let (Some(_), Some((dx, dy))) = (&self.stroke, self.clone_offset) {
+                rings.push(((at.0 + f64::from(dx), at.1 + f64::from(dy)), rings[0].1));
+            } else if let Some(src) = self.clone_source {
+                rings.push((src, rings[0].1));
+            }
+        }
+        Some(openpics_core::EditOverlay { rings, ..openpics_core::EditOverlay::default() })
+    }
+
     pub(super) fn paint_down(&mut self, p: &Pointer, at: (f64, f64)) -> Result<(), SessionError> {
         let tool = self.tool;
+        if matches!(tool, Tool::MaskHide | Tool::MaskReveal) {
+            return self.mask_down(p, at);
+        }
         // Alt + clic définit la source du tampon et du correcteur (et ne peint pas).
         if matches!(tool, Tool::CloneStamp | Tool::Heal) && p.alt {
             self.clone_source = Some(at);
             self.clone_offset = None;
             return Ok(());
         }
-        let layer = self.paintable_layer()?;
+        if matches!(tool, Tool::CloneStamp | Tool::Heal) && self.clone_source.is_none() {
+            return Err(SessionError::InvalidArgument("Alt + clic pour choisir d'abord l'endroit à copier".into()));
+        }
+        let size = self.entry()?.doc.size();
+        let on_image = at.0 >= 0.0 && at.1 >= 0.0 && at.0 < f64::from(size.width) && at.1 < f64::from(size.height);
+        if tool == Tool::Bucket && !on_image {
+            return Ok(());
+        }
+        let (layer, target) = self.layer_to_paint(tool)?;
         let base = self.entry()?.doc.layer(layer)?.pixels.clone();
         let selection = self.entry()?.doc.selection.clone();
         let opts = self.paint.clone();
@@ -132,9 +243,7 @@ impl Session {
                 };
                 // Mode « aligné » : le décalage source − destination est fixé au premier trait.
                 if matches!(tool, Tool::CloneStamp | Tool::Heal) {
-                    let Some(src) = self.clone_source else {
-                        return Err(SessionError::InvalidArgument("Alt + clic pour définir d'abord la source".into()));
-                    };
+                    let Some(src) = self.clone_source else { return Ok(()) };
                     if self.clone_offset.is_none() {
                         self.clone_offset = Some(((src.0 - at.0) as f32, (src.1 - at.1) as f32));
                     }
@@ -147,10 +256,7 @@ impl Session {
                 StrokeKind::Retouch(RetouchStroke::new(base, rk, brush, range, self.clone_offset, selection))
             }
             Tool::Bucket => {
-                if !inside {
-                    return Ok(());
-                }
-                let reference = if self.tool_options.sample_all_layers {
+                let reference = if self.tool_options.sample_all_layers || target == Target::NewLayer {
                     let size = self.entry()?.doc.size();
                     TileGrid::from_rgba8(size.width, size.height, &self.entry()?.doc.flatten_rgba8())?
                 } else {
@@ -169,20 +275,20 @@ impl Session {
                         opacity: opts.opacity,
                     },
                 )?;
-                return self.commit_pixels(layer, tool, &base, filled);
+                return self.commit_pixels(layer, target, tool, &base, filled);
             }
             Tool::SpotHeal => {
                 if !inside {
                     return Ok(());
                 }
                 let healed = spot_heal(&base, at.0 as f32, at.1 as f32, opts.size, selection)?;
-                return self.commit_pixels(layer, tool, &base, healed);
+                return self.commit_pixels(layer, target, tool, &base, healed);
             }
             Tool::Gradient | Tool::Patch => StrokeKind::TwoPoint { start: at, base },
             Tool::Liquify => StrokeKind::Liquify { state: Box::new(Liquify::new(&base, selection)), base, last: at },
             _ => return Ok(()),
         };
-        self.stroke = Some(ActiveStroke { layer, tool, kind });
+        self.stroke = Some(ActiveStroke { layer, target, tool, kind });
         if inside || !matches!(tool, Tool::Gradient | Tool::Patch) {
             self.paint_move(p, at)?;
         }
@@ -227,10 +333,18 @@ impl Session {
                 Some(state.result().clone())
             }
         };
-        let layer = stroke.layer;
+        let (layer, target) = (stroke.layer, stroke.target);
         self.stroke = Some(stroke);
-        if let Some(pixels) = result {
-            self.set_layer_pixels(layer, pixels)?;
+        match (result, target) {
+            (Some(pixels), Target::Mask { .. }) => {
+                let doc = &mut self.entry_mut()?.doc;
+                if let Some(m) = &mut doc.layer_mut(layer)?.mask {
+                    m.pixels = pixels;
+                }
+                doc.touch();
+            }
+            (Some(pixels), _) => self.set_layer_pixels(layer, pixels)?,
+            (None, _) => {}
         }
         Ok(())
     }
@@ -258,14 +372,16 @@ impl Session {
 
     pub(super) fn paint_up(&mut self, _p: &Pointer, at: (f64, f64)) -> Result<(), SessionError> {
         let Some(stroke) = self.stroke.take() else { return Ok(()) };
-        let (layer, tool) = (stroke.layer, stroke.tool);
+        let (layer, target, tool) = (stroke.layer, stroke.target, stroke.tool);
         match stroke.kind {
-            StrokeKind::Paint(s) => self.commit_pixels(layer, tool, s.base(), s.result().clone()),
-            StrokeKind::Retouch(s) => self.commit_pixels(layer, tool, s.base(), s.result().clone()),
-            StrokeKind::Liquify { state, base, .. } => self.commit_pixels(layer, tool, &base, state.result().clone()),
+            StrokeKind::Paint(s) => self.commit_pixels(layer, target, tool, s.base(), s.result().clone()),
+            StrokeKind::Retouch(s) => self.commit_pixels(layer, target, tool, s.base(), s.result().clone()),
+            StrokeKind::Liquify { state, base, .. } => {
+                self.commit_pixels(layer, target, tool, &base, state.result().clone())
+            }
             StrokeKind::TwoPoint { start, base } if tool == Tool::Gradient => {
                 let result = self.gradient_result(&base, start, at)?;
-                self.commit_pixels(layer, tool, &base, result)
+                self.commit_pixels(layer, target, tool, &base, result)
             }
             StrokeKind::TwoPoint { start, base } => {
                 // Pièce : la sélection glissée de `start` vers `at` est remplacée par ce qui s'y trouve.
@@ -274,7 +390,7 @@ impl Session {
                 };
                 let offset = ((at.0 - start.0).round() as i32, (at.1 - start.1).round() as i32);
                 let result = patch(&base, &selection, offset, true)?;
-                self.commit_pixels(layer, tool, &base, result)
+                self.commit_pixels(layer, target, tool, &base, result)
             }
         }
     }
@@ -282,6 +398,21 @@ impl Session {
     /// Abandonne un trait en cours en restituant le calque d'avant.
     pub(super) fn paint_cancel(&mut self) {
         if let Some(stroke) = self.stroke.take() {
+            match stroke.target {
+                Target::Pixels => {}
+                Target::NewLayer => {
+                    if let Ok(e) = self.entry_mut() {
+                        e.doc.layers.retain(|l| l.id != stroke.layer);
+                        e.doc.touch();
+                    }
+                    return;
+                }
+                Target::Mask { created } => {
+                    let StrokeKind::Paint(s) = stroke.kind else { return };
+                    let _ = self.restore_mask(stroke.layer, created, s.base().clone());
+                    return;
+                }
+            }
             let base = match stroke.kind {
                 StrokeKind::Paint(s) => s.base().clone(),
                 StrokeKind::Retouch(s) => s.base().clone(),
@@ -291,14 +422,53 @@ impl Session {
         }
     }
 
+    /// Remet le masque d'avant le trait.
+    fn restore_mask(&mut self, layer: LayerId, created: bool, base: TileGrid) -> Result<(), SessionError> {
+        let doc = &mut self.entry_mut()?.doc;
+        let l = doc.layer_mut(layer)?;
+        if created {
+            l.mask = None;
+        } else if let Some(m) = &mut l.mask {
+            m.pixels = base;
+        }
+        doc.touch();
+        Ok(())
+    }
+
     /// Enregistre « avant → après » d'un calque en un seul état d'historique.
     fn commit_pixels(
         &mut self,
         layer: LayerId,
+        target: Target,
         tool: Tool,
         before: &TileGrid,
         after: TileGrid,
     ) -> Result<(), SessionError> {
+        match target {
+            Target::Pixels => {}
+            Target::NewLayer => {
+                let e = self.entry_mut()?;
+                let Some(i) = e.doc.layers.iter().position(|l| l.id == layer) else { return Ok(()) };
+                let mut fresh = e.doc.layers.remove(i);
+                e.doc.touch();
+                if openpics_ops::place::visible_bounds(&after).is_some() {
+                    fresh.pixels = after;
+                    e.doc.execute(Box::new(AddLayer::new(i, fresh)))?;
+                    e.active_layer = Some(layer);
+                }
+                return Ok(());
+            }
+            Target::Mask { created } => {
+                self.restore_mask(layer, created, before.clone())?;
+                let doc = &mut self.entry_mut()?.doc;
+                if created {
+                    doc.execute(Box::new(AddMask::with(tool_name(tool), layer, after)))?;
+                } else if let Some(cmd) = ReplaceTiles::between_mask(tool_name(tool), layer, before, &after) {
+                    doc.execute(Box::new(cmd))?;
+                }
+                return Ok(());
+            }
+        }
         let Some(cmd) = ReplaceTiles::between(tool_name(tool), layer, before, &after) else {
             return self.set_layer_pixels(layer, before.clone());
         };
@@ -306,6 +476,26 @@ impl Session {
         self.entry_mut()?.doc.execute(Box::new(cmd))?;
         Ok(())
     }
+}
+
+/// Masque dont chaque pixel est opaque : on peut alors y peindre en noir et blanc comme sur une image.
+fn opaque_mask(mask: &TileGrid) -> Result<TileGrid, SessionError> {
+    let mut out = mask.clone();
+    for ty in 0..mask.tiles_y() {
+        for tx in 0..mask.tiles_x() {
+            let key = TileKey { tx, ty };
+            let tile = match mask.tile(key).map(|t| t.as_ref()) {
+                None => Tile::Uniform([0, 0, 0, 255]),
+                Some(Tile::Uniform(c)) => Tile::Uniform([c[0], c[0], c[0], 255]),
+                Some(Tile::Pixels(px)) if px.chunks_exact(4).all(|p| p[3] == 255) => continue,
+                Some(Tile::Pixels(px)) => {
+                    Tile::from_pixels(px.chunks_exact(4).flat_map(|p| [p[0], p[0], p[0], 255]).collect())?
+                }
+            };
+            out.set_tile(key, Some(std::sync::Arc::new(tile)));
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -411,7 +601,76 @@ mod tests {
         s.layer_set_props(id, &p).unwrap();
         let g = s.group_add().unwrap();
         s.layer_select(g).unwrap();
+        s.set_tool(Tool::Eraser);
         assert!(s.pointer_down(&at(10.0, 10.0)).unwrap_err().to_string().contains("pixels"));
+    }
+
+    #[test]
+    fn painting_over_a_text_adds_one_layer_and_escape_leaves_nothing() {
+        let mut s = session();
+        options(&mut s, |o| o.foreground = "#ff0000".into());
+        s.text_add(50.0, 50.0).unwrap();
+        let (n, h) = (s.snapshot().layers.len(), s.snapshot().history.names.len());
+        s.set_tool(Tool::Brush);
+        s.pointer_down(&at(10.0, 10.0)).unwrap();
+        s.tool_cancel();
+        assert_eq!((s.snapshot().layers.len(), s.snapshot().history.names.len()), (n, h));
+        drag(&mut s, &[(10.0, 10.0), (20.0, 10.0)]);
+        let snap = s.snapshot();
+        assert_eq!((snap.layers.len(), snap.history.names.len()), (n + 1, h + 1), "une seule étape");
+        assert_eq!(snap.active_layer_id, Some(snap.layers[0].id));
+        drag(&mut s, &[(10.0, 30.0), (20.0, 30.0)]);
+        assert_eq!(s.snapshot().layers.len(), n + 1, "le trait suivant reste sur le même calque");
+        s.undo().unwrap();
+        s.undo().unwrap();
+        assert_eq!(s.snapshot().layers.len(), n);
+    }
+
+    #[test]
+    fn mask_brushes_hide_and_bring_back_without_touching_pixels() {
+        let mut s = session();
+        options(&mut s, |o| {
+            o.size = 20.0;
+            o.hardness = 1.0;
+            o.size_from_pressure = false;
+        });
+        s.set_tool(Tool::MaskReveal);
+        assert!(s.pointer_down(&at(50.0, 50.0)).is_err(), "rien n'est encore caché");
+        s.set_tool(Tool::MaskHide);
+        s.pointer_down(&at(50.0, 50.0)).unwrap();
+        s.tool_cancel();
+        assert!(!s.snapshot().layers[0].has_mask, "Échap retire le masque créé par le trait");
+        let shown =
+            |s: &Session, x: usize, y: usize| s.render_state().document.unwrap().flatten_rgba8()[(y * 100 + x) * 4 + 3];
+        drag(&mut s, &[(50.0, 50.0), (51.0, 50.0)]);
+        assert_eq!((shown(&s, 50, 50), shown(&s, 90, 90)), (0, 255));
+        assert_eq!(px(&s, 50, 50), [255; 4], "les pixels sont intacts");
+        assert_eq!(s.snapshot().history.names.last().unwrap(), "Cacher au pinceau");
+        s.set_tool(Tool::MaskReveal);
+        drag(&mut s, &[(50.0, 50.0), (51.0, 50.0)]);
+        assert_eq!(shown(&s, 50, 50), 255);
+        s.undo().unwrap();
+        assert_eq!(shown(&s, 50, 50), 0);
+        s.undo().unwrap();
+        assert!(!s.snapshot().layers[0].has_mask);
+    }
+
+    #[test]
+    fn alt_click_picks_a_colour_and_the_ring_follows_the_mouse() {
+        let mut s = session();
+        options(&mut s, |o| o.foreground = "#ff0000".into());
+        s.set_tool(Tool::Brush);
+        let n = s.snapshot().history.names.len();
+        let p = Pointer { alt: true, ..at(50.0, 50.0) };
+        s.pointer_down(&p).unwrap();
+        s.pointer_up(&p).unwrap();
+        assert_eq!(s.paint_options().foreground, "#ffffff");
+        assert_eq!(s.snapshot().history.names.len(), n);
+        s.pointer_move(&at(30.0, 40.0)).unwrap();
+        let ring = s.render_state().overlay.unwrap().rings[0];
+        assert_eq!(ring, ((30.0, 40.0), 10.0));
+        s.pointer_leave();
+        assert!(s.render_state().overlay.is_none());
     }
 
     #[test]
@@ -466,7 +725,7 @@ mod tests {
         s.set_tool(Tool::Brush);
         drag(&mut s, &[(20.0, 20.0), (22.0, 20.0)]);
         s.set_tool(Tool::CloneStamp);
-        assert!(s.pointer_down(&at(70.0, 70.0)).unwrap_err().to_string().contains("source"));
+        assert!(s.pointer_down(&at(70.0, 70.0)).unwrap_err().to_string().contains("Alt + clic"));
         s.pointer_down(&Pointer { alt: true, ..at(20.0, 20.0) }).unwrap(); // source
         assert_eq!(s.snapshot().history.names.last().unwrap(), "Pinceau", "Alt + clic ne peint pas");
         drag(&mut s, &[(70.0, 70.0), (71.0, 70.0)]);

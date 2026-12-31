@@ -102,9 +102,10 @@ impl Placer {
             let whole = self.original.is_raster()
                 && is_exact(&matrix)
                 && self.bounds.is_none_or(|b| {
-                    rect_quad(b).iter().map(|p| apply(&matrix, *p)).all(|(x, y)| {
-                        x >= 0.0 && y >= 0.0 && x <= f64::from(w) && y <= f64::from(h)
-                    })
+                    rect_quad(b)
+                        .iter()
+                        .map(|p| apply(&matrix, *p))
+                        .all(|(x, y)| x >= 0.0 && y >= 0.0 && x <= f64::from(w) && y <= f64::from(h))
                 });
             out.kind = if whole {
                 LayerKind::Raster
@@ -116,8 +117,7 @@ impl Placer {
             let (source, matrix) = old.source();
             let matrix = mul(m, &matrix);
             mask.pixels = place_mask(source, &matrix, w, h)?;
-            mask.placed =
-                Some(Arc::new(PlacedMask { source: source.clone(), matrix, rendered: mask.pixels.clone() }));
+            mask.placed = Some(Arc::new(PlacedMask { source: source.clone(), matrix, rendered: mask.pixels.clone() }));
         }
         Ok(out)
     }
@@ -149,9 +149,8 @@ fn rect_quad(b: (u32, u32, u32, u32)) -> Quad {
 }
 
 pub(super) fn bbox(q: &[Pt]) -> (f64, f64, f64, f64) {
-    q.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| {
-        (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1))
-    })
+    q.iter()
+        .fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)))
 }
 
 fn box_quad(b: (f64, f64, f64, f64)) -> Quad {
@@ -290,10 +289,10 @@ impl Session {
 
     /// Position, taille et rotation du calque actif, telles qu'on les saisit au clavier.
     pub fn frame_dto(&self) -> Option<FrameDto> {
-        let q = self.move_drag.as_ref().map_or_else(
-            || self.active_frame(),
-            |d| Some(d.frame.map(|p| apply(&d.matrix, p))),
-        )?;
+        let q = self
+            .move_drag
+            .as_ref()
+            .map_or_else(|| self.active_frame(), |d| Some(d.frame.map(|p| apply(&d.matrix, p))))?;
         let (w, h) = (dist(q[0], q[1]), dist(q[0], q[3]));
         let c = mid(q[0], q[2]);
         let turn = (q[1].1 - q[0].1).atan2(q[1].0 - q[0].0).to_degrees();
@@ -638,8 +637,7 @@ impl Session {
             self.place_active("Déplacer", &translation(total.0, total.1))?;
         }
         let doc = &self.entry()?.doc;
-        self.nudge =
-            (total != (0.0, 0.0)).then_some(Nudge { doc: doc.id, revision: doc.revision(), layer, total });
+        self.nudge = (total != (0.0, 0.0)).then_some(Nudge { doc: doc.id, revision: doc.revision(), layer, total });
         Ok(())
     }
 
@@ -782,4 +780,212 @@ fn turn(q: &Quad, start: Pt, at: Pt, steps: bool) -> Affine {
         to = (to / 90.0).round() * 90.0;
     }
     about(&rotation(to - now), c.0, c.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openpics_core::ViewSettings;
+    use openpics_core::shortcuts::Keymap;
+
+    /// Image 200×200 blanche avec un carré rouge 40×40 en (20, 20) sur son propre calque ; 1 pixel = 1 pixel d'écran.
+    fn session() -> (Session, u64) {
+        let mut s = Session::new(ViewSettings::default(), Keymap::default());
+        s.set_canvas(800, 600);
+        s.new_document(None, 200, 200).unwrap();
+        let mut g = TileGrid::new(200, 200).unwrap();
+        for y in 20..60 {
+            for x in 20..60 {
+                g.put_pixel(x, y, [255, 0, 0, 255]);
+            }
+        }
+        let id = s.insert_layer("Carré".into(), LayerKind::Raster, g).unwrap();
+        s.set_tool(Tool::Move);
+        (s, id)
+    }
+
+    fn at(x: f64, y: f64) -> Pointer {
+        Pointer { x: 300.0 + x, y: 200.0 + y, pressure: 1.0, ..Pointer::default() }
+    }
+
+    fn drag_with(s: &mut Session, a: Pt, b: Pt, shift: bool, alt: bool) {
+        let p = |q: Pt| Pointer { shift, alt, ..at(q.0, q.1) };
+        s.pointer_down(&p(a)).unwrap();
+        s.pointer_move(&p(mid(a, b))).unwrap();
+        s.pointer_move(&p(b)).unwrap();
+        s.pointer_up(&p(b)).unwrap();
+    }
+
+    fn drag(s: &mut Session, a: Pt, b: Pt) {
+        drag_with(s, a, b, false, false);
+    }
+
+    fn frame(s: &Session) -> [i64; 5] {
+        let f = s.snapshot().frame.unwrap();
+        [f.x, f.y, f.width, f.height, f.rotation].map(|v| v.round() as i64)
+    }
+
+    fn free(s: &mut Session) {
+        s.settings.snap_enabled = false;
+    }
+
+    #[test]
+    fn dragging_moves_in_one_step_and_undo_puts_it_back() {
+        let (mut s, id) = session();
+        free(&mut s);
+        assert_eq!(frame(&s), [20, 20, 40, 40, 0]);
+        let n = s.snapshot().history.names.len();
+        drag(&mut s, (40.0, 40.0), (71.0, 52.0));
+        assert_eq!(frame(&s), [51, 32, 40, 40, 0]);
+        assert_eq!(s.snapshot().history.names[n..], ["Déplacer"]);
+        s.undo().unwrap();
+        assert_eq!(frame(&s), [20, 20, 40, 40, 0]);
+        drag(&mut s, (40.0, 40.0), (41.0, 40.0));
+        assert_eq!(s.snapshot().history.position, n, "un clic tremblé ne déplace rien");
+        assert_eq!(s.snapshot().active_layer_id, Some(id));
+    }
+
+    #[test]
+    fn a_layer_dragged_out_of_the_image_comes_back_whole() {
+        let (mut s, id) = session();
+        free(&mut s);
+        drag(&mut s, (40.0, 40.0), (-20.0, 40.0));
+        assert_eq!(frame(&s), [-40, 20, 40, 40, 0]);
+        drag(&mut s, (-20.0, 40.0), (40.0, 40.0));
+        let doc = s.render_state().document.unwrap();
+        let l = doc.layer(LayerId(id)).unwrap();
+        assert_eq!((l.pixels.get_pixel(20, 20), l.pixels.get_pixel(59, 59)), ([255, 0, 0, 255], [255, 0, 0, 255]));
+        assert_eq!(l.pixels.get_pixel(19, 20)[3], 0);
+    }
+
+    #[test]
+    fn clicking_picks_the_layer_under_the_mouse_and_escape_cancels_a_drag() {
+        let (mut s, id) = session();
+        free(&mut s);
+        let bg = s.snapshot().layers[1].id;
+        s.pointer_down(&at(150.0, 150.0)).unwrap();
+        s.pointer_up(&at(150.0, 150.0)).unwrap();
+        assert_eq!(s.snapshot().active_layer_id, Some(bg));
+        s.pointer_down(&at(40.0, 40.0)).unwrap();
+        assert_eq!(s.snapshot().active_layer_id, Some(id));
+        s.pointer_move(&at(90.0, 90.0)).unwrap();
+        s.tool_cancel();
+        assert_eq!(frame(&s), [20, 20, 40, 40, 0]);
+        s.pointer_up(&at(90.0, 90.0)).unwrap();
+        assert_eq!(frame(&s), [20, 20, 40, 40, 0]);
+    }
+
+    #[test]
+    fn corners_keep_proportions_and_scaling_down_loses_nothing() {
+        let (mut s, id) = session();
+        free(&mut s);
+        drag(&mut s, (60.0, 60.0), (100.0, 100.0));
+        assert_eq!(frame(&s), [20, 20, 80, 80, 0]);
+        drag(&mut s, (100.0, 100.0), (30.0, 30.0));
+        assert_eq!(frame(&s), [20, 20, 10, 10, 0]);
+        s.layer_set_frame(&FrameDto { x: 20.0, y: 20.0, width: 40.0, height: 40.0, rotation: 0.0 }).unwrap();
+        let doc = s.render_state().document.unwrap();
+        let l = doc.layer(LayerId(id)).unwrap();
+        assert_eq!((l.pixels.get_pixel(20, 20), l.pixels.get_pixel(19, 19)[3]), ([255, 0, 0, 255], 0), "bord net");
+        drag_with(&mut s, (60.0, 60.0), (80.0, 100.0), true, false);
+        assert_eq!(frame(&s), [20, 20, 60, 80, 0], "Maj libère les proportions");
+        drag(&mut s, (80.0, 60.0), (100.0, 63.0));
+        assert_eq!(frame(&s), [20, 20, 80, 80, 0], "un côté n'étire que dans son sens");
+    }
+
+    #[test]
+    fn turning_snaps_to_right_angles_and_keeps_the_centre() {
+        let (mut s, _) = session();
+        free(&mut s);
+        // Poignée à 30 px au-dessus du cadre ; un quart de tour à droite l'amène à droite du centre.
+        drag(&mut s, (40.0, -10.0), (90.0, 41.0));
+        assert_eq!(s.snapshot().history.names.last().unwrap(), "Tourner");
+        assert_eq!(frame(&s), [20, 20, 40, 40, 0], "un quart de tour exact redonne un cadre droit");
+        drag(&mut s, (40.0, -10.0), (75.0, 5.0));
+        assert_eq!(frame(&s), [20, 20, 40, 40, 45]);
+    }
+
+    #[test]
+    fn edges_stick_to_the_centre_and_show_a_line() {
+        let (mut s, _) = session();
+        s.pointer_down(&at(40.0, 40.0)).unwrap();
+        s.pointer_move(&at(97.0, 150.0)).unwrap();
+        assert_eq!(s.render_state().overlay.unwrap().smart.len(), 1);
+        s.pointer_up(&at(97.0, 150.0)).unwrap();
+        assert_eq!(frame(&s), [80, 130, 40, 40, 0], "centré à 3 pixels près");
+    }
+
+    #[test]
+    fn arrows_merge_into_one_step() {
+        let (mut s, _) = session();
+        let n = s.snapshot().history.names.len();
+        for _ in 0..5 {
+            s.layer_nudge(1.0, 0.0).unwrap();
+        }
+        s.layer_nudge(0.0, 10.0).unwrap();
+        assert_eq!((frame(&s), s.snapshot().history.names.len()), ([25, 30, 40, 40, 0], n + 1));
+        s.undo().unwrap();
+        assert_eq!(frame(&s), [20, 20, 40, 40, 0]);
+    }
+
+    #[test]
+    fn aligning_and_filling() {
+        let (mut s, _) = session();
+        s.layer_align(AlignTo::Right).unwrap();
+        s.layer_align(AlignTo::CenterY).unwrap();
+        assert_eq!(frame(&s), [160, 80, 40, 40, 0]);
+        s.layer_align(AlignTo::Fill).unwrap();
+        assert_eq!(frame(&s), [0, 0, 200, 200, 0]);
+    }
+
+    #[test]
+    fn texts_and_shapes_stay_editable_and_groups_move_together() {
+        let (mut s, id) = session();
+        free(&mut s);
+        let t = s.text_add(120.0, 120.0).unwrap();
+        let before = s.snapshot().layers[0].text.clone().unwrap();
+        s.place_active("Test", &about(&mul(&rotation(30.0), &scaling(2.0, 2.0)), 120.0, 120.0)).unwrap();
+        let after = s.snapshot().layers[0].text.clone().unwrap();
+        assert!(
+            (after.size - before.size * 2.0).abs() < 0.01 && (s.snapshot().frame.unwrap().rotation - 30.0).abs() < 0.01
+        );
+        let g = s.group_add().unwrap();
+        s.layer_set_group(t, Some(g)).unwrap();
+        s.layer_set_group(id, Some(g)).unwrap();
+        s.layer_select(g).unwrap();
+        s.layer_nudge(10.0, 0.0).unwrap();
+        s.layer_select(id).unwrap();
+        assert_eq!(frame(&s), [30, 20, 40, 40, 0]);
+    }
+
+    #[test]
+    fn a_locked_layer_refuses_and_handles_set_the_cursor() {
+        let (mut s, id) = session();
+        let v = |x: f64, y: f64| Vec2::new(300.0 + x, 200.0 + y);
+        assert_eq!(s.cursor_hint(v(60.0, 60.0)), CursorHint::Resize(1));
+        assert_eq!(s.cursor_hint(v(40.0, 40.0)), CursorHint::Move);
+        assert_eq!(s.cursor_hint(v(40.0, -10.0)), CursorHint::Hand);
+        let doc = &mut s.entry_mut().unwrap().doc;
+        doc.layer_mut(LayerId(id)).unwrap().locks.position = true;
+        doc.touch();
+        assert!(s.layer_nudge(1.0, 0.0).unwrap_err().to_string().contains("verrouillé"));
+    }
+
+    #[test]
+    fn a_mask_follows_its_layer_and_comes_back_intact() {
+        let (mut s, id) = session();
+        s.mask_add(id, true).unwrap();
+        let mask = |s: &Session, x, y| {
+            s.entry().unwrap().doc.layer(LayerId(id)).unwrap().mask.as_ref().unwrap().pixels.get_pixel(x, y)[0]
+        };
+        let sel = openpics_ops::selection::rect(200, 200, (20.0, 20.0), (40.0, 60.0)).unwrap();
+        s.entry_mut().unwrap().doc.layer_mut(LayerId(id)).unwrap().mask = Some(openpics_core::Mask::new(sel));
+        s.entry_mut().unwrap().doc.touch();
+        assert_eq!(frame(&s), [20, 20, 20, 40, 0], "le cadre serre ce qui se voit");
+        s.layer_nudge(-100.0, 0.0).unwrap();
+        s.layer_select(id).unwrap();
+        s.layer_nudge(100.0, 0.0).unwrap();
+        assert_eq!((mask(&s, 25, 30), mask(&s, 45, 30)), (255, 0));
+        assert_eq!(frame(&s), [20, 20, 20, 40, 0]);
+    }
 }

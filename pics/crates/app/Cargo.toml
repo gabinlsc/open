@@ -23,7 +23,7 @@ default = ["shell", "onnx"]
 # La coque (Tauri, canvas natif, rendu) exige WebView2 sous Windows ; sans elle, la logique
 # de session se teste sur n'importe quelle plateforme (`--no-default-features`).
 onnx = ["openpics-ai/onnx"]
-shell = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:openpics-gpu", "dep:raw-window-handle", "dep:windows-sys"]
+shell = ["dep:arboard", "dep:tauri", "dep:tauri-plugin-dialog", "dep:openpics-gpu", "dep:raw-window-handle", "dep:windows-sys"]
 
 [dependencies]
 openpics-core.workspace = true
@@ -41,9 +41,12 @@ tauri-plugin-dialog = { version = "2", optional = true }
 raw-window-handle = { version = "0.6", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+# Copier et coller des images avec les autres applications.
+arboard = { version = "3.6", optional = true, default-features = false, features = ["image-data"] }
 windows-sys = { version = "0.60", optional = true, features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",

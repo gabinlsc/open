@@ -94,6 +94,9 @@ pub(crate) struct LineVertex {
     pub(crate) color: [f32; 4],
 }
 
+/// Pixels d'une tuile et de ses réductions : (côté, octets RGBA).
+type MipBytes = Vec<(u32, Vec<u8>)>;
+
 /// Ce qui a produit la texture : sert à savoir si elle est encore à jour.
 enum Source {
     /// Tuile d'un calque unique : une tuile modifiée est une autre `Arc`.
@@ -803,7 +806,7 @@ impl Renderer {
                 _ => stale.push((key, sources)),
             }
         }
-        let built: Vec<(TileKey, Sources, Vec<(u32, Vec<u8>)>)> = stale
+        let built: Vec<(TileKey, Sources, MipBytes)> = stale
             .into_par_iter()
             .map(|(key, sources)| {
                 let px = openpics_core::composite::composite_tile(doc, key);

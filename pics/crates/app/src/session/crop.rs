@@ -20,7 +20,7 @@ pub const MAX_ANGLE: f64 = 45.0;
 
 pub(super) struct Crop {
     doc: DocId,
-    revision: u64,
+    of: Size,
     center: Pt,
     /// Taille voulue ; `size` peut être plus petite pour tenir dans l'image une fois redressée.
     want: Pt,
@@ -41,10 +41,10 @@ struct Drag {
 }
 
 impl Crop {
-    fn whole(doc: DocId, revision: u64, size: Size) -> Crop {
+    fn whole(doc: DocId, size: Size) -> Crop {
         let (w, h) = (f64::from(size.width), f64::from(size.height));
         let all = (w, h);
-        Crop { doc, revision, center: (w / 2.0, h / 2.0), want: all, size: all, angle: 0.0, ratio: None, drag: None }
+        Crop { doc, of: size, center: (w / 2.0, h / 2.0), want: all, size: all, angle: 0.0, ratio: None, drag: None }
     }
 
     fn quad(&self) -> Quad {
@@ -66,7 +66,13 @@ fn fits(c: Pt, s: Pt, angle: f64, doc: Pt) -> bool {
 /// Plus grand facteur (1 au plus) pour que le cadre tienne dans l'image.
 fn fit_factor(c: Pt, s: Pt, angle: f64, doc: Pt) -> f64 {
     let room = |v: f64, c: f64, max: f64| {
-        if v > 1e-9 { (max - c) / v } else if v < -1e-9 { -c / v } else { f64::MAX }
+        if v > 1e-9 {
+            (max - c) / v
+        } else if v < -1e-9 {
+            -c / v
+        } else {
+            f64::MAX
+        }
     };
     quad((0.0, 0.0), s, angle)
         .iter()
@@ -94,12 +100,12 @@ impl Session {
         Ok((f64::from(s.width), f64::from(s.height)))
     }
 
-    /// Cadre en cours, ou un cadre neuf si l'image a changé depuis (annulation, autre onglet).
+    /// Cadre en cours, ou un cadre neuf si l'image a changé de taille depuis (annulation, autre onglet).
     fn crop_state(&mut self) -> Result<&mut Crop, SessionError> {
         let doc = &self.entry()?.doc;
-        let (id, revision, size) = (doc.id, doc.revision(), doc.size());
-        if self.crop.as_ref().is_none_or(|c| c.doc != id || c.revision != revision) {
-            self.crop = Some(Crop::whole(id, revision, size));
+        let (id, size) = (doc.id, doc.size());
+        if self.crop.as_ref().is_none_or(|c| c.doc != id || c.of != size) {
+            self.crop = Some(Crop::whole(id, size));
         }
         self.crop.as_mut().ok_or(SessionError::NoActiveDocument)
     }
@@ -109,9 +115,18 @@ impl Session {
         let _ = self.crop_state();
     }
 
+    /// Suit l'image affichée tant que l'outil est en main.
+    pub(super) fn crop_sync(&mut self) {
+        if self.tool == Tool::Crop {
+            let _ = self.crop_state();
+        } else {
+            self.crop = None;
+        }
+    }
+
     fn crop_live(&self) -> Option<&Crop> {
         let doc = &self.entry().ok()?.doc;
-        self.crop.as_ref().filter(|c| self.tool == Tool::Crop && c.doc == doc.id && c.revision == doc.revision())
+        self.crop.as_ref().filter(|c| self.tool == Tool::Crop && c.doc == doc.id && c.of == doc.size())
     }
 
     pub fn crop_dto(&self) -> Option<CropDto> {
@@ -215,7 +230,11 @@ impl Session {
                         let (left, top) = match g {
                             Grab::Corner(i) => (Some(i == 0 || i == 3), Some(i < 2)),
                             Grab::Side(i) => {
-                                if i % 2 == 0 { (None, Some(i == 0)) } else { (Some(i == 3), None) }
+                                if i % 2 == 0 {
+                                    (None, Some(i == 0))
+                                } else {
+                                    (Some(i == 3), None)
+                                }
                             }
                             _ => (None, None),
                         };
@@ -315,7 +334,7 @@ impl Session {
             let to = mul(&translation(f64::from(w) / 2.0, f64::from(h) / 2.0), &k);
             mul(&to, &mul(&rotation(c.angle), &translation(-c.center.0, -c.center.1)))
         };
-        self.remap("Recadrer", &m, Size::new(w.min(doc.width.max(w)), h))?;
+        self.remap("Recadrer", &m, Size::new(w, h))?;
         self.crop_begin();
         Ok(())
     }
@@ -368,8 +387,7 @@ impl Session {
         self.move_cancel();
         let doc = &self.entry()?.doc;
         let old = doc.size();
-        let layers =
-            doc.layers.iter().map(|l| Placer::new(l).apply(m, size)).collect::<Result<Vec<_>, _>>()?;
+        let layers = doc.layers.iter().map(|l| Placer::new(l).apply(m, size)).collect::<Result<Vec<_>, _>>()?;
         // Repères et plans de travail n'existent que droits : une image redressée d'un angle quelconque les perd.
         let square = (m[0][1] == 0.0 && m[1][0] == 0.0) || (m[0][0] == 0.0 && m[1][1] == 0.0);
         let guide = |g: &Guide| {
@@ -377,8 +395,7 @@ impl Session {
             let p = apply(m, if vertical { (g.position, 0.0) } else { (0.0, g.position) });
             let turned = m[0][0] == 0.0;
             let axis = if vertical != turned { Axis::Vertical } else { Axis::Horizontal };
-            let (position, max) =
-                if axis == Axis::Vertical { (p.0, size.width) } else { (p.1, size.height) };
+            let (position, max) = if axis == Axis::Vertical { (p.0, size.width) } else { (p.1, size.height) };
             (square && position >= 0.0 && position <= f64::from(max)).then_some(Guide { axis, position, ..*g })
         };
         let guides = doc.guides.iter().filter_map(guide).collect();
@@ -414,5 +431,132 @@ impl Session {
             self.ensure_fitted();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Pointer;
+    use super::*;
+    use openpics_core::shortcuts::Keymap;
+    use openpics_core::{TileGrid, ViewSettings};
+
+    /// Photo 200×100 (rouge = x, vert = y) ; 1 pixel = 1 pixel d'écran, coin en (300, 250).
+    fn session() -> Session {
+        let mut s = Session::new(ViewSettings::default(), Keymap::default());
+        s.set_canvas(800, 600);
+        let px: Vec<u8> = (0..100u32).flat_map(|y| (0..200u32).flat_map(move |x| [x as u8, y as u8, 0, 255])).collect();
+        s.place_image("Photo", TileGrid::from_rgba8(200, 100, &px).unwrap()).unwrap();
+        s.set_tool(Tool::Crop);
+        s
+    }
+
+    fn drag(s: &mut Session, a: Pt, b: Pt) {
+        let p = |q: Pt| Pointer { x: 300.0 + q.0, y: 250.0 + q.1, pressure: 1.0, ..Pointer::default() };
+        s.pointer_down(&p(a)).unwrap();
+        s.pointer_move(&p(b)).unwrap();
+        s.pointer_up(&p(b)).unwrap();
+    }
+
+    fn size(s: &Session) -> (u32, u32) {
+        let c = s.snapshot().crop.unwrap();
+        (c.width, c.height)
+    }
+
+    fn pixel(s: &Session, x: u32, y: u32) -> [u8; 4] {
+        let doc = s.render_state().document.unwrap();
+        let i = ((y * doc.size().width + x) * 4) as usize;
+        doc.flatten_rgba8()[i..i + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn handles_shape_the_frame_and_enter_crops_to_the_exact_pixels() {
+        let mut s = session();
+        assert_eq!(size(&s), (200, 100));
+        drag(&mut s, (0.0, 0.0), (50.0, 20.0));
+        drag(&mut s, (200.0, 60.0), (150.0, 60.0));
+        assert_eq!(size(&s), (100, 80));
+        drag(&mut s, (100.0, 60.0), (90.0, -400.0));
+        assert_eq!(size(&s), (100, 80), "le cadre reste dans l'image");
+        s.tool_finish().unwrap();
+        let d = &s.snapshot().docs[0];
+        assert_eq!((d.width, d.height), (100, 80));
+        assert_eq!((pixel(&s, 0, 0), pixel(&s, 99, 79)), ([40, 0, 0, 255], [139, 79, 0, 255]));
+        assert_eq!(size(&s), (100, 80), "prêt pour un autre recadrage");
+        s.undo().unwrap();
+        assert_eq!((s.snapshot().docs[0].width, pixel(&s, 199, 99)), (200, [199, 99, 0, 255]));
+    }
+
+    #[test]
+    fn what_was_cropped_out_can_still_be_brought_back() {
+        let mut s = session();
+        drag(&mut s, (0.0, 0.0), (50.0, 20.0));
+        s.tool_finish().unwrap();
+        s.set_tool(Tool::Move);
+        s.layer_nudge(50.0, 20.0).unwrap();
+        assert_eq!(pixel(&s, 0, 0), [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn ratios_hold_while_dragging_and_a_drag_outside_starts_a_new_frame() {
+        let mut s = session();
+        s.crop_set(Some(1.0), 0.0).unwrap();
+        assert_eq!(size(&s), (100, 100));
+        drag(&mut s, (150.0, 100.0), (130.0, 60.0));
+        let (w, h) = size(&s);
+        assert!(w == h && (75..=85).contains(&w), "{w}×{h}");
+        s.crop_set(None, 0.0).unwrap();
+        drag(&mut s, (10.0, 10.0), (40.0, 30.0));
+        assert_eq!(size(&s), (30, 20));
+        assert!(s.crop_set(Some(f64::NAN), 0.0).is_err());
+    }
+
+    #[test]
+    fn straightening_never_shows_an_empty_corner() {
+        let mut s = session();
+        s.crop_set(None, 10.0).unwrap();
+        let (w, h) = size(&s);
+        assert!(w < 200 && h < 100 && w > 120, "{w}×{h}");
+        s.tool_finish().unwrap();
+        assert!(s.render_state().document.unwrap().flatten_rgba8().chunks_exact(4).all(|p| p[3] > 250));
+        s.undo().unwrap();
+        s.crop_set(None, 10.0).unwrap();
+        s.crop_set(None, 0.0).unwrap();
+        assert_eq!(size(&s), (200, 100), "remettre l'angle à zéro rend toute l'image");
+    }
+
+    #[test]
+    fn whole_image_turns_flips_and_canvas_size() {
+        let mut s = session();
+        s.image_rotate(true).unwrap();
+        assert_eq!((s.snapshot().docs[0].width, s.snapshot().docs[0].height), (100, 200));
+        assert_eq!(pixel(&s, 99, 0), [0, 0, 0, 255], "le coin haut-gauche passe en haut à droite");
+        s.image_rotate(false).unwrap();
+        s.image_flip(true).unwrap();
+        assert_eq!(pixel(&s, 0, 0), [199, 0, 0, 255]);
+        s.image_flip(true).unwrap();
+        s.canvas_resize(300, 200, 4).unwrap();
+        assert_eq!((pixel(&s, 0, 0)[3], pixel(&s, 50, 50)), (0, [0, 0, 0, 255]));
+        assert!(s.canvas_resize(0, 10, 0).is_err());
+        s.history_goto(0).unwrap();
+        assert_eq!((s.snapshot().docs[0].width, pixel(&s, 199, 99)), (200, [199, 99, 0, 255]));
+        s.history_goto(5).unwrap();
+        assert_eq!(s.snapshot().docs[0].width, 300);
+    }
+
+    #[test]
+    fn guides_and_artboards_follow_the_image() {
+        let mut s = session();
+        s.settings.snap_enabled = false;
+        s.guide_commit(Axis::Vertical, 60.0).unwrap();
+        s.guide_commit(Axis::Horizontal, 5.0).unwrap();
+        s.artboard_add(50, 20, 40, 30, None).unwrap();
+        drag(&mut s, (0.0, 0.0), (50.0, 20.0));
+        s.tool_finish().unwrap();
+        let snap = s.snapshot();
+        assert_eq!((snap.guides.len(), snap.guides[0].position), (1, 10.0));
+        assert_eq!((snap.artboards[0].x, snap.artboards[0].y, snap.artboards[0].w), (0, 0, 40));
+        s.image_rotate(true).unwrap();
+        assert_eq!(s.snapshot().guides[0].axis, crate::dto::AxisDto::Horizontal);
     }
 }

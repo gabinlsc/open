@@ -41,9 +41,11 @@ pub(super) struct Drag {
 impl Session {
     pub fn set_tool(&mut self, tool: Tool) {
         if self.tool != tool {
+            self.filter_cancel();
             self.tool_cancel();
         }
         self.tool = tool;
+        self.crop_sync();
     }
 
     pub fn tool_options(&self) -> ToolOptionsDto {
@@ -76,10 +78,11 @@ impl Session {
     }
 
     pub fn pointer_down(&mut self, p: &Pointer) -> Result<(), SessionError> {
-        self.filter_cancel();
-        if !self.has_document() {
+        // Pendant l'essai d'un filtre, un clic sur l'image ne doit ni l'annuler ni dessiner par-dessus.
+        if !self.has_document() || self.filter_preview.is_some() {
             return Ok(());
         }
+        self.adjust_commit()?;
         let at = self.doc_point(p);
         match self.tool {
             Tool::RectSelect | Tool::EllipseSelect | Tool::Lasso => {
@@ -93,6 +96,14 @@ impl Session {
             },
             Tool::MagicWand => self.wand(at, p.mode())?,
             Tool::Hand | Tool::Zoom => {}
+            Tool::Move => self.move_down(at)?,
+            Tool::Crop => self.crop_down(at)?,
+            Tool::Eyedropper => self.pick_colour(at)?,
+            // Alt + clic prend une couleur sur l'image sans lâcher le pinceau.
+            Tool::Brush | Tool::Pencil | Tool::Bucket | Tool::Gradient if p.alt => {
+                self.picking = true;
+                self.pick_colour(at)?;
+            }
             Tool::Text
             | Tool::ShapeRect
             | Tool::ShapeRoundedRect
@@ -108,6 +119,16 @@ impl Session {
 
     pub fn pointer_move(&mut self, p: &Pointer) -> Result<(), SessionError> {
         let at = self.doc_point(p);
+        self.hover = Some(at);
+        if self.picking {
+            return self.pick_colour(at);
+        }
+        if self.move_drag.is_some() {
+            return self.move_move(p, at);
+        }
+        if self.crop_dragging() {
+            return self.crop_move(at);
+        }
         if self.stroke.is_some() {
             return self.paint_move(p, at);
         }
@@ -137,6 +158,16 @@ impl Session {
 
     pub fn pointer_up(&mut self, p: &Pointer) -> Result<(), SessionError> {
         let at = self.doc_point(p);
+        if std::mem::take(&mut self.picking) {
+            return Ok(());
+        }
+        if self.move_drag.is_some() {
+            return self.move_up();
+        }
+        if self.crop_dragging() {
+            self.crop_up();
+            return Ok(());
+        }
         if self.stroke.is_some() {
             return self.paint_up(p, at);
         }
@@ -175,6 +206,9 @@ impl Session {
         if self.pen.is_some() {
             return self.pen_finish(false);
         }
+        if self.tool == Tool::Crop {
+            return self.crop_apply();
+        }
         let Some(drag) = self.drag.take() else { return Ok(()) };
         self.selection_preview = None;
         if drag.tool == Tool::PolygonLasso && drag.points.len() >= 3 {
@@ -190,9 +224,75 @@ impl Session {
     pub fn tool_cancel(&mut self) {
         self.paint_cancel();
         self.vector_cancel();
+        self.move_cancel();
+        self.picking = false;
+        if self.tool == Tool::Crop {
+            self.crop_begin();
+        }
         self.artboard_drag = None;
         self.drag = None;
         self.selection_preview = None;
+    }
+
+    /// Clic droit : choisit le calque sous la souris, sans rien déplacer.
+    pub fn select_at(&mut self, p: &Pointer) {
+        let hit = self.layer_at(self.doc_point(p));
+        if let (Some(id), Ok(e)) = (hit, self.entry_mut()) {
+            e.active_layer = Some(id);
+        }
+    }
+
+    /// Vrai si le calque actif est un texte et que ce point de l'écran est dessus.
+    pub fn text_at(&self, at: Vec2) -> bool {
+        let d = self.viewport().screen_to_doc(at);
+        self.entry().is_ok_and(|e| {
+            let id = self.layer_at((d.x, d.y));
+            id.is_some()
+                && id == e.active_layer
+                && id.and_then(|i| e.doc.layer(i).ok()).is_some_and(|l| l.text().is_some())
+        })
+    }
+
+    /// La souris a été reprise par une autre fenêtre en plein geste : on le termine là où il en est.
+    pub fn pointer_lost(&mut self) -> Result<(), SessionError> {
+        let Some(at) = self.hover else { return Ok(()) };
+        let s = self.viewport().doc_to_screen(Vec2::new(at.0, at.1));
+        self.pointer_up(&Pointer { x: s.x, y: s.y, pressure: 1.0, ..Pointer::default() })
+    }
+
+    /// La souris quitte l'image : le cercle du pinceau disparaît.
+    pub fn pointer_leave(&mut self) {
+        self.hover = None;
+    }
+
+    pub(super) fn undo_polygon_point(&mut self) -> Result<bool, SessionError> {
+        let Some(mut d) = self.drag.take_if(|d| d.tool == Tool::PolygonLasso) else { return Ok(false) };
+        d.points.pop();
+        self.selection_preview = None;
+        if let Some(last) = d.points.last().copied() {
+            let at = self.hover.unwrap_or(last);
+            self.selection_preview = self.live_selection_mode(d.tool, &d, at)?;
+            self.drag = Some(d);
+        }
+        Ok(true)
+    }
+
+    /// Prend la couleur affichée à cet endroit.
+    fn pick_colour(&mut self, at: (f64, f64)) -> Result<(), SessionError> {
+        use openpics_core::{TILE_SIZE, TileKey};
+        let doc = &self.entry()?.doc;
+        let size = doc.size();
+        if at.0 < 0.0 || at.1 < 0.0 || at.0 >= f64::from(size.width) || at.1 >= f64::from(size.height) {
+            return Ok(());
+        }
+        let (x, y) = (at.0 as u32, at.1 as u32);
+        let tile = openpics_core::composite::composite_tile(doc, TileKey { tx: x / TILE_SIZE, ty: y / TILE_SIZE });
+        let Some(c) = tile.get(((y % TILE_SIZE) * TILE_SIZE + x % TILE_SIZE) as usize) else { return Ok(()) };
+        if c[3] > 0.0 {
+            let rgb = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+            self.paint.foreground = crate::dto::hex(rgb);
+        }
+        Ok(())
     }
 
     fn wand(&mut self, at: (f64, f64), mode: CombineMode) -> Result<(), SessionError> {

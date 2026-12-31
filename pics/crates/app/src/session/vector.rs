@@ -59,7 +59,12 @@ impl Session {
         Ok(render(model, size.width, size.height)?)
     }
 
-    fn insert_layer(&mut self, name: String, kind: LayerKind, pixels: TileGrid) -> Result<u64, SessionError> {
+    pub(super) fn insert_layer(
+        &mut self,
+        name: String,
+        kind: LayerKind,
+        pixels: TileGrid,
+    ) -> Result<u64, SessionError> {
         let e = self.entry_mut()?;
         let index = e
             .active_layer
@@ -83,8 +88,22 @@ impl Session {
     }
 
     pub fn text_add(&mut self, x: f64, y: f64) -> Result<u64, SessionError> {
+        self.text_add_with(x, y, &TextModel::default().text)
+    }
+
+    /// Nouveau texte centré en (x, y). Trop long pour l'image, il passe à la ligne.
+    pub(super) fn text_add_with(&mut self, x: f64, y: f64, text: &str) -> Result<u64, SessionError> {
         let fg = self.paint_options().fg();
-        let model = TextModel { origin: (x as f32, y as f32), color: fg, ..TextModel::default() }.sanitized();
+        let doc = self.entry()?.doc.size();
+        // Lisible d'emblée, quelle que soit la taille de l'image, et centré sur l'endroit cliqué.
+        let size = (doc.width.min(doc.height) as f32 * 0.09).clamp(12.0, 600.0).round();
+        let mut model = TextModel { text: text.to_owned(), color: fg, size, ..TextModel::default() }.sanitized();
+        let (mut w, mut h) = openpics_ops::text::block(&model);
+        if w > doc.width as f32 {
+            model.box_width = Some(doc.width as f32 * 0.9);
+            (w, h) = openpics_ops::text::block(&model);
+        }
+        model.origin = (x as f32 - w / 2.0, y as f32 - h / 2.0);
         let pixels = self.render_text(&model)?;
         self.insert_layer("Texte".into(), LayerKind::Text(Box::new(model)), pixels)
     }
@@ -115,6 +134,7 @@ impl Session {
             line_height: dto.line_height,
             box_width: dto.box_width,
             origin: (dto.origin_x, dto.origin_y),
+            rotation: current.rotation,
             // Le tracé du texte se règle séparément (`text_set_path`) : on le conserve.
             path: current.path.clone(),
         }
@@ -328,7 +348,17 @@ impl Session {
     pub(super) fn vector_down(&mut self, p: &Pointer, at: (f64, f64)) -> Result<(), SessionError> {
         match self.tool {
             Tool::Text => {
-                self.text_add(at.0, at.1)?;
+                // Cliquer sur un texte le reprend au lieu d'en empiler un autre.
+                let existing = self
+                    .layer_at(at)
+                    .filter(|id| self.entry().is_ok_and(|e| e.doc.layer(*id).is_ok_and(|l| l.text().is_some())));
+                match existing {
+                    Some(id) => self.entry_mut()?.active_layer = Some(id),
+                    None => {
+                        self.text_add(at.0, at.1)?;
+                    }
+                }
+                self.tool_used();
             }
             Tool::ShapeRect | Tool::ShapeRoundedRect | Tool::ShapeEllipse | Tool::ShapeLine => {
                 self.shape_drag = Some((at, p.shift));
@@ -395,7 +425,31 @@ impl Session {
             _ => return Ok(()),
         };
         self.create_shape(name, path)?;
+        self.tool_used();
         Ok(())
+    }
+
+    /// En mode Simple, un objet à peine créé se déplace et s'agrandit aussitôt.
+    pub(super) fn tool_used(&mut self) {
+        if !self.expert {
+            self.tool = Tool::Move;
+        }
+    }
+
+    /// Retire le dernier point du tracé en cours (plume ou lasso polygonal). `false` s'il n'y en a pas.
+    pub(super) fn undo_point(&mut self) -> Result<bool, SessionError> {
+        if let Some(pen) = &mut self.pen {
+            pen.anchors.pop();
+            pen.dragging = false;
+            if pen.anchors.is_empty() {
+                self.pen = None;
+                self.selection_preview = None;
+            } else {
+                self.pen_preview()?;
+            }
+            return Ok(true);
+        }
+        self.undo_polygon_point()
     }
 
     fn shape_outline(&self, start: (f64, f64), at: (f64, f64), square: bool) -> Result<Option<TileGrid>, SessionError> {
@@ -433,6 +487,7 @@ impl Session {
             return Ok(());
         }
         self.create_shape("Tracé", Path { anchors: pen.anchors, closed })?;
+        self.tool_used();
         Ok(())
     }
 

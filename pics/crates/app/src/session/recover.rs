@@ -20,29 +20,41 @@ impl Session {
     /// Recopie les documents modifiés et efface les copies de ceux qui ne le sont plus. Renvoie le nombre de copies
     /// écrites. Une erreur sur un document n'empêche pas de sauvegarder les autres.
     pub fn autosave(&mut self) -> Result<usize, SessionError> {
-        let Some(dir) = self.recovery_dir.clone() else { return Ok(0) };
-        std::fs::create_dir_all(&dir).map_err(openpics_io::IoError::from)?;
-        let mut written = 0;
-        let mut first_error = None;
+        let Some(job) = self.autosave_begin() else { return Ok(0) };
+        let ids = job.ids();
+        let result = job.run();
+        self.autosave_end(&ids, result.is_ok());
+        result
+    }
+
+    /// Photographie ce qu'il y a à sauver (sans rien copier : les tuiles sont partagées) ; l'écriture, longue sur un
+    /// gros document, se fait ensuite sans tenir la session. `None` si rien n'a changé depuis la dernière fois.
+    pub fn autosave_begin(&mut self) -> Option<AutosaveJob> {
+        let dir = self.recovery_dir.clone()?;
+        let mut docs = Vec::new();
         for e in &self.docs {
-            let id = e.doc.id.0;
+            let key = e.doc.id.0;
             if !e.doc.is_dirty() {
-                recovery::remove_for(&dir, &self.recovery_tag, id);
-                continue;
-            }
-            // Le nom peut avoir changé depuis la dernière copie : on repart d'une copie propre.
-            let file = recovery::file_for(&dir, &self.recovery_tag, id, &e.doc.name);
-            match openpics_io::write_copy(&e.doc, &file) {
-                Ok(()) => {
-                    written += 1;
-                    cleanup_other_names(&dir, &self.recovery_tag, id, &file);
-                }
-                Err(err) => first_error = first_error.or(Some(err)),
+                recovery::remove_for(&dir, &self.recovery_tag, key);
+                self.autosaved.remove(&key);
+            } else if self.autosaved.get(&key) != Some(&e.doc.revision()) {
+                docs.push(e.doc.render_snapshot());
+                self.autosaved.insert(key, e.doc.revision());
             }
         }
-        match first_error {
-            Some(err) => Err(err.into()),
-            None => Ok(written),
+        (!docs.is_empty()).then(|| AutosaveJob { dir, tag: self.recovery_tag.clone(), docs })
+    }
+
+    /// Efface la copie d'un document fermé ou enregistré pendant qu'on l'écrivait. Après un échec, on réessaiera.
+    pub fn autosave_end(&mut self, written: &[u64], ok: bool) {
+        if !ok {
+            self.autosaved.clear();
+        }
+        let Some(dir) = &self.recovery_dir else { return };
+        for id in written {
+            if !self.docs.iter().any(|e| e.doc.id.0 == *id && e.doc.is_dirty()) {
+                recovery::remove_for(dir, &self.recovery_tag, *id);
+            }
         }
     }
 
@@ -55,6 +67,41 @@ impl Session {
         let id = self.insert(doc);
         let _ = std::fs::remove_file(path);
         Ok(id.0)
+    }
+}
+
+/// Copies de récupération prêtes à être écrites.
+pub struct AutosaveJob {
+    dir: PathBuf,
+    tag: String,
+    docs: Vec<openpics_core::Document>,
+}
+
+impl AutosaveJob {
+    pub fn ids(&self) -> Vec<u64> {
+        self.docs.iter().map(|d| d.id.0).collect()
+    }
+
+    pub fn run(self) -> Result<usize, SessionError> {
+        std::fs::create_dir_all(&self.dir).map_err(openpics_io::IoError::from)?;
+        let mut written = 0;
+        let mut first_error = None;
+        for doc in &self.docs {
+            let id = doc.id.0;
+            // Le nom peut avoir changé depuis la dernière copie : on repart d'une copie propre.
+            let file = recovery::file_for(&self.dir, &self.tag, id, &doc.name);
+            match openpics_io::write_copy(doc, &file) {
+                Ok(()) => {
+                    written += 1;
+                    cleanup_other_names(&self.dir, &self.tag, id, &file);
+                }
+                Err(err) => first_error = first_error.or(Some(err)),
+            }
+        }
+        match first_error {
+            Some(err) => Err(err.into()),
+            None => Ok(written),
+        }
     }
 }
 
@@ -98,6 +145,8 @@ mod tests {
         s.select_invert().unwrap(); // modifie l'historique
         assert_eq!(s.autosave().unwrap(), 1);
         assert_eq!(recovery::list(&dir).len(), 1);
+        assert_eq!(s.autosave().unwrap(), 0, "rien de neuf : rien à réécrire");
+        s.select_all().unwrap();
         assert_eq!(s.autosave().unwrap(), 1);
         assert_eq!(recovery::list(&dir).len(), 1, "une seule copie par document");
         let id = s.snapshot().active_id.unwrap();

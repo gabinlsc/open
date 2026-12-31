@@ -129,13 +129,11 @@ fn halve(src: &TileGrid) -> Result<TileGrid, CoreError> {
                         *c += u32::from(v) * u32::from(p[3]);
                     }
                 }
-                if a > 0 {
-                    let i = ((ly * TILE_SIZE + lx) * 4) as usize;
-                    for (o, c) in buf[i..].iter_mut().zip(rgb) {
-                        *o = ((c + a / 2) / a) as u8;
-                    }
-                    buf[i + 3] = ((a + 2) / 4) as u8;
+                let i = ((ly * TILE_SIZE + lx) * 4) as usize;
+                for (o, c) in buf[i..].iter_mut().zip(rgb) {
+                    *o = (c + a / 2).checked_div(a).unwrap_or(0) as u8;
                 }
+                buf[i + 3] = ((a + 2) / 4) as u8;
             }
         }
         Tile::from_pixels(buf).ok()

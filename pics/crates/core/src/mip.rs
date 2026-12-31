@@ -64,13 +64,11 @@ fn halve(four: &Four, mask: bool) -> Tile {
                             continue;
                         }
                         let a: u32 = p.iter().map(|p| u32::from(p[3])).sum();
-                        if a > 0 {
-                            for c in 0..3 {
-                                let s: u32 = p.iter().map(|p| u32::from(p[c]) * u32::from(p[3])).sum();
-                                px[c] = ((s + a / 2) / a) as u8;
-                            }
-                            px[3] = ((a + 2) / 4) as u8;
+                        for c in 0..3 {
+                            let s: u32 = p.iter().map(|p| u32::from(p[c]) * u32::from(p[3])).sum();
+                            px[c] = (s + a / 2).checked_div(a).unwrap_or(0) as u8;
                         }
+                        px[3] = ((a + 2) / 4) as u8;
                     }
                 }
             }

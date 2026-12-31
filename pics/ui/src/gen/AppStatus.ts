@@ -4,4 +4,4 @@ import type { ThemeChoice } from "./ThemeChoice";
 /**
  * Informations de démarrage que le frontend demande une fois.
  */
-export type AppStatus = { version: string, portable: boolean, gpuError: string | null, theme: ThemeChoice, };
+export type AppStatus = { version: string, portable: boolean, gpuError: string | null, theme: ThemeChoice, expert: boolean, };

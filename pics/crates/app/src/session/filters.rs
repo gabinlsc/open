@@ -28,7 +28,7 @@ impl Session {
             let layer =
                 e.active_layer.ok_or_else(|| SessionError::InvalidArgument("aucun calque sélectionné".into()))?;
             let l = e.doc.layer(layer)?;
-            if !l.is_raster() {
+            if !l.is_paintable() {
                 return Err(openpics_core::CoreError::NotRaster(l.name.clone()).into());
             }
             if l.locks.blocks_painting() {
@@ -70,7 +70,19 @@ impl Session {
         Ok(())
     }
 
+    /// Filtre en cours d'essai.
+    pub(super) fn filter_active(&self) -> Option<String> {
+        self.filter_preview.as_ref().map(|p| p.filter.id.to_owned())
+    }
+
+    /// Pixels d'avant l'essai en cours, avec leur calque.
+    pub(super) fn filter_base(&self) -> Option<(LayerId, &TileGrid)> {
+        self.filter_preview.as_ref().map(|p| (p.layer, &p.base))
+    }
+
+    /// Abandonne tout essai en cours : filtre ou réglage au curseur.
     pub fn filter_cancel(&mut self) {
+        self.adjust_cancel();
         if let Some(p) = self.filter_preview.take() {
             if let Ok(e) = self.entry_mut() {
                 if let Ok(l) = e.doc.layer_mut(p.layer) {

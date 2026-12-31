@@ -17,25 +17,31 @@ use tauri::{AppHandle, Manager};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{ScreenToClient, ValidateRect};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_MENU};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_MENU,
+};
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CREATESTRUCTW, CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOP, IDC_CROSS, IDC_HAND,
-    IDC_SIZEALL, LoadCursorW, MA_NOACTIVATE, RegisterClassExW, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW,
+    HWND_TOP, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE,
+    IDC_SIZEWE, LoadCursorW, MA_NOACTIVATE, RegisterClassExW, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor, SetWindowLongPtrW, SetWindowPos, WM_CAPTURECHANGED, WM_DROPFILES,
-    WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS,
-    WS_EX_ACCEPTFILES, WS_VISIBLE,
+    WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR,
+    WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_ACCEPTFILES, WS_VISIBLE,
 };
 
-use crate::dto::{CanvasRect, CursorEvent, Tool};
-use crate::session::Pointer;
+use crate::dto::{CanvasEvent, CanvasRect, CursorEvent, Tool};
+use crate::error::SessionError;
+use crate::session::{CursorHint, Pointer, Session};
 use crate::shell::Shared;
 use crate::shell::render::{RenderMsg, RenderThread};
 
 const CLASS_NAME: &str = "OpenPicsCanvas";
 const MK_CONTROL: usize = 0x0008;
 const MK_SHIFT: usize = 0x0004;
+/// Défini dans `Win32_UI_Controls`, un module entier pour une seule constante.
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 pub struct Canvas {
     hwnd: isize,
@@ -64,7 +70,7 @@ impl Canvas {
             let class = wide(CLASS_NAME);
             let wc = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                style: 0,
+                style: CS_DBLCLKS,
                 lpfnWndProc: Some(wndproc),
                 cbClsExtra: 0,
                 cbWndExtra: 0,
@@ -202,11 +208,13 @@ struct Input {
     drag_last: Option<(i32, i32)>,
     /// Un geste d'outil (sélection, plus tard peinture) est en cours : la souris est capturée.
     tool_drag: bool,
+    /// Windows nous préviendra quand la souris sortira (à redemander à chaque entrée).
+    tracking: bool,
 }
 
 impl Input {
     fn new(shared: Shared) -> Self {
-        Self { shared, drag_last: None, tool_drag: false }
+        Self { shared, drag_last: None, tool_drag: false, tracking: false }
     }
 
     fn start_drag(&mut self, hwnd: HWND, x: i32, y: i32) {
@@ -222,16 +230,43 @@ impl Input {
         }
     }
 
-    fn cursor(&self) -> *const u16 {
-        let tool_hand =
-            self.shared.lock().map(|s| (s.tool == Tool::Hand || s.pan_modifier, false)).unwrap_or((false, false));
+    /// Curseur à montrer ; `None` pendant un long calcul (on garde alors le précédent plutôt que d'attendre).
+    fn cursor(&self, at: Vec2) -> Option<*const u16> {
         if self.drag_last.is_some() {
-            IDC_SIZEALL
-        } else if tool_hand.0 {
-            IDC_HAND
-        } else {
-            // Zoom et outils de sélection : réticule.
-            IDC_CROSS
+            return Some(IDC_SIZEALL);
+        }
+        Some(match self.shared.try_lock()?.cursor_hint(at) {
+            CursorHint::Arrow => IDC_ARROW,
+            CursorHint::Hand => IDC_HAND,
+            CursorHint::Cross => IDC_CROSS,
+            CursorHint::Move => IDC_SIZEALL,
+            CursorHint::Text => IDC_IBEAM,
+            CursorHint::Resize(0) => IDC_SIZEWE,
+            CursorHint::Resize(1) => IDC_SIZENWSE,
+            CursorHint::Resize(2) => IDC_SIZENS,
+            CursorHint::Resize(_) => IDC_SIZENESW,
+        })
+    }
+
+    /// Fait suivre un geste à la session ; un refus est expliqué dans l'interface.
+    fn gesture(&self, f: impl FnOnce(&mut Session) -> Result<(), SessionError>) {
+        let result = self.shared.lock().map(|mut s| f(&mut s));
+        self.shared.native_changed();
+        if let Ok(Err(e)) = result {
+            self.shared.emit_tool_error(e);
+        }
+    }
+
+    fn tool_down(&mut self, hwnd: HWND, x: i32, y: i32, wp: WPARAM) {
+        let p = pointer(x, y, wp);
+        self.tool_drag = true;
+        // SAFETY: capture de la souris pour la fenêtre courante.
+        unsafe { SetCapture(hwnd) };
+        let writing = self.shared.lock().is_ok_and(|s| s.tool == Tool::Text && s.has_document());
+        self.gesture(|s| s.pointer_down(&p));
+        // Texte à peine posé, ou repris d'un clic : on enchaîne sur son écriture.
+        if writing {
+            self.shared.emit_canvas(CanvasEvent::EditText);
         }
     }
 
@@ -247,8 +282,15 @@ impl Input {
                 Some(0)
             }
             WM_SETCURSOR => {
-                // SAFETY: curseurs système standard.
-                unsafe { SetCursor(LoadCursorW(null_mut(), self.cursor())) };
+                let mut pt = POINT { x: 0, y: 0 };
+                // SAFETY: `pt` est un POINT valide, hwnd la fenêtre courante ; curseurs système standard.
+                unsafe {
+                    GetCursorPos(&mut pt);
+                    ScreenToClient(hwnd, &mut pt);
+                    if let Some(c) = self.cursor(Vec2::new(f64::from(pt.x), f64::from(pt.y))) {
+                        SetCursor(LoadCursorW(null_mut(), c));
+                    }
+                }
                 Some(1)
             }
             WM_MOUSEWHEEL => {
@@ -267,19 +309,30 @@ impl Input {
                 }
                 Some(0)
             }
-            WM_LBUTTONDOWN => {
+            WM_MOUSEHWHEEL => {
+                let notches = f64::from(((wp >> 16) & 0xFFFF) as u16 as i16) / 120.0;
+                if self.shared.lock().is_ok_and(|mut s| s.pan_by(-notches * 80.0, 0.0).is_ok()) {
+                    self.shared.native_changed();
+                }
+                Some(0)
+            }
+            // Clic droit : le calque visé devient actif, puis l'interface ouvre son menu.
+            WM_RBUTTONUP => {
+                self.gesture(|s| {
+                    s.select_at(&pointer(x, y, wp));
+                    Ok(())
+                });
+                self.shared.emit_canvas(CanvasEvent::Menu { x, y });
+                Some(0)
+            }
+            WM_LBUTTONDBLCLK if self.double_click(x, y) => Some(0),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let action = self.shared.lock().map(|s| (s.tool, s.pan_modifier)).unwrap_or((Tool::Hand, false));
                 if action.0 == Tool::Hand || action.1 {
                     self.start_drag(hwnd, x, y);
                 } else if action.0 != Tool::Zoom {
-                    // Outil de sélection : le cœur interprète le geste (voir `session::tools`).
-                    let p = pointer(x, y, wp);
-                    self.tool_drag = true;
-                    // SAFETY: capture de la souris pour la fenêtre courante.
-                    unsafe { SetCapture(hwnd) };
-                    if self.shared.lock().map(|mut s| s.pointer_down(&p).is_ok()).unwrap_or(false) {
-                        self.shared.native_changed();
-                    }
+                    // Le cœur interprète le geste (voir `session::tools`).
+                    self.tool_down(hwnd, x, y, wp);
                 } else {
                     // Outil zoom : clic = avant, Alt+clic = arrière, centré sur le curseur.
                     // SAFETY: lecture d'un état de touche.
@@ -300,18 +353,38 @@ impl Input {
                     self.tool_drag = false;
                     // SAFETY: relâche la capture prise au clic.
                     unsafe { ReleaseCapture() };
-                    if self.shared.lock().map(|mut s| s.pointer_up(&pointer(x, y, wp)).is_ok()).unwrap_or(false) {
-                        self.shared.native_changed();
-                    }
+                    self.gesture(|s| s.pointer_up(&pointer(x, y, wp)));
                 }
                 self.end_drag();
                 Some(0)
             }
             WM_CAPTURECHANGED => {
                 self.drag_last = None;
+                // Capture perdue en plein geste (Alt + Tab, notification) : on le termine là où il en est.
+                if std::mem::take(&mut self.tool_drag) {
+                    self.gesture(Session::pointer_lost);
+                }
+                Some(0)
+            }
+            WM_MOUSELEAVE => {
+                self.tracking = false;
+                if let Ok(mut s) = self.shared.lock() {
+                    s.pointer_leave();
+                }
+                self.shared.redraw();
                 Some(0)
             }
             WM_MOUSEMOVE => {
+                if !self.tracking {
+                    let mut t = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    // SAFETY: structure remplie ci-dessus, fenêtre courante.
+                    self.tracking = unsafe { TrackMouseEvent(&mut t) } != 0;
+                }
                 let mut changed = false;
                 if let Some((lx, ly)) = self.drag_last {
                     self.drag_last = Some((x, y));
@@ -325,11 +398,16 @@ impl Input {
                     self.shared.native_changed();
                 }
                 // Geste d'outil en cours, ou polygone en construction (l'aperçu suit le curseur sans bouton).
-                if self.shared.lock().map(|mut s| s.pointer_move(&pointer(x, y, wp)).is_ok()).unwrap_or(false) {
+                // Simple survol pendant un long calcul : on saute ce mouvement plutôt que de figer la fenêtre.
+                let guard = if self.tool_drag { self.shared.lock().ok() } else { self.shared.try_lock() };
+                let Some(mut session) = guard else { return Some(0) };
+                let moved = session.pointer_move(&pointer(x, y, wp)).is_ok();
+                let place = session.cursor_to_doc(Vec2::new(f64::from(x), f64::from(y)));
+                drop(session);
+                if moved {
                     self.shared.redraw();
                 }
-                let at = Vec2::new(f64::from(x), f64::from(y));
-                if let Some((p, inside)) = self.shared.lock().ok().and_then(|s| s.cursor_to_doc(at)) {
+                if let Some((p, inside)) = place {
                     self.shared.emit_cursor(CursorEvent { x: p.x, y: p.y, inside });
                 }
                 Some(0)
@@ -348,11 +426,39 @@ impl Input {
                     }
                     DragFinish(hdrop);
                 }
-                self.shared.open_paths_in_background(paths);
+                self.shared.emit_dropped(paths);
                 Some(0)
             }
             _ => None,
         }
+    }
+}
+
+impl Input {
+    /// Double-clic : valide un cadre ou un lasso, écrit dans un texte. `false` : c'est un clic comme un autre.
+    fn double_click(&mut self, x: i32, y: i32) -> bool {
+        let at = Vec2::new(f64::from(x), f64::from(y));
+        let Ok(mut s) = self.shared.lock() else { return false };
+        if s.pan_modifier {
+            return false;
+        }
+        match s.tool {
+            Tool::Crop if s.cursor_hint(at) == CursorHint::Move => {}
+            Tool::PolygonLasso | Tool::Pen => {}
+            Tool::Move if s.text_at(at) => {
+                drop(s);
+                self.shared.emit_canvas(CanvasEvent::EditText);
+                return true;
+            }
+            _ => return false,
+        }
+        let result = s.tool_finish();
+        drop(s);
+        self.shared.native_changed();
+        if let Err(e) = result {
+            self.shared.emit_tool_error(e);
+        }
+        true
     }
 }
 

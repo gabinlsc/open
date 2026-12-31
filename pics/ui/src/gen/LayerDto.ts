@@ -17,4 +17,16 @@ isolated: boolean, group: number | null,
 /**
  * Imbrication (0 = niveau supérieur), pour l'indentation du panneau.
  */
-depth: number, adjustment: AdjustmentDto | null, text: TextDto | null, shape: ShapeDto | null, };
+depth: number, adjustment: AdjustmentDto | null, text: TextDto | null, shape: ShapeDto | null, 
+/**
+ * On peut peindre dessus (calque de pixels ou image posée).
+ */
+paintable: boolean, 
+/**
+ * Image posée : agrandie, réduite ou tournée sans perte.
+ */
+placed: boolean, 
+/**
+ * Change quand l'aspect du calque change : il faut alors redemander sa vignette.
+ */
+thumb: number, };

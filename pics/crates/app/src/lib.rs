@@ -5,6 +5,7 @@ pub mod dto;
 pub mod error;
 pub mod frame;
 pub mod prefs;
+pub mod recents;
 pub mod recovery;
 pub mod saved_actions;
 pub mod session;

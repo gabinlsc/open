@@ -119,6 +119,7 @@ fn run_loop(mut renderer: Renderer, rx: Receiver<RenderMsg>, shared: &Shared) {
             preview_guide: state.preview_guide,
             selection: state.selection.as_ref(),
             overlay: state.overlay.as_ref(),
+            scale: state.scale,
         };
         if redraw {
             match renderer.render(&frame) {

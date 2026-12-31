@@ -39,6 +39,13 @@ impl From<AxisDto> for Axis {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Tool {
+    /// Déplacer, agrandir, tourner un calque.
+    Move,
+    Crop,
+    Eyedropper,
+    /// Pinceaux du détourage : cacher, ou faire revenir, une partie du calque.
+    MaskHide,
+    MaskReveal,
     Hand,
     Zoom,
     RectSelect,
@@ -244,6 +251,91 @@ pub struct Snapshot {
     pub artboards: Vec<ArtboardDto>,
     #[ts(type = "number | null")]
     pub active_artboard_id: Option<u64>,
+    /// Position, taille et rotation du calque actif (`null` s'il ne se déplace pas).
+    pub frame: Option<FrameDto>,
+    pub crop: Option<CropDto>,
+    pub looks: Vec<BlendInfo>,
+    /// Ambiance posée sur l'image.
+    pub look: Option<String>,
+    pub retouch: AdjustmentDto,
+    /// Filtre en cours d'essai.
+    pub filter: Option<String>,
+    pub can_paste: bool,
+}
+
+/// Cadre d'un calque sans sa rotation : coin haut-gauche et taille, puis l'angle autour du centre.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FrameDto {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub rotation: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CropDto {
+    pub width: u32,
+    pub height: u32,
+    /// Redressement, en degrés.
+    pub angle: f64,
+    /// Largeur ÷ hauteur imposée (`null` = libre).
+    pub ratio: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AlignTo {
+    Left,
+    CenterX,
+    Right,
+    Top,
+    CenterY,
+    Bottom,
+    /// Couvre toute l'image / tient entièrement dedans.
+    Fill,
+    Fit,
+    FlipH,
+    FlipV,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DropPlace {
+    Above,
+    Below,
+    Into,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExportDto {
+    /// Extension du fichier : `jpg`, `png`, `webp`…
+    pub format: String,
+    /// Largeur voulue ; la hauteur suit. `null` : taille de l'image.
+    pub width: Option<u32>,
+    /// Qualité JPEG, de 1 à 100.
+    pub quality: u8,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RecentDto {
+    pub path: String,
+    pub name: String,
+    pub has_thumb: bool,
+}
+
+pub fn look_infos() -> Vec<BlendInfo> {
+    openpics_ops::looks::LOOKS.iter().map(|l| BlendInfo { id: l.id.to_owned(), label: l.label.to_owned() }).collect()
 }
 
 #[derive(Debug, Clone, Copy, Serialize, TS)]
@@ -263,6 +355,17 @@ pub struct CursorEvent {
     pub inside: bool,
 }
 
+/// Geste sur l'image auquel l'interface répond.
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum CanvasEvent {
+    /// Clic droit, en pixels physiques depuis le coin du canvas.
+    Menu { x: i32, y: i32 },
+    /// Double-clic sur un texte, ou texte à peine posé : on veut l'écrire.
+    EditText,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -279,6 +382,8 @@ pub struct CanvasRect {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    /// `devicePixelRatio` : les poignées gardent la même taille à l'œil sur tous les écrans.
+    pub scale: f64,
 }
 
 /// Informations de démarrage que le frontend demande une fois.
@@ -290,6 +395,7 @@ pub struct AppStatus {
     pub portable: bool,
     pub gpu_error: Option<String>,
     pub theme: ThemeChoice,
+    pub expert: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -349,6 +455,13 @@ pub struct LayerDto {
     pub adjustment: Option<AdjustmentDto>,
     pub text: Option<TextDto>,
     pub shape: Option<ShapeDto>,
+    /// On peut peindre dessus (calque de pixels ou image posée).
+    pub paintable: bool,
+    /// Image posée : agrandie, réduite ou tournée sans perte.
+    pub placed: bool,
+    /// Change quand l'aspect du calque change : il faut alors redemander sa vignette.
+    #[ts(type = "number")]
+    pub thumb: u64,
 }
 
 /// Identifiant JSON d'un mode (`multiply`, `soft_light`…), identique à celui du format `.ocv`.
@@ -396,6 +509,9 @@ impl From<&Layer> for LayerDto {
             adjustment: l.adjustment().map(AdjustmentDto::from),
             text: l.text().map(TextDto::from),
             shape: l.shape().map(ShapeDto::from),
+            paintable: l.is_paintable(),
+            placed: l.image().is_some(),
+            thumb: 0,
         }
     }
 }
@@ -512,7 +628,7 @@ mod tests {
             assert!(dto.params.iter().all(|p| p.value >= p.min && p.value <= p.max));
         }
         assert_eq!(parse_adj_kind("n'importe quoi"), None);
-        assert_eq!(adjustment_kinds().len(), 15);
+        assert_eq!(adjustment_kinds().len(), 16);
     }
 
     #[test]

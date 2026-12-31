@@ -58,7 +58,7 @@ pub fn run_filter(
                 return Err(SessionError::InvalidArgument("le fichier de sortie écraserait l'original".into()));
             }
             let mut doc = openpics_io::open(input, DocId(1))?;
-            for layer in doc.layers.iter_mut().filter(|l| l.is_raster()) {
+            for layer in doc.layers.iter_mut().filter(|l| l.is_paintable()) {
                 layer.pixels = def.apply(&layer.pixels, values)?;
             }
             openpics_io::export(&doc, &output, &options)?;

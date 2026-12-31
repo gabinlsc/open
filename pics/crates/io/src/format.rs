@@ -10,6 +10,8 @@ pub enum Format {
     Tiff,
     Bmp,
     Gif,
+    /// Photos d'iPhone : lecture seulement.
+    Heic,
     Ocv,
 }
 
@@ -23,6 +25,7 @@ impl Format {
             Some("tif" | "tiff") => Ok(Format::Tiff),
             Some("bmp") => Ok(Format::Bmp),
             Some("gif") => Ok(Format::Gif),
+            Some("heic" | "heif" | "hif") => Ok(Format::Heic),
             Some("ocv") => Ok(Format::Ocv),
             Some(other) => Err(IoError::UnsupportedFormat(format!(".{other}"))),
             None => Err(IoError::UnsupportedFormat("extension manquante".into())),
@@ -37,6 +40,7 @@ impl Format {
             Format::Tiff => "tiff",
             Format::Bmp => "bmp",
             Format::Gif => "gif",
+            Format::Heic => "heic",
             Format::Ocv => "ocv",
         }
     }

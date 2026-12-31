@@ -1,11 +1,13 @@
 //! Lecture et écriture de documents.
 //!
 //! Phase 1 : PNG, JPEG, WebP (écriture sans perte), TIFF, BMP, GIF (première image) et le format
-//! natif `.ocv`. Les images sont décodées en RGBA 8 bits sRGB ; la gestion des profils ICC et du
-//! 16 bits arrive avec la phase couleur.
+//! natif `.ocv`. HEIC (photos d'iPhone) : lecture seulement. Les images sont décodées en RGBA 8 bits sRGB, en suivant
+//! leur profil de couleur.
 
+mod color;
 mod error;
 mod format;
+mod heic;
 mod ocv;
 mod raster;
 

@@ -10,6 +10,10 @@ pub enum IoError {
     Io(#[from] std::io::Error),
     #[error("{}", image_problem(.0))]
     Image(#[from] image::ImageError),
+    #[error("cette image est abîmée, ou son format n'est pas pris en charge")]
+    Unreadable,
+    #[error("cette image est trop grande")]
+    TooLarge,
     #[error("{}", archive_problem(.0))]
     Zip(#[from] zip::result::ZipError),
     #[error("ce projet .ocv est abîmé")]

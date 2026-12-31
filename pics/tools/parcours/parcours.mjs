@@ -3,7 +3,7 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PHOTO, banc, finir, page } from "./banc.mjs";
+import { PHOTO, banc, finir, page, racine } from "./banc.mjs";
 
 const parcours = {
   async retouche(p, c) {
@@ -43,6 +43,18 @@ const parcours = {
     const avant = JSON.stringify((await p.etat()).layers);
     await p.glisser([[0.5, 0.5], [0.6, 0.6]]);
     c.egal("la photo ne bouge pas", JSON.stringify((await p.etat()).layers), avant);
+  },
+
+  async iphone(p, c) {
+    // Photo tenue debout, en HEIC, aux couleurs Display P3.
+    await p.ouvrir(path.join(racine, "crates/io/tests/fichiers/mire-debout.heic"));
+    const e = await p.etat();
+    c.vrai("photo d'iPhone ouverte", e.docs.length === 1 && !(await p.isVisible(".toast.error")));
+    c.vrai("elle est debout", e.docs[0].height > e.docs[0].width);
+    await p.cliquer("text=Auto");
+    c.vrai("et se retouche", (await p.etat()).layers.length === 2);
+    await p.cliquer(".rail >> text=Exporter");
+    c.vrai("le HEIC n'est pas proposé à l'export", !(await p.isVisible(".panel >> text=HEIC")));
   },
 
   async recadrer(p, c) {

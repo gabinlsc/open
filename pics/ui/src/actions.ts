@@ -9,7 +9,7 @@ export interface ActionDef {
 }
 
 const IMAGE_FILTERS = [
-  { name: "Images et documents OpenPics", extensions: ["ocv", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "svg"] },
+  { name: "Images et documents OpenPics", extensions: ["ocv", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "heic", "heif", "hif", "svg"] },
   { name: "Tous les fichiers", extensions: ["*"] },
 ];
 

@@ -10,6 +10,9 @@ Pics est entièrement repensé.
 - Déplacer, agrandir et tourner directement sur l'image ; écrire directement dans l'image ; ranger les calques en les glissant ; vignettes.
 - Export guidé, avec le poids du fichier avant d'enregistrer. Fichiers récents.
 - L'image reste entière quand la fenêtre change de taille, et Pics demande avant de fermer un travail non enregistré.
+- **Photos d'iPhone** : les fichiers HEIC s'ouvrent, dans le bon sens et avec les bonnes couleurs.
+- **Couleurs fidèles** : le profil de la photo (Display P3, Adobe RGB…) est respecté à l'ouverture, et joint à l'export.
+- **Tablette graphique** : le trait suit la pression du stylet, sa gomme efface, son bouton ouvre le menu.
 - Installeur MSI en français. Les installeurs ne téléchargent plus rien.
 - Chaque modification est installée, utilisée puis désinstallée automatiquement sur Windows. Aucune version n'est publiée si Microsoft Defender y trouve quelque chose.
 

@@ -148,7 +148,8 @@ OpenPics est un logiciel à télécharger depuis `open.glsc.fr`. Le dossier `sit
 - **Canvas wgpu dans Tauri** : un webview ne peut pas héberger une surface wgpu dans le DOM (voir §11).
 - **CMYK** : conversion fidèle (lcms2) oui ; édition CMYK native de bout en bout, non avant longtemps.
 - **PSD** : lecture des calques raster/groupes/masques/modes réaliste ; écriture basique (raster + masques) oui ; styles, texte éditable et objets dynamiques non fidèles au départ.
-- **HEIC/AVIF** : lecture via libheif/libavif ; les brevets HEVC restent à examiner pour la distribution.
+- **HEIC** : lecture par `zune-heic` (8 bits) et `heic-decoder` (10 bits, métadonnées), deux décodeurs libres écrits en Rust. Le code est libre ; le format HEVC, lui, reste couvert par des brevets dans certains pays.
+- **Couleurs** (`io/color.rs`) : tout profil (ICC ou codé dans le HEIC) est converti en sRVB à l'ouverture ; les images déjà sRVB ne sont pas touchées, et les exports portent leur profil.
 - **Camera Raw, sélection par sujet, inpainting, super-résolution** : réalisables avec des modèles ONNX libres, mais la qualité visera « utile », pas la parité avec Photoshop.
 - **Pinceau < 16 ms** : atteignable seulement si l'entrée stylet et le tracé évitent le webview (voir §11).
 - **Ordre des dépendances** : la phase 1 doit prouver, avant d'aller plus loin, le canvas natif, l'historique par tuiles et le zoom 60 fps sur un 100 Mpx.

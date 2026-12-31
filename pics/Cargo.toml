@@ -7,7 +7,7 @@ default-members = ["tools/showcase", "crates/core", "crates/ops", "crates/io", "
 [workspace.package]
 version = "0.3.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.90"
 license = "GPL-3.0-only"
 repository = "https://github.com/gabinlsc/open"
 publish = false

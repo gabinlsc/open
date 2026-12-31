@@ -1,14 +1,18 @@
-use std::io::Cursor;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Cursor, Seek};
 use std::path::Path;
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage};
+use image::codecs::webp::WebPEncoder;
+use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Limits, RgbaImage};
 use openpics_core::tile::MAX_DIMENSION;
 use openpics_core::{DocId, Document, Size, TileGrid};
 
+use crate::color::{self, ColorSource};
 use crate::error::IoError;
 use crate::format::Format;
+use crate::heic;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PngCompression {
@@ -39,27 +43,42 @@ fn limits() -> Limits {
     l
 }
 
-fn decode<R: std::io::BufRead + std::io::Seek>(reader: ImageReader<R>) -> Result<TileGrid, IoError> {
-    let mut reader = reader.with_guessed_format()?;
+fn decode<R: BufRead + Seek>(mut data: R) -> Result<TileGrid, IoError> {
+    // Certains téléphones et messageries nomment « .jpg » une photo HEIC : c'est le contenu qui compte.
+    let mut head = [0; 12];
+    let heic = data.read_exact(&mut head).is_ok() && heic::is_heic(&head);
+    data.rewind()?;
+    if heic {
+        let mut bytes = Vec::new();
+        data.read_to_end(&mut bytes)?;
+        let (img, source) = heic::decode(&bytes)?;
+        return to_grid(color::to_srgb(img, &source));
+    }
+    let mut reader = ImageReader::new(data).with_guessed_format()?;
     reader.limits(limits());
     let mut decoder = reader.into_decoder()?;
     // L'orientation EXIF est appliquée à l'ouverture : sinon les photos de téléphone s'ouvrent couchées.
     let orientation = decoder.orientation()?;
+    // Un profil illisible ne doit pas empêcher d'ouvrir l'image.
+    let source = decoder.icc_profile().ok().flatten().map_or(ColorSource::Srgb, ColorSource::Icc);
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
-    let rgba = img.into_rgba8();
+    to_grid(color::to_srgb(img, &source))
+}
+
+fn to_grid(rgba: RgbaImage) -> Result<TileGrid, IoError> {
     let (w, h) = rgba.dimensions();
     Ok(TileGrid::from_rgba8(w, h, rgba.as_raw())?)
 }
 
 /// Pixels d'un fichier image, orientation de l'appareil photo appliquée.
 pub fn read_image(path: &Path) -> Result<TileGrid, IoError> {
-    decode(ImageReader::open(path)?)
+    decode(BufReader::new(File::open(path)?))
 }
 
 /// Pixels d'une image déjà en mémoire (collée ou glissée depuis un navigateur).
 pub fn decode_image(bytes: &[u8]) -> Result<TileGrid, IoError> {
-    decode(ImageReader::new(Cursor::new(bytes)))
+    decode(Cursor::new(bytes))
 }
 
 pub(crate) fn read(path: &Path, id: DocId) -> Result<Document, IoError> {
@@ -89,26 +108,35 @@ pub fn encode(doc: &Document, format: Format, options: &ExportOptions) -> Result
                 PngCompression::Default => CompressionType::Default,
                 PngCompression::Best => CompressionType::Best,
             };
-            DynamicImage::ImageRgba8(rgba).write_with_encoder(PngEncoder::new_with_quality(
-                &mut out,
-                level,
-                FilterType::Adaptive,
-            ))?;
+            let encoder = PngEncoder::new_with_quality(&mut out, level, FilterType::Adaptive);
+            DynamicImage::ImageRgba8(rgba).write_with_encoder(tagged(encoder))?;
         }
         Format::Jpeg => {
             // Le JPEG n'a pas d'alpha : on aplatit sur du blanc plutôt que de laisser le noir
             // des pixels transparents apparaître.
             let rgb = DynamicImage::ImageRgba8(over_white(rgba)).into_rgb8();
             let quality = options.jpeg_quality.clamp(1, 100);
-            DynamicImage::ImageRgb8(rgb).write_with_encoder(JpegEncoder::new_with_quality(&mut out, quality))?;
+            let encoder = JpegEncoder::new_with_quality(&mut out, quality);
+            DynamicImage::ImageRgb8(rgb).write_with_encoder(tagged(encoder))?;
         }
-        Format::Webp => DynamicImage::ImageRgba8(rgba).write_to(&mut out, ImageFormat::WebP)?,
+        Format::Webp => {
+            DynamicImage::ImageRgba8(rgba).write_with_encoder(tagged(WebPEncoder::new_lossless(&mut out)))?;
+        }
         Format::Tiff => DynamicImage::ImageRgba8(rgba).write_to(&mut out, ImageFormat::Tiff)?,
         Format::Bmp => DynamicImage::ImageRgba8(rgba).write_to(&mut out, ImageFormat::Bmp)?,
         Format::Gif => DynamicImage::ImageRgba8(rgba).write_to(&mut out, ImageFormat::Gif)?,
-        Format::Ocv => return Err(IoError::UnsupportedFormat("ocv".into())),
+        Format::Heic | Format::Ocv => return Err(IoError::UnsupportedFormat(format!(".{}", format.extension()))),
     }
     Ok(out.into_inner())
+}
+
+/// Dit dans le fichier que ses couleurs sont en sRGB : sinon, un écran à couleurs étendues les montre trop vives.
+fn tagged<E: ImageEncoder>(mut encoder: E) -> E {
+    if let Some(profile) = color::srgb_profile() {
+        // Refusé seulement par les formats qui n'ont pas de place pour un profil.
+        let _ = encoder.set_icc_profile(profile);
+    }
+    encoder
 }
 
 fn over_white(mut img: RgbaImage) -> RgbaImage {

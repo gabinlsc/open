@@ -1,0 +1,67 @@
+[package]
+name = "openvids-app"
+description = "OpenVids : session, lecture, export et application Windows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "openvids_app"
+
+[[bin]]
+# Même nom que le paquet : Tauri construit `openvids-app` puis le renomme en `mainBinaryName` (openvids).
+name = "openvids-app"
+path = "src/main.rs"
+required-features = ["shell"]
+
+[features]
+default = ["shell"]
+# La coque (Tauri, fenêtre native) exige WebView2 sous Windows ; sans elle, le moteur se teste partout.
+shell = ["tauri/default", "dep:tauri", "dep:tauri-plugin-dialog", "dep:windows-sys"]
+# La même coque sans fenêtre, pour le banc d'essai (`tools/parcours`). Exclut `shell`.
+bench = ["tauri/test", "dep:tauri", "dep:tauri-plugin-dialog"]
+
+[dependencies]
+openvids-core.workspace = true
+openvids-media.workspace = true
+openvids-sound.workspace = true
+openvids-gpu.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ts-rs.workspace = true
+raw-window-handle = "0.6"
+tauri = { version = "2", optional = true, default-features = false }
+tauri-plugin-dialog = { version = "2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# Sortie et entrée de son.
+cpal = "0.16"
+windows-sys = { version = "0.60", optional = true, features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Controls",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
+
+[[example]]
+name = "banc"
+required-features = ["bench"]

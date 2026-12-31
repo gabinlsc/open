@@ -6,6 +6,7 @@ mod audio;
 mod encode;
 mod ff;
 mod probe;
+mod small;
 mod still;
 mod video;
 
@@ -13,6 +14,7 @@ pub use audio::{AudioReader, CHUNK, Chunk, Peaks, peaks};
 pub use encode::{AudioCodec, AudioSettings, Container, Encoder, Planes, Settings, VideoCodec, VideoSettings, hardware_encoders};
 pub use ff::{Frame, Matrix, Pixels, Plane, versions};
 pub use probe::{is_still, probe};
+pub use small::{Small, small_frame, small_still};
 pub use still::{Still, read_still};
 pub use video::VideoReader;
 

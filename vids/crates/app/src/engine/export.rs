@@ -1,0 +1,368 @@
+//! L'export : la même image et le même son que l'aperçu, écrits dans un fichier.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::{Duration, Instant};
+
+use openvids_core::plan::{Item, Layer, Picture, What, needs, picture};
+use openvids_core::{Clip, Fit, FrameRate, Id, Project, Time};
+use openvids_gpu::{Compositor, GpuError, Images, PlanesData, Reading, Source};
+use openvids_media::{
+    AudioCodec, AudioSettings, Container, Encoder, MediaError, Planes, Settings, VideoCodec, VideoSettings,
+    hardware_encoders,
+};
+use openvids_sound::Mixer;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use ts_rs::TS;
+
+use super::bank::{Bank, source};
+use super::sounds::SoundBank;
+use super::{Files, still};
+
+#[derive(Debug, Error, Clone, PartialEq)]
+pub enum ExportError {
+    #[error("Il n'y a rien à exporter : la séquence est vide.")]
+    Empty,
+    #[error("Export annulé.")]
+    Cancelled,
+    #[error("Ce fichier sert dans le montage : choisissez un autre nom.")]
+    Busy,
+    #[error("Un fichier du montage est introuvable ou illisible : {0}")]
+    Unreadable(String),
+    #[error(transparent)]
+    Media(#[from] MediaError),
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
+    #[error("L'export s'est arrêté de façon inattendue.")]
+    Crash,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Format {
+    #[default]
+    H264,
+    H265,
+    Av1,
+    Webm,
+    Prores,
+    Dnxhr,
+    M4a,
+    Mp3,
+    Wav,
+    Flac,
+}
+
+impl Format {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::H264 | Format::H265 | Format::Av1 => "mp4",
+            Format::Webm => "webm",
+            Format::Prores | Format::Dnxhr => "mov",
+            Format::M4a => "m4a",
+            Format::Mp3 => "mp3",
+            Format::Wav => "wav",
+            Format::Flac => "flac",
+        }
+    }
+
+    fn parts(self) -> (Container, Option<VideoCodec>, AudioCodec) {
+        match self {
+            Format::H264 => (Container::Mp4, Some(VideoCodec::H264), AudioCodec::Aac),
+            Format::H265 => (Container::Mp4, Some(VideoCodec::H265), AudioCodec::Aac),
+            Format::Av1 => (Container::Mp4, Some(VideoCodec::Av1), AudioCodec::Aac),
+            Format::Webm => (Container::Webm, Some(VideoCodec::Vp9), AudioCodec::Opus),
+            Format::Prores => (Container::Mov, Some(VideoCodec::ProRes), AudioCodec::Pcm24),
+            Format::Dnxhr => (Container::Mov, Some(VideoCodec::DnxHr), AudioCodec::Pcm24),
+            Format::M4a => (Container::M4a, None, AudioCodec::Aac),
+            Format::Mp3 => (Container::Mp3, None, AudioCodec::Mp3),
+            Format::Wav => (Container::Wav, None, AudioCodec::Pcm24),
+            Format::Flac => (Container::Flac, None, AudioCodec::Flac),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct ExportSettings {
+    pub path: String,
+    pub format: Format,
+    pub width: u32,
+    pub height: u32,
+    pub rate: FrameRate,
+    pub video_kbps: u32,
+    pub audio_kbps: u32,
+    /// Partie à exporter ; rien : tout.
+    pub range: Option<(Time, Time)>,
+    /// Comment remplir un cadre d'une autre forme.
+    pub reframe: Fit,
+    /// Essayer l'encodeur de la carte graphique.
+    pub hardware: bool,
+}
+
+impl Default for ExportSettings {
+    fn default() -> Self {
+        ExportSettings {
+            path: String::new(),
+            format: Format::H264,
+            width: 1920,
+            height: 1080,
+            rate: FrameRate::new(30, 1),
+            video_kbps: 12_000,
+            audio_kbps: 256,
+            range: None,
+            reframe: Fit::Blur,
+            hardware: true,
+        }
+    }
+}
+
+impl ExportSettings {
+    /// Poids attendu du fichier, en octets.
+    pub fn estimate(&self, length: Time) -> u64 {
+        let secs = length.as_secs().max(0.0);
+        let pixels = f64::from(self.width) * f64::from(self.height) * self.rate.as_f64();
+        let video = match self.format {
+            Format::H264 | Format::H265 | Format::Av1 | Format::Webm => f64::from(self.video_kbps) * 1000.0,
+            // Débits fixés par la norme, rapportés au nombre de pixels.
+            Format::Prores => pixels * 3.54,
+            Format::Dnxhr => pixels * 3.5,
+            _ => 0.0,
+        };
+        let audio = match self.format {
+            Format::Prores | Format::Dnxhr | Format::Wav => 48000.0 * 48.0,
+            Format::Flac => 48000.0 * 28.0,
+            _ => f64::from(self.audio_kbps) * 1000.0,
+        };
+        ((video + audio) * secs / 8.0 * 1.005) as u64
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Progress {
+    /// De 0 à 1.
+    pub done: f64,
+    /// Secondes restantes, quand on peut le dire.
+    pub left: Option<f64>,
+    /// Images par seconde.
+    pub speed: f64,
+}
+
+/// Images exactes : l'export attend, il ne montre jamais une voisine.
+struct Exact<'a> {
+    bank: &'a Bank,
+    project: &'a Project,
+}
+
+impl Images for Exact<'_> {
+    fn image(&self, media: Id, t: Time) -> Option<Source> {
+        source(self.project, media, self.bank.wait(media, t, Duration::from_secs(60))?)
+    }
+    fn motion(&self, e: &openvids_core::Effect, t: Time, u: Time) -> Option<openvids_gpu::Motion> {
+        still::motion(e, t, u)
+    }
+}
+
+/// Image d'une séquence dans un cadre d'une autre forme.
+pub fn reframe(p: Picture, width: u32, height: u32, fit: Fit) -> Picture {
+    let same = u64::from(p.width) * u64::from(height);
+    let other = u64::from(p.height) * u64::from(width);
+    // À un millième près, c'est la même forme : 1920 × 1080 et 854 × 480.
+    if same.abs_diff(other) * 500 <= same.max(other) {
+        return p;
+    }
+    let mut clip = Clip::default();
+    clip.look.fit = fit;
+    let (background, w, h) = (p.background.clone(), width, height);
+    let layer = Layer { clip: Arc::new(clip), u: Time::ZERO, since: Time::ZERO, what: What::Nested(Box::new(p)) };
+    Picture { width: w, height: h, background, items: vec![Item::Layer(layer)], caption: None }
+}
+
+enum Piece {
+    Video(PlanesData),
+    Audio(Vec<f32>),
+}
+
+const RATE: u32 = 48000;
+
+/// Exporte, et rend le chemin du fichier. `go` reçoit l'avancement et répond faux pour annuler.
+pub fn run(
+    project: &Arc<Project>,
+    sequence: Id,
+    files: &Files,
+    set: &ExportSettings,
+    go: &mut dyn FnMut(Progress) -> bool,
+) -> Result<PathBuf, ExportError> {
+    let path = PathBuf::from(&set.path);
+    // Écrire par-dessus une vidéo du montage la détruirait.
+    let same = |f: &Path| f == path || matches!((f.canonicalize(), path.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if project.media.iter().any(|m| same(Path::new(&m.path))) {
+        return Err(ExportError::Busy);
+    }
+    let hardware = if set.hardware {
+        set.format.parts().1.and_then(|c| hardware_encoders(c).first().copied())
+    } else {
+        None
+    };
+    match attempt(project, sequence, files, set, hardware, go) {
+        // L'encodeur de la carte a lâché en route : on recommence en logiciel plutôt que d'échouer.
+        Err(ExportError::Media(e)) if hardware.is_some() && !matches!(e, MediaError::DiskFull) => {
+            attempt(project, sequence, files, set, None, go)
+        }
+        other => other,
+    }
+}
+
+fn attempt(
+    project: &Arc<Project>,
+    sequence: Id,
+    files: &Files,
+    set: &ExportSettings,
+    hardware: Option<&'static str>,
+    go: &mut dyn FnMut(Progress) -> bool,
+) -> Result<PathBuf, ExportError> {
+    let s = project.sequence(sequence).ok_or(ExportError::Empty)?;
+    let whole = (Time::ZERO, s.duration());
+    let (a, b) = set.range.map_or(whole, |(a, b)| (a.max(whole.0), b.min(whole.1)));
+    if b <= a {
+        return Err(ExportError::Empty);
+    }
+    let (container, codec, sound) = set.format.parts();
+    // Les encodeurs veulent des côtés pairs.
+    let (width, height) = ((set.width.clamp(16, 8192)) & !1, (set.height.clamp(16, 8192)) & !1);
+    let rate = set.rate.sane();
+    let video = codec.map(|codec| VideoSettings { codec, width, height, rate, kbps: set.video_kbps.max(50), hardware, fast: false });
+    let audio = Some(AudioSettings { codec: sound, rate: RATE, kbps: set.audio_kbps.clamp(32, 512) });
+    let mut encoder = Encoder::open(Path::new(&set.path), &Settings { container, video, audio })?;
+
+    let sounds = SoundBank::default();
+    sounds.set_files(files);
+    let start = a.samples(RATE);
+    let mut mixer = Mixer::new(project.clone(), sequence, RATE, start);
+    let mut clock = Pace::new();
+
+    let Some(codec) = codec else {
+        // Son seul.
+        let total = b.samples(RATE) - start;
+        let mut done = 0;
+        while done < total {
+            let n = (total - done).min(RATE as i64 / 2);
+            let mut block = vec![0.0; n as usize * 2];
+            mixer.render(&mut block, &sounds);
+            encoder.audio(&block)?;
+            done += n;
+            if !go(clock.at(done as f64 / total as f64, 0)) {
+                return Err(ExportError::Cancelled);
+            }
+        }
+        return Ok(encoder.finish()?);
+    };
+
+    // La dernière image couvre la fin : jamais une image noire en trop, jamais une image en moins.
+    let frames = rate.frames_in(b - a).max(1);
+    let (half, deep) = codec.layout();
+    let bank = Bank::new(super::bank::default_budget() / 2, set.hardware, || {});
+    bank.set_files(files);
+    let mut gpu = Compositor::headless()?;
+    let plan = |n: i64| {
+        let p = picture(project, sequence, a + rate.time_of(n))?;
+        Some(reframe(p, width, height, set.reframe))
+    };
+
+    // L'encodeur tourne à part : la carte graphique n'attend pas le processeur.
+    let (send, receive): (SyncSender<Piece>, Receiver<Piece>) = sync_channel(6);
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || -> Result<Encoder, MediaError> {
+            for piece in receive {
+                match piece {
+                    Piece::Video(d) => encoder.video(Planes { y: &d.y, y_stride: d.y_stride, uv: &d.uv, uv_stride: d.uv_stride })?,
+                    Piece::Audio(s) => encoder.audio(&s)?,
+                }
+            }
+            Ok(encoder)
+        });
+        let mut waiting: std::collections::VecDeque<Reading> = std::collections::VecDeque::new();
+        // Images annoncées d'avance au décodage.
+        let mut ahead: std::collections::VecDeque<Vec<(Id, Time)>> = std::collections::VecDeque::new();
+        let mut planned = 0;
+        let mut compose = || -> Result<(), ExportError> {
+            for n in 0..frames {
+                while planned < frames && planned < n + 8 {
+                    let mut list = vec![];
+                    if let Some(p) = plan(planned) {
+                        needs(&p, &mut list);
+                    }
+                    ahead.push_back(list);
+                    planned += 1;
+                }
+                let want: Vec<(Id, Time)> = ahead.iter().flatten().copied().collect();
+                bank.want(&want);
+                let pic = plan(n).ok_or(ExportError::Empty)?;
+                let tex = gpu.picture(&pic, width, height, &Exact { bank: &bank, project })?;
+                for (id, _) in ahead.front().into_iter().flatten() {
+                    if bank.failed(*id).is_some() {
+                        return Err(ExportError::Unreadable(project.media(*id).map(|m| m.name.clone()).unwrap_or_default()));
+                    }
+                }
+                ahead.pop_front();
+                waiting.push_back(gpu.read_planes(&tex, half, deep));
+                drop(tex);
+                if waiting.len() > 2 {
+                    if let Some(r) = waiting.pop_front() {
+                        let d = gpu.finish_planes(r)?;
+                        if send.send(Piece::Video(d)).is_err() {
+                            return Ok(());
+                        }
+                    }
+                }
+                // Le son qui va avec cette image.
+                let to = if n + 1 == frames { b } else { a + rate.time_of(n + 1) }.samples(RATE);
+                let len = (to - mixer.position()).max(0) as usize;
+                let mut block = vec![0.0; len * 2];
+                mixer.render(&mut block, &sounds);
+                if send.send(Piece::Audio(block)).is_err() {
+                    return Ok(());
+                }
+                if !go(clock.at((n + 1) as f64 / frames as f64, n + 1)) {
+                    return Err(ExportError::Cancelled);
+                }
+            }
+            for r in waiting.drain(..) {
+                let d = gpu.finish_planes(r)?;
+                if send.send(Piece::Video(d)).is_err() {
+                    return Ok(());
+                }
+            }
+            Ok(())
+        };
+        let composed = compose();
+        drop(send);
+        let written = writer.join().map_err(|_| ExportError::Crash)?;
+        // Une erreur d'écriture explique tout le reste : elle passe en premier.
+        let encoder = written?;
+        composed?;
+        Ok(encoder.finish()?)
+    })
+}
+
+/// Vitesse et temps restant, lissés.
+struct Pace {
+    start: Instant,
+}
+
+impl Pace {
+    fn new() -> Pace {
+        Pace { start: Instant::now() }
+    }
+    fn at(&mut self, done: f64, frames: i64) -> Progress {
+        let secs = self.start.elapsed().as_secs_f64();
+        let left = (secs > 1.0 && done > 0.01).then(|| secs / done * (1.0 - done));
+        Progress { done: done.clamp(0.0, 1.0), left, speed: frames as f64 / secs.max(0.001) }
+    }
+}

@@ -93,6 +93,13 @@ impl VideoReader {
         }
     }
 
+    /// Lecteur de vignettes : ne décode que les images clés. Dix fois plus rapide, à quelques secondes près.
+    pub fn open_keys(path: &Path) -> Result<VideoReader> {
+        let r = VideoReader::open(path, false)?;
+        unsafe { (*r.codec.0).skip_frame = sys::AVDiscard::AVDISCARD_NONKEY };
+        Ok(r)
+    }
+
     pub fn hardware(&self) -> bool {
         self.hardware
     }

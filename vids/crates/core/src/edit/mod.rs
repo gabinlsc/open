@@ -234,7 +234,9 @@ pub enum Op {
     },
     Speed {
         ids: Vec<Id>,
+        #[ts(type = "number")]
         num: i64,
+        #[ts(type = "number")]
         den: i64,
         reversed: bool,
         ripple: bool,

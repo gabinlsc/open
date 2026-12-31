@@ -1,0 +1,44 @@
+name: Essai de mise à niveau
+on:
+  push:
+    branches: [diagnostic-maj]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  maj:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        facon: [nsis, msi]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: openpics-windows-x64
+          path: sortie
+          run-id: 52881351565
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.0 --repo ${{ github.repository }} --dir ancien
+          function Etat($quand) {
+            Write-Host "--- $quand"
+            Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -EA 0 | ? DisplayName -like "*OpenPics*" | % { Write-Host "installé : $($_.DisplayName) $($_.DisplayVersion)" }
+            foreach ($e in "$env:LOCALAPPDATA\OpenPics\openpics.exe", "$env:ProgramFiles\OpenPics\openpics.exe") { if (Test-Path $e) { Write-Host "exe : $e $((Get-Item $e).VersionInfo.FileVersion)" } }
+          }
+          function Installer($d) {
+            if ("${{ matrix.facon }}" -eq "nsis") { $f = @(gci $d -r -filter *-setup.exe)[0].FullName; $p = Start-Process $f "/S" -PassThru -Wait }
+            else { $f = @(gci $d -r -filter *.msi)[0].FullName; $p = Start-Process msiexec "/i `"$f`" /qn /norestart" -PassThru -Wait }
+            Write-Host "$(Split-Path $f -Leaf) : code $($p.ExitCode)"; Start-Sleep 5
+          }
+          Installer ancien; Etat "après 0.2.0"
+          $e = @("$env:LOCALAPPDATA\OpenPics\openpics.exe", "$env:ProgramFiles\OpenPics\openpics.exe") | ? { Test-Path $_ } | select -First 1
+          Start-Process $e; Start-Sleep 12; Get-Process openpics | % { $_.CloseMainWindow() | Out-Null }; Start-Sleep 4; Stop-Process -Name openpics -Force -EA 0
+          Installer sortie; Etat "après 0.3.0"
+          Start-Process $e; Start-Sleep 12
+          $p = Get-Process openpics -EA 0; Write-Host "ouverte : $($p.MainWindowTitle) réponse=$($p.Responding)"
+          if (-not $p) { exit 1 }

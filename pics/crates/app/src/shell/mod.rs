@@ -154,7 +154,7 @@ impl AppShared {
                     .map_err(ApiError::from)
             };
             if let Err(e) = result {
-                failures.push(failure(&path, &e));
+                failures.push(failure(path, &e));
             }
         }
         failures

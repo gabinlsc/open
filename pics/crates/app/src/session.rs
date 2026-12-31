@@ -1565,4 +1565,19 @@ mod tests {
         s.set_canvas(900, 700);
         assert_eq!(s.viewport().zoom, 2.0);
     }
+
+    /// Fichier écrit par la vraie version 0.2.0 : photo masquée, réglage, groupe, ellipse, texte.
+    #[test]
+    fn a_project_from_version_0_2_0_still_opens_with_everything() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fichiers/v0.2.0.ocv");
+        let mut s = session();
+        s.open_path(&path).unwrap();
+        let layers = s.snapshot().layers;
+        assert!(layers.iter().any(|l| l.has_mask));
+        assert!(layers.iter().any(|l| l.shape.is_some()));
+        assert!(layers.iter().any(|l| l.text.as_ref().is_some_and(|t| !t.text.is_empty())));
+        assert!(layers.iter().any(|l| l.is_group));
+        assert!(layers.iter().any(|l| l.adjustment.is_some()));
+        assert!(s.snapshot().docs.iter().all(|d| !d.dirty));
+    }
 }

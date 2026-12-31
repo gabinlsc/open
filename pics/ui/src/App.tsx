@@ -77,7 +77,11 @@ export function App() {
         const s = useStore.getState();
         // Ce qu'on tapait dans un champ est fini dès qu'on touche à l'image.
         if (e.kind === "press") return (document.activeElement as HTMLElement | null)?.blur();
-        if (e.kind === "edit_text") return s.askText();
+        if (e.kind === "edit_text") {
+          // Double-clic sur un texte depuis un autre espace : on va là où il s'écrit.
+          if (!s.expert && s.space !== "text") goTo("text");
+          return s.askText();
+        }
         const r = physicalRect();
         const dpr = window.devicePixelRatio || 1;
         if (r) s.setContext({ x: (r.x + e.x) / dpr, y: (r.y + e.y) / dpr });

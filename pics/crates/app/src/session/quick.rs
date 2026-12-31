@@ -167,9 +167,10 @@ impl Session {
                 let Some(i) = doc.layers.iter().position(|l| l.id == p.layer) else { return Ok(()) };
                 let layer = doc.layers.remove(i);
                 doc.touch();
-                let neutral = layer.adjustment().is_some_and(|a| *a == Adjustment::new(AdjKind::Basic));
-                if !neutral {
-                    doc.execute(Box::new(AddLayer::new(i, layer)))?;
+                let rest = Adjustment::new(AdjKind::Basic);
+                if let Some(a) = layer.adjustment().filter(|a| **a != rest) {
+                    let name = change_name(&rest, a);
+                    doc.execute(Box::new(AddLayer::new(i, layer).named(name)))?;
                 }
             }
         }
@@ -215,7 +216,7 @@ impl Session {
                 layer.kind = LayerKind::Adjustment(Box::new(adj));
                 let doc = &mut self.entry_mut()?.doc;
                 let top = doc.layers.len();
-                doc.execute(Box::new(AddLayer::new(top, layer)))?;
+                doc.execute(Box::new(AddLayer::new(top, layer).named("Retouche automatique")))?;
                 Ok(())
             }
         }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t as tr, tm } from "../i18n";
 import { api, type DropPlace, type LayerDto, type LayerPropsDto } from "../api";
-import { runAction } from "../actions";
+import { goTo, runAction } from "../actions";
 import { live } from "../live";
 import { activeLayer, useStore } from "../store";
 import { Tiny } from "./Bits";
@@ -16,6 +16,7 @@ export function propsOf(l: LayerDto, patch: Partial<LayerPropsDto> = {}): LayerP
 const THUMB = 72;
 
 function LayerImage({ layer }: { layer: LayerDto }) {
+  const doc = useStore((s) => s.snapshot?.activeId);
   // Un réglage n'a pas d'image à lui : un dessin dit ce que c'est.
   if (layer.adjustment) {
     const icon: IconName = layer.adjustment.kind === "lut3d" ? "image" : "retouch";
@@ -23,7 +24,7 @@ function LayerImage({ layer }: { layer: LayerDto }) {
   }
   return (
     <span className="layer-image">
-      <Thumb id={`layer:${layer.id}:${layer.thumb}`} load={() => api.layerThumb(layer.id, THUMB)} />
+      <Thumb id={`layer:${doc}:${layer.id}:${layer.thumb}`} load={() => api.layerThumb(layer.id, THUMB)} />
     </span>
   );
 }
@@ -73,6 +74,13 @@ export function LayerPanel() {
   const rename = (l: LayerDto, name: string) => {
     setRenaming(null);
     if (name.trim() && name.trim() !== l.name) void patch(l, { name: name.trim() });
+  };
+
+  // Le nom d'un calque de texte est son texte : c'est lui qu'on corrige.
+  const edit = (l: LayerDto) => {
+    if (!l.text) return setRenaming(l.id);
+    if (!expert) goTo("text");
+    useStore.getState().askText();
   };
 
   return (
@@ -139,11 +147,10 @@ export function LayerPanel() {
               }}
               onDoubleClick={(e) => {
                 if ((e.target as HTMLElement).closest("button")) return;
-                if (l.text && !(e.target as HTMLElement).closest(".layer-name")) useStore.getState().askText();
-                else setRenaming(l.id);
+                edit(l);
               }}
               onKeyDown={(e) => {
-                if (e.key === "F2") setRenaming(l.id);
+                if (e.key === "F2") edit(l);
               }}
               onContextMenu={(e) => {
                 e.preventDefault();

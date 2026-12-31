@@ -172,7 +172,7 @@ impl Session {
             }
             return Ok(());
         }
-        e.doc.execute(Box::new(AddLayer::new(0, layer)))?;
+        e.doc.execute(Box::new(AddLayer::new(0, layer).named("Nouveau fond")))?;
         Ok(())
     }
 

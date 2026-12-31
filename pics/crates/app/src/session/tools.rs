@@ -242,15 +242,17 @@ impl Session {
         }
     }
 
-    /// Vrai si le calque actif est un texte et que ce point de l'écran est dessus.
+    /// Le calque choisi est un texte, et il est sous ce point.
     pub fn text_at(&self, at: Vec2) -> bool {
+        self.entry().is_ok_and(|e| e.active_layer.is_some() && self.text_under(at) == e.active_layer)
+    }
+
+    /// Calque de texte sous ce point, choisi ou non.
+    pub(crate) fn text_under(&self, at: Vec2) -> Option<openpics_core::LayerId> {
         let d = self.viewport().screen_to_doc(at);
-        self.entry().is_ok_and(|e| {
-            let id = self.layer_at((d.x, d.y));
-            id.is_some()
-                && id == e.active_layer
-                && id.and_then(|i| e.doc.layer(i).ok()).is_some_and(|l| l.text().is_some())
-        })
+        let id = self.layer_at((d.x, d.y))?;
+        let e = self.entry().ok()?;
+        e.doc.layer(id).ok()?.text().map(|_| id)
     }
 
     /// La souris a été reprise par une autre fenêtre en plein geste : on le termine là où il en est.

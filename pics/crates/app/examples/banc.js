@@ -3,6 +3,8 @@
   const listeners = new Map();
   const callbacks = new Map();
   let nextId = 1;
+  // Commandes dont on attend encore la réponse.
+  let asked = 0;
   // Ce que répondent les boîtes de fichiers du système : l'essai le prépare avant de cliquer.
   window.__fichiers = [];
   window.__appels = [];
@@ -21,7 +23,8 @@
     if (cmd.startsWith("plugin:")) return null;
     if (cmd === "view_set_canvas") place(args.rect);
     if (cmd === "view_set_canvas_visible") canvas.style.visibility = args.visible ? "visible" : "hidden";
-    const r = await post(`/@cmd/${cmd}`, args);
+    asked += 1;
+    const r = await post(`/@cmd/${cmd}`, args).finally(() => (asked -= 1));
     if (!r.ok) throw await r.json();
     return r.headers.get("content-type") === "application/json" ? r.json() : r.arrayBuffer();
   };
@@ -89,7 +92,7 @@
       await tick();
       const { drawn, events } = await (await fetch("/@poll")).json();
       for (const [name, payload] of events) emit(name, payload);
-      if ((drawn === shown || !rect?.width) && before === shown && !events.length) return true;
+      if (!asked && (drawn === shown || !rect?.width) && before === shown && !events.length) return true;
       if (Date.now() > end) throw new Error("l'écran ne se calme pas");
     }
   };
@@ -107,18 +110,14 @@
     queue.push({ kind, x: Math.round((e.clientX - r.left) * dpr()), y: Math.round((e.clientY - r.top) * dpr()), shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, ...extra });
     void flush();
   };
-  let clicks = 0;
   canvas.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
-    if (e.button === 0) send("down", e);
     if (e.button === 1) send("hand_down", e);
   });
   // Comme Windows : le second clic d'un double-clic arrive sous un autre nom.
   canvas.addEventListener("mousedown", (e) => {
     e.preventDefault();
-    clicks = e.detail;
-    if (e.button === 0 && clicks % 2 === 0) for (const q of queue) if (q.kind === "down") q.kind = "double";
+    if (e.button === 0) send(e.detail % 2 === 0 ? "double" : "down", e);
   });
   canvas.addEventListener("pointerup", (e) => (e.button === 0 ? send("up", e) : e.button === 1 ? send("hand_up", e) : 0));
   canvas.addEventListener("pointermove", (e) => send("move", e));

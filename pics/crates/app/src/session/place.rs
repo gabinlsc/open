@@ -262,6 +262,21 @@ impl Session {
 
     /// Cadre du calque actif (celui de tout son contenu pour un groupe), gardé tant que le document n'a pas changé.
     pub(super) fn active_frame(&self) -> Option<Quad> {
+        self.content_frame().filter(|q| !self.is_ground(q))
+    }
+
+    /// La photo du fond : elle remplit la toile, tout en bas. Hors du mode Expert, elle ne bouge pas, sinon un geste
+    /// de travers découvrirait du vide derrière elle.
+    fn is_ground(&self, frame: &Quad) -> bool {
+        let Ok(e) = self.entry() else { return false };
+        let size = e.doc.size();
+        let whole = rect_quad((0, 0, size.width, size.height));
+        !self.expert
+            && e.doc.layers.first().is_some_and(|l| Some(l.id) == e.active_layer && matches!(l.kind, LayerKind::Raster))
+            && frame.iter().zip(&whole).all(|(a, b)| dist(*a, *b) < 0.5)
+    }
+
+    fn content_frame(&self) -> Option<Quad> {
         let e = self.entry().ok()?;
         let id = e.active_layer?;
         let key = (e.doc.id, e.doc.revision(), id);
@@ -625,6 +640,9 @@ impl Session {
             return Err(SessionError::InvalidArgument("déplacement hors limites".into()));
         }
         let layer = self.active_layer_id()?;
+        if self.content_frame().is_some_and(|q| self.is_ground(&q)) {
+            return Ok(());
+        }
         let mut total = (dx, dy);
         if let Some(n) = self.nudge.take() {
             let doc = &mut self.entry_mut()?.doc;
@@ -827,6 +845,24 @@ mod tests {
 
     fn free(s: &mut Session) {
         s.settings.snap_enabled = false;
+    }
+
+    #[test]
+    fn the_photo_underneath_stays_put_unless_expert() {
+        let mut s = Session::new(ViewSettings::default(), Keymap::default());
+        s.set_canvas(800, 600);
+        s.expert = false;
+        s.new_document(None, 200, 200).unwrap();
+        s.set_tool(Tool::Move);
+        free(&mut s);
+        assert!(s.snapshot().frame.is_none());
+        let n = s.snapshot().history.names.len();
+        drag(&mut s, (40.0, 40.0), (71.0, 52.0));
+        s.layer_nudge(3.0, 0.0).unwrap();
+        assert_eq!(s.snapshot().history.names.len(), n);
+        s.expert = true;
+        drag(&mut s, (40.0, 40.0), (71.0, 52.0));
+        assert_eq!(s.snapshot().history.names[n..], ["Déplacer"]);
     }
 
     #[test]

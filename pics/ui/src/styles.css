@@ -175,7 +175,8 @@ kbd { font: 500 12px Onest, system-ui, sans-serif; color: var(--muted); margin-l
 .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .tile { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 64px; padding: 8px 3px; border: 0; border-radius: 12px; background: var(--soft); font-size: 12px; font-weight: 500; line-height: 1.15; }
-.tile span { overflow-wrap: anywhere; hyphens: auto; }
+.tile span { overflow-wrap: break-word; }
+.tiles.four .tile { font-size: 11.5px; letter-spacing: -0.01em; }
 .tile:not(.on):hover:not(:disabled) { background: var(--soft-hover); }
 .tile:disabled { opacity: 0.45; }
 .tile.on { background: var(--sun); color: var(--on-sun); border-radius: 12px 30px 12px 12px; }
@@ -417,7 +418,19 @@ input[type="color"]::-webkit-color-swatch { border: 1px solid rgba(128, 128, 128
   .main { grid-template-columns: 84px minmax(0, 1fr) 300px; }
   .toast { width: 276px; }
 }
-@media (max-width: 860px) { .formats { grid-template-columns: repeat(3, minmax(0, 1fr)); } .drop h1 { font-size: 36px; } }
+/* Accueil : une seule bande, des feuilles posées sur la même ligne, chacune à ses vraies proportions. */
+.blank .formats { gap: 0; padding: 20px 8px 12px; border-radius: 24px; background: var(--surface); }
+.blank .format { align-items: end; justify-items: center; padding: 8px; background: none; border-radius: 16px; text-align: center; }
+.blank .sheet { display: flex; align-items: end; justify-content: center; height: 92px; width: auto; margin-bottom: 8px; }
+.blank .sheet i { border-radius: 6px; transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.6, 1); transform-origin: bottom; }
+.blank .format:hover { background: none; }
+.blank .format:hover .sheet i { transform: scale(1.1); }
+.blank .format:nth-child(2) .sheet i { background: var(--sun); }
+.blank .format:nth-child(3) .sheet i { background: #ff8fa3; }
+.blank .format:nth-child(4) .sheet i { background: #d3a6e3; }
+.blank .format:nth-child(5) .sheet i { background: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .blank .sheet i { transition: none; } }
+@media (max-width: 860px) { .modal .formats { grid-template-columns: repeat(3, minmax(0, 1fr)); } .drop h1 { font-size: 36px; } }
 @media (prefers-reduced-motion: no-preference) { .dropdown, .modal, .toast { animation: pop 0.12s ease-out; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .busy::after { animation-duration: 4s; } }
 @keyframes pop { from { opacity: 0; transform: translateY(-4px); } }

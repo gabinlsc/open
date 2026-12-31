@@ -254,17 +254,32 @@ pub struct AddLayer {
     index: usize,
     layer: Option<Layer>,
     id: LayerId,
+    name: String,
 }
 
 impl AddLayer {
+    /// L'étape d'historique dit ce qui arrive : un texte, une forme, un réglage…
     pub fn new(index: usize, layer: Layer) -> Self {
-        Self { index, id: layer.id, layer: Some(layer) }
+        let name = match &layer.kind {
+            crate::LayerKind::Raster => "Nouveau calque".to_owned(),
+            crate::LayerKind::Image(_) => "Ajouter une image".to_owned(),
+            crate::LayerKind::Text(_) => "Ajouter un texte".to_owned(),
+            crate::LayerKind::Shape(_) => "Ajouter une forme".to_owned(),
+            crate::LayerKind::Group { .. } => "Nouveau groupe".to_owned(),
+            crate::LayerKind::Adjustment(_) => layer.name.clone(),
+        };
+        Self { index, id: layer.id, layer: Some(layer), name }
+    }
+
+    pub fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = name.into();
+        self
     }
 }
 
 impl Command for AddLayer {
     fn name(&self) -> &str {
-        "Nouveau calque"
+        &self.name
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<(), CoreError> {

@@ -139,6 +139,16 @@ impl Gestures {
                 self.shared.emit_canvas(CanvasEvent::EditText);
                 return;
             }
+            // Main : le premier clic n'a rien choisi, on prend le texte visé.
+            Tool::Hand if s.text_under(at).is_some() => {
+                drop(s);
+                self.run(|s| {
+                    s.select_at(p);
+                    Ok(())
+                });
+                self.shared.emit_canvas(CanvasEvent::EditText);
+                return;
+            }
             _ => false,
         };
         drop(s);

@@ -292,6 +292,7 @@ export const ENGINE: Record<string, string> = {
   "Copie": "Copy",
   "Aligner": "Align",
   "Ajouter un plan de travail": "Add artboard",
+  "Ajouter une forme": "Add a shape",
   "Ajuster à l'image": "Fit to image",
   "Afficher le calque": "Show layer",
   "Masquer le calque": "Hide layer",

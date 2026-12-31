@@ -21,9 +21,9 @@ export const FORMATS: PaperFormat[] = [
   { label: "Page A4", detail: "2480 × 3508", w: 2480, h: 3508 },
 ];
 
-/** Feuille aux bonnes proportions, dans une case de 44 px. */
-export const Sheet = ({ w, h }: { w: number; h: number }) => {
-  const k = 40 / Math.max(w, h);
+/** Feuille aux bonnes proportions. */
+const Sheet = ({ w, h, side }: { w: number; h: number; side: number }) => {
+  const k = side / Math.max(w, h);
   return (
     <span className="sheet">
       <i style={{ width: w * k, height: h * k }} />
@@ -31,12 +31,12 @@ export const Sheet = ({ w, h }: { w: number; h: number }) => {
   );
 };
 
-export function FormatList({ onPick, picked }: { onPick: (f: PaperFormat) => void; picked?: string }) {
+export function FormatList({ onPick, picked, side = 40 }: { onPick: (f: PaperFormat) => void; picked?: string; side?: number }) {
   return (
     <div className="formats">
       {FORMATS.map((f) => (
         <button key={f.label} className={picked === f.label ? "format on" : "format"} onClick={() => onPick(f)} type="button">
-          <Sheet w={f.w} h={f.h} />
+          <Sheet w={f.w} h={f.h} side={side} />
           <strong>{tr(f.label)}</strong>
           <span>{f.detail}</span>
         </button>
@@ -98,12 +98,12 @@ export function Home() {
             <path className="q4" d="M4 104h92v92A92 92 0 0 1 4 104z" />
           </svg>
         </section>
+        <Recents />
         <section className="blank" aria-labelledby="h-blank">
           <h2 id="h-blank">{tr("Partir d'une page vide")}</h2>
-          <FormatList onPick={(f) => void newPage(null, f.w, f.h)} />
+          <FormatList side={88} onPick={(f) => void newPage(null, f.w, f.h)} />
           <button className="btn ghost small start" onClick={() => runAction("file.new")}>{tr("Autre taille…")}</button>
         </section>
-        <Recents />
       </div>
     </div>
   );

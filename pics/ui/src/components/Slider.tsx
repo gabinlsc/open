@@ -64,7 +64,7 @@ export function Slider({ label, value, min, max, step = 1, rest, unit = "", curv
         onFocus={(e) => {
           setText(String(shown));
           const el = e.currentTarget;
-          requestAnimationFrame(() => el.select());
+          requestAnimationFrame(() => document.activeElement === el && el.select());
         }}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => {

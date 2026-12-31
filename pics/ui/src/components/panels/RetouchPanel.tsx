@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t as tr } from "../../i18n";
 import { api } from "../../api";
 import { startFilter, toggleTool } from "../../actions";
@@ -67,7 +67,18 @@ function Looks() {
 export function Effects() {
   const filters = useStore((s) => s.snapshot?.filters ?? []);
   const layer = useStore(activeLayer);
-  const version = useSettled(`${layer?.id}.${layer?.thumb}`);
+  // Les numéros de calque repartent de zéro dans chaque document.
+  const doc = useStore((s) => s.snapshot?.activeId);
+  const version = useSettled(`${doc}.${layer?.id}.${layer?.thumb}`);
+  // Un réglage n'a pas d'image à transformer : l'effet va à la photo juste en dessous.
+  const below = useStore((s) => {
+    const list = s.snapshot?.layers ?? [];
+    const i = list.findIndex((l) => l.id === s.snapshot?.activeLayerId);
+    return list[i]?.adjustment ? (list.slice(i).find((l) => l.paintable && l.visible)?.id ?? null) : null;
+  });
+  useEffect(() => {
+    if (below !== null) void useStore.getState().run(() => api.layerSelect(below));
+  }, [below]);
   if (!layer?.paintable) return <p className="hint">{tr("Les effets s'appliquent à une photo ou à un dessin. Choisissez-en un dans les calques.")}</p>;
   const groups = [...new Set(filters.map((f) => f.category))];
   return (

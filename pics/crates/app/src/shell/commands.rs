@@ -1029,5 +1029,7 @@ pub async fn recents_clear(shared: State<'_, Shared>, path: Option<String>) -> A
 pub fn expert_set(shared: State<'_, Shared>, on: bool) -> ApiResult<()> {
     shared.lock()?.expert = on;
     shared.update_prefs(|p| p.expert = on);
+    // Le cadre du fond apparaît ou disparaît.
+    shared.native_changed();
     Ok(())
 }

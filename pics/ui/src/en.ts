@@ -291,6 +291,13 @@ export const UI: Record<string, string> = {
 
 /** Noms d'étapes, de calques et messages du moteur. */
 export const ENGINE: Record<string, string> = {
+  "Fichier ou dossier introuvable": "File or folder not found",
+  "L'accès à ce fichier est refusé": "Access to this file is denied",
+  "Il n'y a plus de place sur le disque": "The disk is full",
+  "Ce fichier est incomplet": "This file is incomplete",
+  "Cette image est trop grande": "This image is too large",
+  "Cette image est abîmée, ou son format n'est pas pris en charge": "This image is damaged, or its format is not supported",
+  "Ce projet .ocv est abîmé": "This .ocv project is damaged",
   "Arrière-plan": "Background",
   "Fond": "Background",
   "Texte": "Text",
@@ -408,9 +415,9 @@ export const PATTERNS: [RegExp, string][] = [
   [/^Le calque « (.+) » n'est pas un calque de pixels : .+$/, "\"$1\" has no pixels of its own: pick a photo or a drawing"],
   [/^Dimensions invalides : (\d+)×(\d+) \D*(\d+)\D+(\d*)\D*$/, "Invalid size: $1×$2"],
   [/^Erreur de fichier : (.+)$/, "File error: $1"],
-  [/^Image illisible ou non prise en charge : (.+)$/, "Unreadable or unsupported image: $1"],
   [/^Format non pris en charge : (.+)$/, "Unsupported format: $1"],
-  [/^(?:Archive|Métadonnées|Fichier) \.ocv invalides? : (.+)$/, "Damaged .ocv file: $1"],
+  [/^Ce projet \.ocv est abîmé : (.+)$/, "This .ocv project is damaged: $1"],
+  [/^« (.+) » : (.+)$/, "\"$1\": $2"],
   [/^Créé par une version plus récente d'OpenPics.*$/, "Created by a newer version of OpenPics: please update"],
   [/^Le raccourci (.+) est déjà utilisé par « (.+) »$/, "$1 is already used by \"$2\""],
   [/^Aucune carte graphique compatible n'a été trouvée : (.+)$/, "No compatible graphics card found: $1"],

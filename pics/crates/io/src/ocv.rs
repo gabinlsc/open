@@ -294,10 +294,7 @@ pub(crate) fn read(path: &Path, id: DocId) -> Result<Document, IoError> {
         return Err(IoError::Invalid("ce n'est pas un document OpenPics".into()));
     }
     if manifest.schema > SCHEMA {
-        return Err(IoError::Invalid(format!(
-            "créé par une version plus récente d'OpenPics (schéma {}, cette version lit jusqu'au schéma {SCHEMA})",
-            manifest.schema
-        )));
+        return Err(IoError::TooRecent { found: manifest.schema, known: SCHEMA });
     }
     if manifest.layers.is_empty() {
         return Err(IoError::Invalid("aucun calque".into()));

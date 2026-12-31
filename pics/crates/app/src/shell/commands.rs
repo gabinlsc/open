@@ -68,7 +68,7 @@ pub async fn doc_open(shared: State<'_, Shared>, paths: Vec<String>) -> ApiResul
     let mut failures = Vec::new();
     for path in paths.into_iter().map(PathBuf::from) {
         if let Err(e) = shared.open_file(&path) {
-            failures.push(format!("{} : {}", path.display(), e.message));
+            failures.push(super::failure(&path, &e));
         }
     }
     shared.redraw();

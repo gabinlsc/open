@@ -154,7 +154,7 @@ impl AppShared {
                     .map_err(ApiError::from)
             };
             if let Err(e) = result {
-                failures.push(format!("{} : {}", path.display(), e.message));
+                failures.push(failure(&path, &e));
             }
         }
         failures
@@ -168,7 +168,7 @@ impl AppShared {
             let mut failures = Vec::new();
             for path in paths {
                 if let Err(e) = shared.open_file(&path) {
-                    failures.push(format!("{} : {}", path.display(), e.message));
+                    failures.push(failure(&path, &e));
                 }
             }
             shared.redraw();
@@ -210,6 +210,12 @@ impl AppShared {
     pub fn emit_canvas(&self, event: CanvasEvent) {
         let _ = self.app.emit("canvas:event", event);
     }
+}
+
+/// « photo.jpg » : ce qui ne va pas. Le nom suffit, le chemin complet noierait le message.
+fn failure(path: &Path, e: &ApiError) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    format!("« {} » : {}", name.to_string_lossy(), e.message)
 }
 
 /// Copie de récupération toutes les 60 s ; une erreur d'écriture ne doit jamais gêner le travail en cours.

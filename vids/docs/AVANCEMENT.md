@@ -65,7 +65,7 @@ Il n'y a ici ni carte graphique, ni haut-parleur, ni Windows autre que celui des
 
 ## Incidents connus
 
-- Le pilote graphique logiciel des machines Linux de GitHub (Mesa 26.2) est tombé une fois pendant les essais de rendu, quand onze moteurs s'ouvraient en même temps. Jamais reproduit ici en 160 passages (Mesa 25.2), et ces essais n'emploient aucun code `unsafe` de Vids. Ils passent maintenant un par un. À surveiller.
+- **Réglé** : un moteur d'image qui s'ouvrait pendant qu'un autre dessinait (un export pendant l'aperçu) pouvait faire planter le programme, sur les cartes pilotées par Vulkan. Chacun ouvrait sa propre connexion au pilote ; il n'y en a plus qu'une. Reproduit avec le pilote de GitHub (Mesa 26.2, Ubuntu 26.04) : plusieurs plantages en 60 passages avant, aucun en 162 après.
 - Defender met parfois du temps à redémarrer sur les machines Windows de GitHub (`0x800106ba`) : l'analyse est relancée. Une menace trouvée, elle, arrête toujours tout.
 
 ## À suivre

@@ -1195,13 +1195,15 @@ const parcours = {
     const tete = await p.locator(".timecode").first().evaluate((e) => (e.value ?? e.textContent).split(":").reduce((a, x) => a * 60 + Number(x), 0));
     c.vrai("le film défile pendant qu'on parle", (await p.moteur("voice_state")).on && tete >= 3, tete);
     c.vrai("le niveau bouge", await p.locator(".voice .level i").evaluate((e) => e.style.transform !== "scaleX(0)" && e.style.transform !== ""));
+    const [dit, clic] = [(await p.moteur("voice_state")).seconds, Date.now()];
     await p.click("text=Terminer");
     await p.waitForSelector("text=Enregistrer ma voix");
+    const plus = (Date.now() - clic) / 1000;
     await p.calme();
     const s = await p.seq();
     const pistes = s.audio.filter((x) => x.clips.length);
     const voix = pistes[1]?.clips[0];
-    c.vrai("posée à 2 s, sur une piste à elle", pistes.length === 2 && voix.start === 2 * S && secs(voix.duration) > 1.3 && secs(voix.duration) < 4, JSON.stringify([pistes.length, voix && secs(voix.start), voix && secs(voix.duration)]));
+    c.vrai("posée à 2 s, sur une piste à elle", pistes.length === 2 && voix.start === 2 * S && dit > 1.5 && secs(voix.duration) >= dit && secs(voix.duration) < dit + plus + 0.3, JSON.stringify([pistes.length, voix && secs(voix.start), voix && secs(voix.duration), dit, plus]));
     const f = path.join(dossier, "voix.mp4");
     await p.exporter(f);
     // Le micro d'essai siffle à 300 Hz.

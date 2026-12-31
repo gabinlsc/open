@@ -1,7 +1,7 @@
 //! La carte graphique : passes, textures réemployées, et rien d'autre.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::GpuError;
 
@@ -41,6 +41,13 @@ pub struct Pass<'a> {
     pub params: &'a [f32],
 }
 
+/// Une seule connexion au pilote pour tout le programme : en ouvrir une pendant qu'un autre moteur dessine (l'aperçu
+/// pendant un export) fait tomber le chargeur de Vulkan.
+pub(crate) fn instance() -> wgpu::Instance {
+    static ONLY: OnceLock<wgpu::Instance> = OnceLock::new();
+    ONLY.get_or_init(|| wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())).clone()
+}
+
 type Key = (&'static str, wgpu::TextureFormat, Mix);
 
 pub struct Gpu {
@@ -73,8 +80,7 @@ pub struct WindowTarget {
 
 impl Gpu {
     pub fn headless() -> Result<Gpu, GpuError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        Self::build(instance, None)
+        Self::build(instance(), None)
     }
 
     pub(crate) fn build(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<Gpu, GpuError> {

@@ -46,7 +46,7 @@ impl Compositor {
     /// # Safety
     /// La fenêtre doit rester en vie plus longtemps que l'écran rendu.
     pub unsafe fn for_window(target: WindowTarget, size: (u32, u32)) -> Result<(Compositor, Screen), GpuError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = crate::device::instance();
         // SAFETY: garanti par l'appelant.
         let surface = unsafe { open(&instance, target) }?;
         let c = Compositor::new(Gpu::build(instance, Some(&surface))?);

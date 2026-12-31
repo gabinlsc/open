@@ -72,11 +72,7 @@ jobs:
       - run: cargo clippy --workspace --exclude openvids-app --all-targets -- -D warnings
       - run: cargo clippy -p openvids-app --no-default-features --all-targets -- -D warnings
       - name: "Tests (le GPU logiciel est obligatoire : pas de test de rendu « vert » car ignoré)"
-        run: cargo test --workspace --exclude openvids-app --exclude openvids-gpu
-        env:
-          OPENVIDS_REQUIRE_GPU: "1"
-      # Un à la fois : le pilote logiciel (Mesa 26.2) est tombé une fois quand onze moteurs s'ouvraient ensemble.
-      - run: cargo test -p openvids-gpu -- --test-threads=1
+        run: cargo test --workspace --exclude openvids-app
         env:
           OPENVIDS_REQUIRE_GPU: "1"
       - run: cargo test -p openvids-app --no-default-features

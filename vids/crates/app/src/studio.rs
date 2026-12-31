@@ -598,8 +598,14 @@ impl Studio {
             self.focus(Which::Program);
             self.player.seek(at);
             self.play(Which::Program, 1.0);
-            // Le film avance avec la carte son, qui met un instant à partir : on compare les deux horloges en route.
-            std::thread::sleep(Duration::from_millis(250));
+            // Le film avance avec la carte son, qui met un instant à partir (parfois plus d'une seconde, avec un casque
+            // sans fil) : on compare les deux horloges une fois qu'il roule.
+            for _ in 0..300 {
+                std::thread::sleep(Duration::from_millis(10));
+                if self.player.now() > at + Time::millis(200) || self.player.playing().is_none() {
+                    break;
+                }
+            }
             start = self.player.now() - since(&voice);
         }
         *take = Some(Take { voice, at, skip: (at - start).max(Time::ZERO), played, volume });

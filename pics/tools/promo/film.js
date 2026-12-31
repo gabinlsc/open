@@ -30,6 +30,7 @@ const pose = (e, { x = 0, y = 0, s = 1, sx = s, sy = s, r = 0, o = 1 } = {}) => 
 const voir = (e, oui) => (e.style.visibility = oui ? "visible" : "hidden");
 
 /** Un mot, centré sur (x, y). Les lettres sont séparées pour pouvoir rebondir une à une. */
+const dit = (fr, en) => (EN ? en : fr);
 function mot(parent, texte, taille, couleur, x, y, ancre = 0.5) {
   const e = el(parent, "div", { fontSize: `${taille}px`, color: couleur }, { className: "mot" });
   e.lettres = [...texte].map((c) => el(e, "i", {}, { textContent: c }));
@@ -91,7 +92,7 @@ function decor(parent) {
 /** Une fenêtre de l'appli : plusieurs captures superposées, dont une seule se voit. */
 function fenetre(parent, noms, arrondi = 20) {
   const e = el(parent, "div", { left: 0, top: 0, width: "1920px", height: "1080px", transformOrigin: "0 0", borderRadius: `${arrondi}px`, overflow: "hidden" });
-  e.vues = Object.fromEntries(noms.map((n) => [n, el(e, "img", { width: "1920px", height: "1080px" }, { className: "img", src: `assets/ecrans/${n}.jpg` })]));
+  e.vues = Object.fromEntries(noms.map((n) => [n, el(e, "img", { width: "1920px", height: "1080px" }, { className: "img", src: `${ECRANS}/${n}.jpg` })]));
   /** Montre `nom`, par-dessus `avant` tant que le rond (rayon `r`, centre x, y) ne l'a pas recouvert. */
   e.montrer = (nom, avant = nom, r = Infinity, x = 0, y = 0) => {
     for (const [n, v] of Object.entries(e.vues)) {
@@ -196,7 +197,7 @@ const LAC = [789, 548]; // le centre de la photo, dans la fenêtre
 plan(3.75, 12, PRUNE, (p) => {
   const fond = decor(p);
   const f = fenetre(p, ["lac-gris"]);
-  const mots = [mot(p, "Un lac", 270, "#fff", 130, 290, 0), mot(p, "un peu", 270, "#fff", 130, 550, 0), mot(p, "gris.", 270, "#fff", 130, 810, 0)];
+  const mots = [mot(p, dit("Un lac", "This lake"), 270, "#fff", 130, 290, 0), mot(p, dit("un peu", "is a bit"), 270, "#fff", 130, 550, 0), mot(p, dit("gris.", "gray."), 270, "#fff", 130, 810, 0)];
   const c = curseur(p);
   const [bx, by] = milieu("lac-gris", "auto");
   return (b) => {
@@ -216,8 +217,8 @@ plan(12, 18, SOLEIL, (p) => {
   const fond = decor(p);
   const f = fenetre(p, ["lac-gris", "lac-auto", ...AMBIANCES.map((a) => `lac-${a[1]}`)]);
   const c = curseur(p);
-  const un = legende(p, "Un clic.", 500, 900, PRUNE, "#fff", 170);
-  const treize = legende(p, "13 ambiances.", 560, 900, "#fff", PRUNE, 140);
+  const un = legende(p, dit("Un clic.", "One click."), dit(500, 590), 900, PRUNE, "#fff", 170);
+  const treize = legende(p, dit("13 ambiances.", "13 looks."), 560, 900, "#fff", PRUNE, 140);
   const onglet = milieu("lac-auto", "onglet");
   return (b) => {
     const n = AMBIANCES.findLastIndex((a) => b >= a[0]);
@@ -239,7 +240,7 @@ plan(18, 24, ROSE, (p) => {
   const FONDS = [[20, "pastille", PRUNE], [21, "pastille", SOLEIL], [22, "pastille", ROSE], [23, "pastille", LILAS]];
   const f = fenetre(p, ["tasse", "tasse-0", "tasse-1", "tasse-2", "tasse-3", "tasse-4"]);
   const c = curseur(p);
-  const ouste = legende(p, "Le fond ? Ouste.", 500, 955, PRUNE, "#fff", 110);
+  const ouste = legende(p, dit("Le fond ? Ouste.", "Background? Gone."), dit(500, 590), 955, PRUNE, "#fff", 110);
   const morceaux = [0, 1, 2, 3].map((i) => {
     const m = el(p, "div", { left: `${(i % 2) * 960}px`, top: `${(i >> 1) * 540}px`, width: "960px", height: "540px", overflow: "hidden", zIndex: 6, transformOrigin: `${(i % 2) * 100}% ${(i >> 1) * 100}%` });
     m.interieur = el(m, "div", { left: `${-(i % 2) * 960}px`, top: `${-(i >> 1) * 540}px`, width: "1920px", height: "1080px" });
@@ -275,7 +276,7 @@ plan(24, 28, SOLEIL, (p) => {
   const tailles = Array.from({ length: 10 }, (_, i) => `grand-${i}`);
   const f = fenetre(p, [...lettres, ...tailles, "exporter"]);
   const c = curseur(p);
-  const titre = legende(p, "Un titre.", 1430, 890, NUIT, "#fff", 170);
+  const titre = legende(p, dit("Un titre.", "A headline."), 1430, 890, NUIT, "#fff", 170);
   return (b) => {
     fond(b, b < 26 ? SOLEIL : LILAS);
     const tire = part(b, 25.1, 26.1);
@@ -302,7 +303,7 @@ plan(28, 36, NUIT, (p) => {
     d.f = fenetre(d, [...new Set([nom, ROTATION[i % 8]])]);
     return d;
   });
-  const tout = legende(p, "Tout est dedans.", 960, 540, SOLEIL, ENCRE, 190);
+  const tout = legende(p, dit("Tout est dedans.", "It’s all in there."), 960, 540, SOLEIL, ENCRE, 190);
   return (b) => {
     p.style.background = b < 34.6 ? NUIT : "#fff";
     const crans = doux(part(b, 28.85, 29.15)) + doux(part(b, 29.85, 30.15));
@@ -327,14 +328,14 @@ plan(28, 36, NUIT, (p) => {
 
 // ——— 36 à 44 : l'interrupteur « Expert » éteint la lumière et allume tout le reste.
 plan(36, 44, "#fff", (p) => {
-  const mots = [mot(p, "Et pour", 230, ENCRE, 960, 330), mot(p, "les pros ?", 230, ENCRE, 960, 560)];
+  const mots = [mot(p, dit("Et pour", "And for"), 230, ENCRE, 960, 330), mot(p, dit("les pros ?", "the pros?"), 230, ENCRE, 960, 560)];
   const inter = el(p, "div", { left: "760px", top: "760px", width: "400px", height: "210px", borderRadius: "105px" });
   const bouton = el(p, "div", { left: "785px", top: "785px", width: "160px", height: "160px", borderRadius: "50%", background: "#fff" });
   const c = curseur(p);
   const nuit = el(p, "div", { inset: 0, overflow: "hidden", zIndex: 6 });
   const fond = decor(nuit);
   const f = fenetre(nuit, ["expert", "expert-menu", "expert-photo"]);
-  const mode = legende(nuit, "Mode Expert.", 700, 890, SOLEIL, ENCRE, 170);
+  const mode = legende(nuit, dit("Mode Expert.", "Expert mode."), 700, 890, SOLEIL, ENCRE, 170);
   const menu = PLAN["expert-menu"].cibles.menu;
   return (b) => {
     mots.forEach((m, i) => claque(m, b, 36 + i, { dy: -60 * vif(part(b, 38, 38.4)) }));
@@ -356,11 +357,11 @@ plan(36, 44, "#fff", (p) => {
 
 // ——— 44 à 54 : zéro ceci, zéro cela. Le O du logo fait le O.
 const ZERO = { x: 1228, y: 372, r: 138 };
-const TOURS = [["compte.", PRUNE, "#fff"], ["pub.", ROSE, ENCRE], ["abonnement.", SOLEIL, ENCRE], ["euro.", LILAS, NUIT]];
+const TOURS = [[dit("compte.", "accounts."), PRUNE, "#fff"], [dit("pub.", "ads."), ROSE, ENCRE], [dit("abonnement.", "subscriptions."), SOLEIL, ENCRE], [dit("euro.", "cost."), LILAS, NUIT]];
 plan(44, 54, PRUNE, (p) => {
-  const zer = mot(p, "Zér", 430, "#fff", 1062, 340, 1);
+  const zer = mot(p, dit("Zér", "Zer"), 430, "#fff", 1062, 340, 1);
   const fente = el(p, "div", { left: 0, top: "570px", width: "1920px", height: "400px", overflow: "hidden" });
-  const mots = TOURS.map(([t, , c], i) => mot(fente, t, i === 2 ? 300 : 370, c, 960, 190));
+  const mots = TOURS.map(([t, , c], i) => mot(fente, t, i === 2 ? dit(300, 240) : 370, c, 960, 190));
   return (b) => {
     const n = borne(Math.floor((b - 44) / 2), 0, 3);
     p.style.background = b < 52 ? TOURS[n][1] : SOLEIL;
@@ -386,9 +387,9 @@ plan(53.99, TEMPS + 1, SOLEIL, (p) => {
   const carre = icone.querySelector("rect");
   const f = fenetre(p, ["accueil", "lac-Éclat", "tasse-4", "exporter"]);
   const nom = mot(p, "OpenPics", 300, PRUNE, 0, 295, 0);
-  const phrase = mot(p, "L’éditeur d’images gratuit. Pour de vrai.", 84, ENCRE, 960, 545);
+  const phrase = mot(p, dit("L’éditeur d’images gratuit. Pour de vrai.", "The free image editor. For real."), 84, ENCRE, 960, 545);
   const bouton = el(p, "div", { left: "660px", top: "632px", width: "600px", height: "134px", borderRadius: "67px 24px 67px 24px", background: PRUNE });
-  const adresse = mot(p, "open.glsc.fr", 78, "#fff", 960, 695);
+  const adresse = mot(p, dit("open.glsc.fr", "open.glsc.fr/en"), 78, "#fff", 960, 695);
   adresse.style.fontWeight = 700;
   return (b) => {
     nom.largeur ??= nom.offsetWidth;

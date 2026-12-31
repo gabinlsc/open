@@ -8,7 +8,7 @@
 #   --dir CHEMIN   dossier web (DIR, défaut /var/www/open.glsc.fr)
 #   --ref REF      branche ou étiquette à déployer (REF, défaut main)
 #   --release      télécharge aussi la dernière version publiée (installeurs + releases.json), SHA-256 vérifiés
-#   --nginx        installe la config nginx fournie (teste avec nginx -t avant de recharger)
+#   --nginx        installe la config nginx fournie, ou ajoute les pages « introuvable » à celle en place (testé avant de recharger)
 #   --dry-run      n'écrit rien, montre ce qui serait fait
 # Relancer le script = mettre à jour. Les téléchargements déjà publiés ne sont jamais supprimés.
 set -euo pipefail
@@ -83,7 +83,23 @@ if [[ $NGINX -eq 1 ]]; then
   CONF=/etc/nginx/sites-available/open.glsc.fr
   LINK=/etc/nginx/sites-enabled/open.glsc.fr
   if [[ -e "$CONF" ]]; then
-    echo "ℹ $CONF existe déjà : conservée (certbot y a peut-être ajouté le HTTPS)."
+    if grep -q '/404.html' "$CONF"; then
+      echo "ℹ $CONF existe déjà : conservée (certbot y a peut-être ajouté le HTTPS)."
+    elif [[ $DRY -eq 1 ]]; then
+      echo "[simulation] ajout des pages « introuvable » dans $CONF"
+    else
+      # Seul ajout permis dans une config existante : les pages « introuvable », juste après sa ligne `index`.
+      cp -a "$CONF" "$WORK/nginx.avant"
+      grep '/404.html' "$REPO_DIR/deploy/nginx.conf" > "$WORK/404.conf"
+      sed -i "/^ *index index.html;/r $WORK/404.conf" "$CONF"
+      if grep -q '/404.html' "$CONF" && nginx -t 2>/dev/null; then
+        systemctl reload nginx && echo "✓ pages « introuvable » ajoutées à $CONF"
+      else
+        cp -a "$WORK/nginx.avant" "$CONF"
+        echo "✗ pages « introuvable » non ajoutées : $CONF est inchangée. Détail : nginx -t" >&2
+        exit 1
+      fi
+    fi
   else
     sed "s#root /var/www/open.glsc.fr;#root $DIR;#" "$REPO_DIR/deploy/nginx.conf" > "$WORK/nginx.conf"
     run install -m 0644 "$WORK/nginx.conf" "$CONF"

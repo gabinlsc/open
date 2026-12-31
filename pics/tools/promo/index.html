@@ -15,5 +15,8 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#3B1248}
 .img{left:0;top:0;transform-origin:0 0}
 </style>
 </head>
-<body><div id="scene"></div><script src="assets/ecrans/plan.js"></script><script src="film.js"></script></body>
+<body><div id="scene"></div><script>
+const EN = location.search === "?en", ECRANS = `assets/ecrans${EN ? "-en" : ""}`;
+document.write(`<script src="${ECRANS}/plan.js"><\/script>`);
+</script><script src="film.js"></script></body>
 </html>

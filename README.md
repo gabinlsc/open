@@ -1,5 +1,7 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/brand/open-logo-fond-sombre.svg"><img src="site/assets/brand/open-logo.svg" alt="Open" height="64"></picture>
 
+[English version](README.en.md)
+
 La suite créative libre et gratuite. Pas de compte, pas de télémétrie : tout reste sur votre ordinateur. Chaque module s'installe seul.
 
 **[Télécharger sur open.glsc.fr](https://open.glsc.fr)**

@@ -79,7 +79,7 @@ img,video{display:block;max-width:100%;height:auto}
 .vues figcaption{margin-top:14px;color:var(--doux)}
 .film .large{padding-top:clamp(56px,7vw,96px);padding-bottom:clamp(56px,7vw,96px)}
 .film video{width:100%;border-radius:18px;margin-top:32px;background:var(--prune);aspect-ratio:16/9}
-#telecharger{padding-top:clamp(56px,7vw,96px);padding-bottom:clamp(56px,7vw,96px);scroll-margin-top:0}
+#telecharger,#download{padding-top:clamp(56px,7vw,96px);padding-bottom:clamp(56px,7vw,96px);scroll-margin-top:0}
 .dl{list-style:none;margin:32px 0 0;padding:0}
 .dl li{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:22px 0;border-top:2px solid var(--champ)}
 .dl li:last-child{border-bottom:2px solid var(--champ)}
@@ -109,3 +109,22 @@ footer .marque{font-size:1.35rem}footer .marque img{width:36px;height:36px}
 /* Sans JavaScript, les onglets restent cachés : les captures prennent toute la largeur. */
 .vues>[hidden]+*{grid-column:1/-1}
 [hidden]{display:none!important}
+
+/* Page introuvable : un quart du O est tombé, un clic le remet. */
+.perdu{min-height:100svh;display:flex;flex-direction:column;background:var(--prune);color:#fff;--contour:#fff}
+.perdu .haut{width:100%}
+.perdu main{flex:1;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px 72px;align-items:center;width:100%;padding-top:24px;padding-bottom:clamp(40px,7vw,96px)}
+.chute{display:flex;align-items:center;font-weight:900;font-size:clamp(8.5rem,22vw,21rem);line-height:.8;letter-spacing:-.06em}
+.chute>span{flex:none}
+#piece{all:unset;cursor:pointer;flex:none;width:.76em;height:.76em;margin:0 .04em 0 .07em}
+#piece:focus-visible{outline:4px solid #fff;outline-offset:10px;border-radius:50%}
+#piece svg{display:block;width:100%;height:100%;overflow:visible}
+#piece g{transform-origin:32px 32px;transform:translate(11px,24px) rotate(152deg);transition:transform .8s cubic-bezier(.3,1.35,.5,1)}
+#piece[aria-pressed=true] g{transform:none}
+.perdu h1{font-size:clamp(2.4rem,4.6vw,4rem)}
+.perdu p{font-size:1.25rem;margin:22px 0 30px}
+.perdu .btn{background:var(--soleil);color:var(--encre)}.perdu .btn:hover{background:#FFDA78}
+.perdu .autre{display:inline-block;margin:18px 0 0 24px;color:#fff;font-weight:600}
+@media(max-width:900px){.perdu main{grid-template-columns:minmax(0,1fr);align-content:center;gap:clamp(96px,27vw,190px)}.chute{font-size:clamp(8rem,39vw,20rem)}}
+@media(max-width:600px){.perdu .autre{display:block;margin-left:0}}
+@media(prefers-reduced-motion:reduce){#piece g{transition:none}}

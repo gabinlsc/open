@@ -1,10 +1,12 @@
 // Captures du site et de la vidéo : la vraie interface et le vrai moteur, en 1920 × 1080.
-// Usage : node captures.mjs <dossier>
+// Usage : node captures.mjs <dossier> [en]
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { PHOTO, banc, finir, page } from "./banc.mjs";
+import { traduire } from "./langue.mjs";
 
 const sortie = path.resolve(process.argv[2]);
+const en = process.argv[3] === "en";
 mkdirSync(sortie, { recursive: true });
 
 /** Un texte centré, à la hauteur voulue. */
@@ -41,8 +43,8 @@ const vues = {
     await vues.detourer(p);
     await p.calme();
     await p.cliquer(".swatch >> nth=11");
-    await p.cliquer(".rail >> text=Texte");
-    await texte(p, "100 % zeste", 236, "#3b1248", 590);
+    await p.cliquer(".rail >> text=Texte et formes");
+    await texte(p, en ? "100% zest" : "100 % zeste", 236, "#3b1248", 590);
   },
   async expert(p) {
     await vues.texte(p);
@@ -52,7 +54,8 @@ const vues = {
 
 const faire = async ([nom, vue, options], i) => {
   const b = await banc(5400 + i);
-  const p = await page(b.port, { taille: { width: 1280, height: 720 }, finesse: 1.5, ...options });
+  const p = await page(b.port, { taille: { width: 1280, height: 720 }, finesse: 1.5, langue: en ? "en-US" : undefined, ...options });
+  if (en) traduire(p);
   await vues[vue](p);
   await p.mouse.move(640, 5);
   await p.waitForTimeout(2500);

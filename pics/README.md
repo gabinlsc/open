@@ -1,5 +1,7 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset="../site/assets/brand/pics-logo-fond-sombre.svg"><img src="../site/assets/brand/pics-logo.svg" alt="OpenPics" height="56"></picture>
 
+[English version](README.en.md)
+
 Éditeur d'images libre (GPL-3.0-only), 100 % local : pas de compte, pas de télémétrie. Windows 10/11 x64.
 
 ![Pics, l'éditeur d'images d'Open](../site/pics/captures/editeur.webp)

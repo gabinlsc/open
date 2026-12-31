@@ -1,11 +1,14 @@
 // Les écrans du film : la vraie appli, pilotée pas à pas. À côté des images, `plan.js` retient où se trouve ce que le
 // curseur vise, en pixels du film (1920 × 1080).
-// Usage : node tournage.mjs <dossier>
+// Usage : node tournage.mjs <dossier> [en]
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { banc, finir, page, racine } from "./banc.mjs";
+import { traduire } from "./langue.mjs";
 
 const sortie = path.resolve(process.argv[2]);
+const en = process.argv[3] === "en";
+const TITRE = en ? "Fresh brew." : "Bien serré."; // onze signes, comptés par film.js
 mkdirSync(sortie, { recursive: true });
 const photo = (nom) => path.join(racine, `tools/showcase/assets/${nom}.png`);
 const plan = {};
@@ -42,11 +45,11 @@ const detourer = async (p) => {
 const affiche = async (p) => {
   await detourer(p);
   await p.cliquer(`.swatch >> nth=${ROSE}`);
-  await p.cliquer(".rail >> text=Texte");
+  await p.cliquer(".rail >> text=Texte et formes");
   await p.cliquer("text=Ajouter un texte");
-  await p.keyboard.type("Bien serré.");
+  await p.keyboard.type(TITRE);
   await p.touche("Escape");
-  await titrer(p, "Bien serré.", 215);
+  await titrer(p, TITRE, 215);
 };
 
 const scenes = {
@@ -82,7 +85,7 @@ const scenes = {
   },
   async titre(p) {
     await affiche(p);
-    const mots = "Bien serré.";
+    const mots = TITRE;
     for (let i = 1; i <= mots.length; i++) {
       await titrer(p, mots.slice(0, i), 80);
       await prendre(p, `titre-${String(i).padStart(2, "0")}`);
@@ -132,7 +135,8 @@ const scenes = {
 await Promise.all(
   Object.entries(scenes).map(async ([nom, jouer], i) => {
     const b = await banc(5700 + i);
-    const p = await page(b.port, { taille: { width: 1280, height: 720 }, finesse: 2, sombre: nom === "expert" });
+    const p = await page(b.port, { taille: { width: 1280, height: 720 }, finesse: 2, sombre: nom === "expert", langue: en ? "en-US" : undefined });
+    if (en) traduire(p);
     try {
       await jouer(p);
     } catch (e) {

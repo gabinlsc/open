@@ -6,6 +6,7 @@
   var FONDS = [["#3B1248", "#D3A6E3"], ["#FFC93C", "#5E2370"], ["#F1E4F6", "#5E2370"], ["#5E2370", "#FFFFFF"], ["#D3A6E3", "#3B1248"], ["#3B1248", "#FF8FA3"], ["#5E2370", "#FFC93C"]];
   var TOURS = [0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0];
   var FERME = [180, 270, 90, 0]; // angle de chaque quart (haut gauche, haut droite, bas gauche, bas droite) quand le O est fermé
+  var en = document.documentElement.lang === "en";
   var LIGNES = 4, calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var n = 0, cases = [], angles = {}, actif = 0;
 
@@ -30,7 +31,7 @@
       var b = document.createElement("button");
       b.type = "button";
       b.tabIndex = i === 0 ? 0 : -1;
-      b.setAttribute("aria-label", "Tourner le carreau, ligne " + (y + 1) + ", colonne " + (x + 1));
+      b.setAttribute("aria-label", (en ? "Rotate the tile, row " : "Tourner le carreau, ligne ") + (y + 1) + (en ? ", column " : ", colonne ") + (x + 1));
       b.style.background = c[0];
       b.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M36 0H100A100 100 0 0 1 0 100V36A36 36 0 0 0 36 0Z" fill="' + c[1] + '"/></svg>';
       cases.push(b);
@@ -81,7 +82,7 @@
     cases[i].focus({ preventScroll: true });
   });
   mur.setAttribute("role", "group");
-  mur.setAttribute("aria-label", "Mur de carreaux à tourner. Flèches pour se déplacer, Entrée pour tourner.");
+  mur.setAttribute("aria-label", en ? "Wall of tiles to rotate. Arrow keys to move, Enter to rotate." : "Mur de carreaux à tourner. Flèches pour se déplacer, Entrée pour tourner.");
   construire();
   addEventListener("resize", construire);
 })();

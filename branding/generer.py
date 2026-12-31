@@ -177,6 +177,8 @@ def main():
     (SITE / "mur.svg").write_text(svg(mur(0, 0, 14, 6, 100), 1400, 600))
     partage(SITE / "open-partage.png", "open", ["Des outils créatifs", "libres et gratuits."])
     partage(SITE / "pics-partage.png", "pics", ["L’éditeur d’images", "libre et gratuit."])
+    partage(SITE / "open-partage-en.png", "open", ["Free, open source", "creative tools."])
+    partage(SITE / "pics-partage-en.png", "pics", ["The free, open source", "image editor."])
 
     # Pics : interface, icône de l'application, installeurs.
     (PICS_UI / "favicon.svg").write_text(svg(carre("pics"), titre="OpenPics"))

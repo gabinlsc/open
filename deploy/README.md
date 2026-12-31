@@ -10,7 +10,7 @@ curl -fsSL https://raw.githubusercontent.com/gabinlsc/open/main/deploy/install.s
 curl -fsSL https://raw.githubusercontent.com/gabinlsc/open/main/deploy/install.sh | sudo bash -s -- --release
 ```
 
-Avant `--nginx` : le DNS de `open.glsc.fr` doit pointer vers le serveur. `--nginx` installe une config HTTP ; ensuite `sudo certbot --nginx -d open.glsc.fr` obtient le certificat et ajoute le HTTPS (il modifie la config : le script ne la réécrira plus, et ne touche jamais à une config existante).
+Avant `--nginx` : le DNS de `open.glsc.fr` doit pointer vers le serveur. `--nginx` installe une config HTTP ; ensuite `sudo certbot --nginx -d open.glsc.fr` obtient le certificat et ajoute le HTTPS (il modifie la config : le script ne la réécrira plus). Sur une config existante, `--nginx` ajoute seulement les pages « introuvable », si elles manquent.
 Pour relire le script avant de l'exécuter : `curl -fsSL …/install.sh -o install.sh && less install.sh && sudo bash install.sh --release`.
 
 Options : `--dir` (défaut `/var/www/open.glsc.fr`), `--ref` (branche ou étiquette), `--release`, `--nginx`, `--dry-run`.

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use openvids_core::edit::{Done, Mode, Op};
 use openvids_core::effects::{CROSSFADES, EFFECTS, TITLE_MOVES, TRANSITIONS};
-use openvids_core::{Blend, Id, Sequence, Time};
+use openvids_core::{Blend, Id, Time};
 use openvids_media::{VideoCodec, hardware_encoders};
 use tauri::State;
 use tauri::ipc::Response;
@@ -433,7 +433,7 @@ pub async fn edit_apply(shared: State<'_, Shared>, op: Op) -> Reply<Done> {
 
 /// Essai pendant un geste : rend la séquence telle qu'elle serait.
 #[tauri::command]
-pub async fn edit_preview(shared: State<'_, Shared>, op: Op, quiet: Option<bool>) -> Reply<Option<Arc<Sequence>>> {
+pub async fn edit_preview(shared: State<'_, Shared>, op: Op, quiet: Option<bool>) -> Reply<Option<Sketch>> {
     let s = shared.studio.preview(op)?;
     Ok(if quiet == Some(true) { None } else { s })
 }

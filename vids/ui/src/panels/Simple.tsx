@@ -439,7 +439,7 @@ export function Models() {
                 style={{
                   fontWeight: m.title.weight,
                   fontStyle: m.title.italic ? "italic" : undefined,
-                  fontSize: Math.min(m.text.length > 14 ? 14 : 22, (m.title.size ?? 9) * 1.75),
+                  fontSize: Math.min(t(m.text).length > 14 ? 12.5 : 22, (m.title.size ?? 9) * 1.75),
                   letterSpacing: `${(m.title.tracking ?? -20) / 1000}em`,
                   background: m.title.back,
                   color: m.title.back ? m.title.color : undefined,

@@ -11,6 +11,17 @@ describe("aperçus en direct", () => {
     await live.settled();
     expect(seen).toEqual([0, 9]);
   });
+  it("garde la dernière demande de chaque sorte", async () => {
+    const live = createLive();
+    const seen: string[] = [];
+    const push = (x: string, kind: string) => void live.push(async () => (await wait(3), void seen.push(x)), kind);
+    push("a1", "a");
+    push("b1", "b");
+    push("a2", "a");
+    push("b2", "b");
+    await live.settled();
+    expect(seen).toEqual(["a1", "b2", "a2"]);
+  });
   it("continue après une erreur", async () => {
     const live = createLive();
     await live.push(() => Promise.reject(new Error("non")));

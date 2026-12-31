@@ -9,7 +9,7 @@ import type { EffectSpec } from "../gen/EffectSpec";
 import type { Param } from "../gen/Param";
 import { decimal, t } from "../i18n";
 import { live } from "../live";
-import { clipsOf, animated, fromKeyTime, keyTime, valueAt } from "../model";
+import { clipsOf, animated, drawn, fromKeyTime, keyTime, valueAt } from "../model";
 import { head, onHead } from "../playhead";
 import { current, sequence, useStore } from "../store";
 import { snapFrame, timecode } from "../time";
@@ -201,7 +201,10 @@ function Graph({ clip: c, path, param }: { clip: Clip; path: string; param: Para
               const [time, v] = at(e);
               h.op = { op: "move_key", target, path, from: h.from, to: time, v: Math.round((e.shiftKey ? k.v : v) * 10) / 10 };
               const op = h.op;
-              void live.push(async () => useStore.getState().set({ ghost: await api.preview(real(op)) }));
+              void live.push(async () => {
+                const s = await api.preview(real(op));
+                useStore.getState().set({ ghost: s && drawn(sequence(useStore.getState()) ?? null, s) });
+              });
             }}
             onPointerUp={() => {
               const h = held.current;

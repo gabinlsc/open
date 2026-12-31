@@ -5,9 +5,10 @@ import { fitWanted, mediaSource, sequenceSource, runAction, seek, view, zoomTo }
 import type { Clip } from "../gen/Clip";
 import type { Media } from "../gen/Media";
 import type { Sequence } from "../gen/Sequence";
+import type { Track } from "../gen/Track";
 import { comma, t, tm } from "../i18n";
 import { live } from "../live";
-import { clipsOf, endOf, expand, extentOf, findClip, keyTime, mediaOf, speedOf, tintOf, tracksOf, valueAt, type Tint } from "../model";
+import { endOf, drawn, expand, extentOf, findClip, keyTime, speedOf, tintOf, tracksOf, valueAt, type Tint } from "../model";
 import { head, onHead, playing } from "../playhead";
 import { project, sequence, useStore, type Cargo } from "../store";
 import { SECOND, frameAt, frameLength, short, snapFrame, ticks, timecode, timeOf } from "../time";
@@ -48,8 +49,13 @@ interface Held {
   click?: () => void;
 }
 
+const NONE: number[] = [];
+
 export function Timeline() {
   const p = useStore(project);
+  const files = p?.media;
+  const missing = useStore((s) => s.snapshot?.missing) ?? NONE;
+  const theme = useStore((s) => s.theme);
   const committed = useStore(sequence);
   const ghost = useStore((s) => s.ghost);
   const expert = useStore((s) => s.expert);
@@ -97,6 +103,14 @@ export function Timeline() {
     };
   }, [measure]);
   useEffect(fitWanted, [long, measure]);
+
+  // On travaille autour de la limite entre image et son : c'est elle qu'on montre d'abord, pas les pistes vides du haut.
+  const middle = expert ? (list.find((r) => !r.video)?.y ?? 0) : 0;
+  const opened = expert ? committed?.id : undefined;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && opened !== undefined) el.scrollTop = Math.max(0, middle - (el.clientHeight - RULER) / 2);
+  }, [opened]);
 
   // En changeant d'échelle, ce qu'on regarde reste en place : la souris, sinon la tête de lecture, sinon le milieu.
   const before = useRef(zoom);
@@ -163,7 +177,7 @@ export function Timeline() {
     }
     void live.push(async () => {
       const s = await api.preview(op).catch(() => null);
-      if (held.current || carried.current) useStore.getState().set({ ghost: s });
+      if (held.current || carried.current) useStore.getState().set({ ghost: s && drawn(sequence(useStore.getState()) ?? null, s) });
     });
   };
 
@@ -502,6 +516,14 @@ export function Timeline() {
     else calls.current.menu(e, "clip", c.id);
   }, []);
 
+  const media = useMemo(() => new Map((files ?? []).map((m) => [m.id, m])), [files]);
+  // Un seul plan choisi, ou un plan et le son qui va avec.
+  const alone = useMemo(() => {
+    if (!seq || selection.length !== 2) return selection.length === 1;
+    const [a, b] = selection.map((id) => findClip(seq, id)?.clip.link ?? null);
+    return a !== null && a === b;
+  }, [seq, selection]);
+
   if (!seq || !p) return null;
   const lined = seq.captions.items.length > 0;
   const marked = seq.markIn !== null || seq.markOut !== null;
@@ -560,30 +582,7 @@ export function Timeline() {
           <Headers rows={list} height={heightOf(list)} expert={expert} onHeight={(id, h) => setHeights((x) => ({ ...x, [id]: h }))} />
           <div ref={lanes} className="tl-lanes" style={{ height: Math.max(heightOf(list), 40) }} onPointerDown={onLane} onContextMenu={(e) => menu(e, "gap")}>
             {list.map((row) => (
-              <div key={row.track.id} className={`lane ${row.video ? "video" : "audio"}${row.track.locked ? " locked" : ""}${row.track.muted ? " muted" : ""}`} style={{ top: row.y, height: row.height }}>
-                {row.clips.map((c) =>
-                  px(endOf(c)) < win.from || px(c.start) > win.to ? null : (
-                    <ClipView
-                      key={c.id}
-                      clip={c}
-                      sound={paired.get(c.id) ?? null}
-                      media={mediaOf(p, c)}
-                      tint={tintOf(p, c, row.video)}
-                      video={row.video}
-                      height={row.height}
-                      pps={zoom}
-                      from={win.from}
-                      to={win.to}
-                      on={selection.includes(c.id)}
-                      last={selection[selection.length - 1] === c.id}
-                      alone={selection.length === 1 || (c.link !== null && selection.length === 2 && clipsOf(seq).filter((x) => x.link === c.link && selection.includes(x.id)).length === 2)}
-                      expert={expert}
-                      free={!row.track.locked}
-                      act={act}
-                    />
-                  ),
-                )}
-              </div>
+              <Lane key={row.track.id} track={row.track} clips={row.clips} video={row.video} y={row.y} height={row.height} paired={paired} media={media} missing={missing} selection={selection} alone={alone} pps={zoom} from={win.from} to={win.to} expert={expert} theme={theme} act={act} />
             ))}
             {marked && <div className="tl-between" style={{ left: px(ma), width: Math.max(0, px(mb) - px(ma)) }} />}
             {box && <div className="tl-box" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
@@ -614,34 +613,94 @@ function Pieces({ px }: { px: (t: number) => number }) {
 type Part = "body" | "start" | "end" | "fadeStart" | "fadeEnd" | "gain";
 type Act = (kind: "down" | "menu", e: React.PointerEvent | React.MouseEvent, c: Clip, part?: Part) => void;
 
+interface LaneProps {
+  track: Track;
+  clips: Clip[];
+  video: boolean;
+  y: number;
+  height: number;
+  paired: Map<number, Clip>;
+  media: Map<number, Media>;
+  missing: number[];
+  selection: number[];
+  alone: boolean;
+  pps: number;
+  from: number;
+  to: number;
+  expert: boolean;
+  theme: string;
+  act: Act;
+}
+
+/** Une piste ne se redessine que si elle change : un geste sur l'une laisse les autres tranquilles. */
+const Lane = memo(function Lane({ track, clips, video, y, height, paired, media, missing, selection, alone, pps, from, to, expert, theme, act }: LaneProps) {
+  const chosen = new Set(selection);
+  const last = selection[selection.length - 1];
+  return (
+    <div className={`lane ${video ? "video" : "audio"}${track.locked ? " locked" : ""}${track.muted ? " muted" : ""}`} style={{ top: y, height }}>
+      {clips.map((c) => {
+        const left = (c.start * pps) / SECOND;
+        const width = Math.max(2, (c.duration * pps) / SECOND);
+        if (left + width < from || left > to) return null;
+        const m = c.content.kind === "media" ? (media.get(c.content.media) ?? null) : null;
+        return (
+          <ClipView
+            key={c.id}
+            clip={c}
+            sound={paired.get(c.id) ?? null}
+            media={m}
+            missing={m !== null && missing.includes(m.id)}
+            tint={tintOf(m, c, video)}
+            video={video}
+            height={height}
+            pps={pps}
+            a={Math.max(0, Math.floor(from - left))}
+            b={Math.min(Math.ceil(width), Math.ceil(to - left))}
+            on={chosen.has(c.id)}
+            last={last === c.id}
+            alone={alone}
+            expert={expert}
+            free={!track.locked}
+            theme={theme}
+            act={act}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
 interface ClipProps {
   clip: Clip;
   sound: Clip | null;
   media: Media | null;
+  missing: boolean;
   tint: Tint;
   video: boolean;
   height: number;
   pps: number;
-  from: number;
-  to: number;
+  /** Partie du plan proche de l'écran, en pixels : seule elle est dessinée. */
+  a: number;
+  b: number;
   on: boolean;
   last: boolean;
   alone: boolean;
   expert: boolean;
   free: boolean;
+  theme: string;
   act: Act;
 }
 
-const ClipView = memo(function ClipView({ clip: c, sound, media, tint, video, height, pps, from, to, on, last, alone, expert, free, act }: ClipProps) {
+/** En dessous, une image ou une onde ne se lirait pas. */
+const READABLE = 9;
+
+const ClipView = memo(function ClipView({ clip: c, sound, media, missing, tint, video, height, pps, a, b, on, last, alone, expert, free, theme, act }: ClipProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const missing = useStore((s) => (media ? (s.snapshot?.missing.includes(media.id) ?? false) : false));
-  const theme = useStore((s) => s.theme);
   const left = (c.start * pps) / SECOND;
   const width = Math.max(2, (c.duration * pps) / SECOND);
   // Le nom a sa ligne, l'image ou l'onde le reste.
   const bar = height >= 44 ? 17 : 0;
-  const [a, b] = [Math.max(0, Math.floor(from - left)), Math.min(Math.ceil(width), Math.ceil(to - left))];
-  const drawn = media && (video ? media.video : media.audio) && bar > 0 ? { w: b - a, h: height - bar } : null;
+  const drawn = media && (video ? media.video : media.audio) && bar > 0 && width >= READABLE ? { w: b - a, h: height - bar } : null;
   const mediaId = media?.id;
 
   useEffect(() => {
@@ -671,7 +730,7 @@ const ClipView = memo(function ClipView({ clip: c, sound, media, tint, video, he
   }, [c, sound, media, mediaId, pps, a, b, drawn?.h, video, theme]);
 
   const speed = speedOf(c);
-  const badge = c.speed.frozen ? "❄" : c.speed.ramp.length ? "~" : speed !== 1 ? `${Math.round(speed * 100)} %` : "";
+  const badge = c.speed.frozen ? "" : c.speed.ramp.length ? "~" : speed !== 1 ? `${Math.round(speed * 100)} %` : "";
   const w = (time: number) => (time * pps) / SECOND;
   const gain = !video && expert && height >= 40 && width > 24;
   const cls = ["clip", tint, on && "on", last && "last", on && alone && "alone", c.disabled && "off", missing && "missing", c.label !== null && `label-${c.label}`].filter(Boolean).join(" ");
@@ -690,6 +749,7 @@ const ClipView = memo(function ClipView({ clip: c, sound, media, tint, video, he
         <span className="clip-name" style={{ maxWidth: width - 10 }}>
           {c.link !== null && expert && <u aria-hidden="true" />}
           {name}
+          {c.speed.frozen && <Icon name="freeze" size={12} />}
           {badge && <b className="nums">{badge.replace(".", comma())}</b>}
         </span>
       )}

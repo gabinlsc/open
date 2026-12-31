@@ -386,10 +386,13 @@ impl Studio {
     }
 
     /// Montre une opération sans la garder. Rend la séquence telle qu'elle serait.
-    pub fn preview(&self, op: Op) -> Result<Option<Arc<Sequence>>, EditError> {
+    pub fn preview(&self, op: Op) -> Result<Option<Sketch>, EditError> {
         let r = {
             let mut s = self.session();
-            s.preview(op).map(|()| s.project().active().cloned())
+            s.preview(op).map(|()| {
+                let was = s.committed().active();
+                s.project().active().zip(was).map(|(now, was)| Sketch::new(was, now))
+            })
         };
         self.sync();
         r

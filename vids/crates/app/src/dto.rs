@@ -1,10 +1,11 @@
 //! Types échangés avec l'interface. Les définitions TypeScript sont générées (ts-rs) dans `ui/src/gen/`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use openvids_core::effects::{EffectSpec, Named};
 use openvids_core::history::HistoryView;
-use openvids_core::{Blend, Id, Project, Time};
+use openvids_core::{Blend, Clip, Id, Project, Sequence, Time, Track};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -26,6 +27,51 @@ pub struct Snapshot {
     pub history: HistoryView,
     /// Médias dont le fichier est introuvable.
     pub missing: Vec<Id>,
+}
+
+/// Un clip tel quel, ou le numéro d'un clip que l'interface a déjà.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum Piece {
+    Same(Id),
+    New(Arc<Clip>),
+}
+
+/// La séquence pendant un geste : seulement ce qui a changé. Une heure de montage pèse des mégaoctets, un plan qu'on
+/// déplace quelques centaines d'octets.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Sketch {
+    /// Pistes sans leurs clips.
+    pub sequence: Sequence,
+    /// Clips de chaque piste, image puis son.
+    pub clips: Vec<Vec<Piece>>,
+}
+
+impl Sketch {
+    pub fn new(was: &Sequence, now: &Sequence) -> Sketch {
+        let known: HashMap<Id, &Arc<Clip>> =
+            was.video.iter().chain(&was.audio).flat_map(|t| &t.clips).map(|c| (c.id, c)).collect();
+        let clips = now.video.iter().chain(&now.audio).map(|t| {
+            let same = |c: &Arc<Clip>| known.get(&c.id).is_some_and(|k| Arc::ptr_eq(k, c) || *k == c);
+            t.clips.iter().map(|c| if same(c) { Piece::Same(c.id) } else { Piece::New(c.clone()) }).collect()
+        });
+        let bare = |t: &Arc<Track>| {
+            let mut t = Track::clone(t);
+            t.clips.clear();
+            Arc::new(t)
+        };
+        Sketch {
+            clips: clips.collect(),
+            sequence: Sequence {
+                video: now.video.iter().map(bare).collect(),
+                audio: now.audio.iter().map(bare).collect(),
+                ..now.clone()
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -251,4 +297,22 @@ pub struct Catalog {
 pub struct Left {
     pub what: &'static str,
     pub count: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sketch_only_carries_what_changed() {
+        let clip = |id: Id, at: i64| Arc::new(Clip { id, start: Time::secs(at), ..Default::default() });
+        let track = |id, clips| Arc::new(Track { id, clips, ..Default::default() });
+        let (a, b) = (track(1, vec![clip(10, 0), clip(11, 1)]), track(2, vec![clip(20, 0)]));
+        let was = Sequence { video: vec![a.clone()], audio: vec![b.clone()], ..Default::default() };
+        let moved = track(1, vec![clip(10, 0), clip(11, 5), clip(12, 9)]);
+        let s = Sketch::new(&was, &Sequence { video: vec![moved], audio: vec![b], ..Default::default() });
+        let new = |id, at| Piece::New(clip(id, at));
+        assert_eq!(s.clips, [vec![Piece::Same(10), new(11, 5), new(12, 9)], vec![Piece::Same(20)]]);
+        assert!(s.sequence.video.iter().chain(&s.sequence.audio).all(|t| t.clips.is_empty()));
+    }
 }

@@ -135,6 +135,20 @@ export function errorText(e: unknown): string {
   return tm(e instanceof Error ? e.message : String(e));
 }
 
+/** Attend que l'état ait dépassé cette révision. S'il tarde, on va le chercher. */
+async function renewed(revision: number | undefined): Promise<void> {
+  const fresh = () => useStore.getState().snapshot?.revision !== revision;
+  if (fresh()) return;
+  await new Promise<void>((done) => {
+    const end = () => (off(), clearTimeout(timer), done());
+    const off = useStore.subscribe(() => fresh() && end());
+    const timer = setTimeout(end, 300);
+  });
+  if (fresh()) return;
+  const s = await api.state().catch(() => null);
+  if (s && !fresh()) useStore.getState().apply(s);
+}
+
 export const useStore = create<UiState>()((set, get) => ({
   ready: false,
   snapshot: null,
@@ -240,9 +254,12 @@ export const useStore = create<UiState>()((set, get) => ({
 
   async edit(op) {
     await live.settled();
+    const before = get().snapshot?.revision;
     const done = await get().run(() => api.apply(op));
     if (!done) set({ ghost: null });
     if (done?.select) get().select(done.select);
+    // Le nouvel état arrive à part, parfois après cette réponse : qui attend `edit` doit pouvoir le lire.
+    if (done) await renewed(before);
     if (done?.go != null) setHead("program", done.go);
     return done;
   },

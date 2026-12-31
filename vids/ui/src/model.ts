@@ -8,6 +8,7 @@ import type { Media } from "./gen/Media";
 import type { Param } from "./gen/Param";
 import type { Project } from "./gen/Project";
 import type { Sequence } from "./gen/Sequence";
+import type { Sketch } from "./gen/Sketch";
 import type { Track } from "./gen/Track";
 
 export const endOf = (c: Clip) => c.start + c.duration;
@@ -212,11 +213,11 @@ function rampAdvance(c: Clip, into: number): number {
 export const hasAngles = (s: Sequence | null | undefined) => !!s?.video.some((x) => x.clips.some((c) => c.content.kind === "angle"));
 
 export type Tint = "film" | "still" | "sound" | "title" | "shape" | "nest" | "adjust";
-export function tintOf(p: Project | undefined, c: Clip, video: boolean): Tint {
+export function tintOf(media: Media | null, c: Clip, video: boolean): Tint {
   if (!video) return "sound";
   switch (c.content.kind) {
     case "media":
-      return mediaOf(p, c)?.kind === "image" ? "still" : "film";
+      return media?.kind === "image" ? "still" : "film";
     case "title":
       return "title";
     case "shape":
@@ -260,4 +261,24 @@ export function share<T>(old: T, now: T): T {
     if (out[k] !== a[k]) same = false;
   }
   return same ? old : (out as T);
+}
+
+/** Refait la séquence d'un geste à partir de celle qu'on a : le moteur n'envoie que les plans qui changent. */
+export function drawn(was: Sequence | null, s: Sketch): Sequence | null {
+  if (!was) return null;
+  const known = new Map(clipsOf(was).map((c) => [c.id, c]));
+  const n = s.sequence.video.length;
+  let lost = false;
+  const fill = (track: Track, i: number): Track => ({
+    ...track,
+    clips: (s.clips[i] ?? []).flatMap((c) => {
+      if (typeof c !== "number") return [c];
+      const k = known.get(c);
+      if (!k) lost = true;
+      return k ? [k] : [];
+    }),
+  });
+  const now = { ...s.sequence, video: s.sequence.video.map(fill), audio: s.sequence.audio.map((x, i) => fill(x, n + i)) };
+  // Un plan inconnu : l'état affiché n'est plus celui du moteur. Mieux vaut ne rien montrer que montrer faux.
+  return lost ? null : share(was, now);
 }

@@ -1,12 +1,12 @@
-/** Une seule demande d'aperçu à la fois : pendant un calcul, on ne garde que la dernière. */
+/** Une seule demande à la fois : pendant un calcul, on ne garde que la dernière de chaque sorte. */
 export function createLive() {
-  let next: (() => Promise<unknown>) | null = null;
+  const next = new Map<string, () => Promise<unknown>>();
   let idle: Promise<void> = Promise.resolve();
   let busy = false;
   const loop = async () => {
-    while (next) {
-      const task = next;
-      next = null;
+    while (next.size) {
+      const [kind, task] = next.entries().next().value!;
+      next.delete(kind);
       try {
         await task();
       } catch {
@@ -16,8 +16,9 @@ export function createLive() {
     busy = false;
   };
   return {
-    push(task: () => Promise<unknown>): Promise<void> {
-      next = task;
+    /** `kind` : un déplacement de la tête ne doit pas effacer un aperçu qui attend, ni l'inverse. */
+    push(task: () => Promise<unknown>, kind = "preview"): Promise<void> {
+      next.set(kind, task);
       if (!busy) {
         busy = true;
         idle = loop();

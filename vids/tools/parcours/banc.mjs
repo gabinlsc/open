@@ -22,7 +22,7 @@ export function fabriquer() {
 
 /** Un banc neuf : préférences et récents vides, dans un dossier jeté à la fin. */
 export async function banc(port, prefs) {
-  const programme = path.join(cible, "debug/examples/banc");
+  const programme = process.env.BANC ?? path.join(cible, "debug/examples/banc");
   if (!existsSync(programme)) throw new Error(`banc absent : ${programme} (voir tools/README.md)`);
   // Un lien, pas une copie : en mode test, le programme pèse plusieurs centaines de Mo.
   const dossier = mkdtempSync(path.join(cible, "banc-"));

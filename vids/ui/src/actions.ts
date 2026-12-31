@@ -126,7 +126,7 @@ export function seek(time: number, which = monitor()): void {
   const r = rateOf(which);
   const at = Math.max(0, Math.min(timeOf(frameAt(time, r), r), which === "source" ? Math.max(0, end(which) - frameLength(r)) : Infinity));
   setHead(which, at);
-  void live.push(() => api.seek(which, at));
+  void live.push(() => api.seek(which, at), `seek-${which}`);
 }
 
 export function togglePlay(which = monitor()): void {

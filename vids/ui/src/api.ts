@@ -20,7 +20,7 @@ import type { Overlay } from "./gen/Overlay";
 import type { RecentDto } from "./gen/RecentDto";
 import type { RecoveryDto } from "./gen/RecoveryDto";
 import type { ResolvedTheme } from "./gen/ResolvedTheme";
-import type { Sequence } from "./gen/Sequence";
+import type { Sketch } from "./gen/Sketch";
 import type { Snapshot } from "./gen/Snapshot";
 import type { ThemeChoice } from "./gen/ThemeChoice";
 import type { Tick } from "./gen/Tick";
@@ -102,7 +102,7 @@ export const api = {
   cacheClear: () => call<void>("cache_clear"),
 
   apply: (op: Op) => call<Done>("edit_apply", { op }),
-  preview: (op: Op, quiet = false) => call<Sequence | null>("edit_preview", { op, quiet }),
+  preview: (op: Op, quiet = false) => call<Sketch | null>("edit_preview", { op, quiet }),
   cancel: () => call<void>("edit_cancel"),
   undo: () => call<string | null>("history_undo"),
   redo: () => call<string | null>("history_redo"),

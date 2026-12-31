@@ -173,10 +173,12 @@ export function ExportSimple() {
           <span className="nums">{clock(long + SECOND / 2)}</span>
         </div>
       </Block>
-      <button className="btn sun big wide" disabled={long === 0} onClick={() => void choose(settings)}>
-        {t("Exporter la vidéo")}
-      </button>
-      <Jobs />
+      <div className="side-go">
+        <button className="btn sun big wide" disabled={long === 0} onClick={() => void choose(settings)}>
+          {t("Exporter la vidéo")}
+        </button>
+        <Jobs />
+      </div>
     </>
   );
 }

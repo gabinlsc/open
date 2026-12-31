@@ -204,6 +204,7 @@ export const api = {
   recents: () => call<RecentDto[]>("recents_list"),
   recentThumb: (path: string) => call<ArrayBuffer>("recent_thumb", { path }),
   recentsClear: (path: string | null) => call<RecentDto[]>("recents_clear", { path }),
+  quit: () => call<void>("app_quit"),
   expertSet: (on: boolean) => call<void>("expert_set", { on }),
   keymap: () => call<KeymapDto>("keymap_get"),
   keymapSet: (action: string, chords: string[]) => call<KeymapDto>("keymap_set", { action, chords }),
@@ -215,6 +216,7 @@ export interface Events {
   onCursor(cb: (c: CursorEvent) => void): Promise<UnlistenFn>;
   onGpuError(cb: (message: string) => void): Promise<UnlistenFn>;
   onOpenFailed(cb: (messages: string[]) => void): Promise<UnlistenFn>;
+  onQuit(cb: () => void): Promise<UnlistenFn>;
   onDropped(cb: (paths: string[]) => void): Promise<UnlistenFn>;
   onToolError(cb: (e: ApiError) => void): Promise<UnlistenFn>;
   onCanvas(cb: (e: CanvasEvent) => void): Promise<UnlistenFn>;
@@ -225,6 +227,7 @@ export const events: Events = {
   onCursor: (cb) => listen<CursorEvent>("cursor:moved", (e) => cb(e.payload)),
   onGpuError: (cb) => listen<string>("gpu:error", (e) => cb(e.payload)),
   onOpenFailed: (cb) => listen<string[]>("open:failed", (e) => cb(e.payload)),
+  onQuit: (cb) => listen("app:quit", () => cb()),
   onDropped: (cb) => listen<string[]>("files:dropped", (e) => cb(e.payload)),
   onToolError: (cb) => listen<ApiError>("tool:error", (e) => cb(e.payload)),
   onCanvas: (cb) => listen<CanvasEvent>("canvas:event", (e) => cb(e.payload)),

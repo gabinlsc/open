@@ -294,6 +294,19 @@ impl Session {
         Ok(())
     }
 
+    /// Du travail serait perdu en quittant maintenant.
+    pub fn has_unsaved(&self) -> bool {
+        self.docs.iter().any(|e| e.doc.is_dirty())
+    }
+
+    /// Ferme tout, et efface les copies de récupération : la personne a choisi de ne pas garder.
+    pub fn close_all(&mut self) -> Result<(), SessionError> {
+        while let Some(e) = self.docs.last() {
+            self.close(e.doc.id.0)?;
+        }
+        Ok(())
+    }
+
     pub fn is_dirty(&self, id: u64) -> Result<bool, SessionError> {
         self.docs.iter().find(|e| e.doc.id.0 == id).map(|e| e.doc.is_dirty()).ok_or(SessionError::DocumentNotFound(id))
     }
@@ -1579,5 +1592,17 @@ mod tests {
         assert!(layers.iter().any(|l| l.is_group));
         assert!(layers.iter().any(|l| l.adjustment.is_some()));
         assert!(s.snapshot().docs.iter().all(|d| !d.dirty));
+    }
+
+    #[test]
+    fn quitting_asks_only_when_work_would_be_lost() {
+        let mut s = session();
+        assert!(!s.has_unsaved());
+        s.new_document(None, 40, 40).unwrap();
+        s.new_document(None, 40, 40).unwrap();
+        s.layer_add().unwrap();
+        assert!(s.has_unsaved());
+        s.close_all().unwrap();
+        assert!(!s.has_unsaved() && s.snapshot().docs.is_empty());
     }
 }

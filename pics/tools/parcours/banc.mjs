@@ -32,13 +32,16 @@ export async function banc(port, prefs) {
   });
   return {
     port,
+    arrete: () => p.exitCode !== null,
     fermer: () =>
       new Promise((fini) => {
-        p.removeAllListeners("exit");
-        p.on("exit", () => {
+        const ranger = () => {
           rmSync(dossier, { recursive: true, force: true });
           fini();
-        });
+        };
+        p.removeAllListeners("exit");
+        if (p.exitCode !== null) return ranger();
+        p.on("exit", ranger);
         p.kill();
       }),
   };

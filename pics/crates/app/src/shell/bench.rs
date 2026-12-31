@@ -34,9 +34,16 @@ impl Bench {
     pub fn run(serve: impl FnOnce(Bench) + Send + 'static) -> Result<(), String> {
         let app = commands(tauri::test::mock_builder()).build(tauri::generate_context!()).map_err(|e| e.to_string())?;
         let events = Events::default();
-        for name in
-            ["state:changed", "cursor:moved", "gpu:error", "open:failed", "files:dropped", "tool:error", "canvas:event"]
-        {
+        for name in [
+            "state:changed",
+            "cursor:moved",
+            "gpu:error",
+            "open:failed",
+            "files:dropped",
+            "tool:error",
+            "canvas:event",
+            "app:quit",
+        ] {
             let events = events.clone();
             app.listen_any(name, move |e| {
                 if let Ok(mut list) = events.lock() {
@@ -95,6 +102,8 @@ impl Bench {
             "hand_up" => g.hand_up(),
             "wheel" => g.wheel(notches, ctrl, p.shift, at),
             "leave" => g.leave(),
+            // La croix de la fenêtre.
+            "close" if self.shared.may_quit() => self.shared.quit(),
             _ => {}
         }
         match g.cursor(at) {

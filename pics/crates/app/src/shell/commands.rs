@@ -1025,6 +1025,14 @@ pub async fn recents_clear(shared: State<'_, Shared>, path: Option<String>) -> A
     Ok(crate::recents::list(&shared.prefs().recent, &shared.thumbs_dir))
 }
 
+/// Quitte pour de bon : ce qui n'est pas enregistré est abandonné.
+#[tauri::command]
+pub fn app_quit(shared: State<'_, Shared>) -> ApiResult<()> {
+    shared.lock()?.close_all()?;
+    shared.quit();
+    Ok(())
+}
+
 #[tauri::command]
 pub fn expert_set(shared: State<'_, Shared>, on: bool) -> ApiResult<()> {
     shared.lock()?.expert = on;

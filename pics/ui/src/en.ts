@@ -3,6 +3,7 @@ export const UI: Record<string, string> = {
   "À propos de Pics…": "About Pics…",
   "À propos de Pics": "About Pics",
   "Version": "Version",
+  "Quitter sans enregistrer ?": "Quit without saving?",
   "Licences des composants": "Component licenses",
   "Pics est un logiciel libre (GPL-3.0), un module d'Open. Rien n'est envoyé sur Internet : vos images restent sur votre ordinateur.": "Pics is free software (GPL-3.0), part of Open. Nothing is sent over the Internet: your images stay on your computer.",
   "Actions": "Actions",

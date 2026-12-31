@@ -499,16 +499,17 @@ fn auto_adjust(adj: &mut Adjustment, rgba: &[u8]) {
     ] {
         adj.set(id, v);
     }
-    // La lumière se règle en dernier, sur le résultat des autres curseurs : on vise un ton moyen équilibré sans y
-    // aller tout à fait, pour qu'une scène de nuit reste une scène de nuit.
-    let target = mid + (0.48 - mid) * 0.6;
+    // La lumière se règle en dernier, sur le résultat des autres curseurs : on se rapproche d'un ton
+    // moyen équilibré, de loin. Une scène de nuit reste une scène de nuit, et une photo claire (neige, ciel, portrait au
+    // soleil) n'est assombrie que si elle est vraiment trop claire.
+    let target = if mid < 0.48 { mid + (0.48 - mid) * 0.35 } else { mid - (mid - 0.6).max(0.0) * 0.3 };
     let sample: Vec<[f32; 3]> = rgba
         .chunks_exact(4)
         .filter(|p| p[3] > 128)
         .step_by((n as usize / 4096).max(1))
         .map(|p| [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0))
         .collect();
-    let (mut low, mut high) = (-0.4f32, 0.8f32);
+    let (mut low, mut high) = (-0.25f32, 0.6f32);
     for _ in 0..7 {
         let v = (low + high) / 2.0;
         adj.set("light", v);

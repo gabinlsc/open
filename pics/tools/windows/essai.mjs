@@ -139,10 +139,17 @@ await etape("expert", async () => {
   for (const outil of await p.locator(".tool").all()) await outil.click();
   verifier("aucun outil en erreur", (await p.locator(".toast.error").count()) === 0);
 });
+await etape("croix", async () => {
+  execFileSync("powershell", ["-NoProfile", "-Command", "(Get-Process openpics | Where-Object MainWindowHandle).CloseMainWindow()"]);
+  await p.waitForSelector(".modal >> text=Quitter sans enregistrer");
+  await capture("7-quitter");
+  await p.click(".modal >> text=Annuler");
+  verifier("la croix demande avant de perdre le travail", (await etat()).docs.length === 1);
+});
 await etape("fermer", async () => {
   for (const d of (await etat()).docs) await moteur("doc_close", { id: d.id });
   await p.waitForSelector(".recent");
-  await capture("7-accueil");
+  await capture("8-accueil");
 });
 console.log(ratés ? `${ratés} problème(s)` : "tout est bon");
 process.exit(ratés ? 1 : 0);

@@ -185,6 +185,23 @@ impl AppShared {
         let _ = self.app.emit("files:dropped", paths);
     }
 
+    /// On ferme la fenêtre : `false` s'il reste du travail non enregistré. L'interface demande alors quoi en faire.
+    pub fn may_quit(&self) -> bool {
+        let unsaved = self.lock().is_ok_and(|s| s.has_unsaved());
+        if unsaved {
+            let _ = self.app.emit("app:quit", ());
+        }
+        !unsaved
+    }
+
+    pub fn quit(&self) {
+        // Le banc n'a pas de boucle d'événements à arrêter proprement.
+        #[cfg(feature = "bench")]
+        std::process::exit(0);
+        #[cfg(not(feature = "bench"))]
+        self.app.exit(0);
+    }
+
     /// Un geste sur l'image a été refusé : l'interface dit pourquoi, au lieu de ne rien faire.
     pub fn emit_tool_error(&self, error: SessionError) {
         let _ = self.app.emit("tool:error", ApiError::from(error));
@@ -264,7 +281,14 @@ fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>
 
 /// Les commandes que l'interface peut appeler.
 fn commands(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
-    builder.setup(setup).invoke_handler(tauri::generate_handler![
+    let builder = builder.setup(setup).on_window_event(|window, event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            if window.try_state::<Shared>().is_some_and(|shared| !shared.may_quit()) {
+                api.prevent_close();
+            }
+        }
+    });
+    builder.invoke_handler(tauri::generate_handler![
         commands::app_status,
         commands::app_snapshot,
         commands::doc_new,
@@ -404,6 +428,7 @@ fn commands(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
         commands::recent_thumb,
         commands::recents_clear,
         commands::expert_set,
+        commands::app_quit,
         commands::keymap_get,
         commands::keymap_set,
         commands::keymap_reset,

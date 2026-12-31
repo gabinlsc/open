@@ -179,6 +179,31 @@ const parcours = {
     c.egal("rouvert depuis les récents", (await p.etat()).docs.length, 1);
   },
 
+  async quitter(p, c, dossier) {
+    const croix = async () => {
+      await p.evaluate(() => fetch("/@mouse", { method: "POST", body: JSON.stringify([{ kind: "close" }]) }));
+      await p.calme();
+    };
+    await p.ouvrir(PHOTO);
+    await p.cliquer("text=Auto");
+    await croix();
+    c.vrai("on demande avant de quitter", await p.isVisible(".modal >> text=Quitter sans enregistrer"));
+    await p.cliquer(".modal >> text=Annuler");
+    c.egal("rien n'est perdu", (await p.etat()).layers.length, 2);
+    // Renoncer au choix du fichier, c'est renoncer à quitter.
+    await croix();
+    await p.reponse(null);
+    await p.cliquer('.modal >> text="Enregistrer"');
+    c.egal("toujours ouvert", (await p.etat()).docs.length, 1);
+    await croix();
+    const projet = path.join(dossier, "gardé.ocv");
+    await p.reponse(projet);
+    await p.click('.modal >> text="Enregistrer"');
+    for (let i = 0; i < 50 && !(await p.arrete()); i++) await p.waitForTimeout(100);
+    c.egal("enregistré, puis fermé", [existsSync(projet), await p.arrete()], [true, true]);
+    p.erreurs.length = 0; // le moteur vient de s'arrêter, comme demandé
+  },
+
   async expert(p, c) {
     const place = async (quoi) => {
       const [a, b] = [await p.locator("#natif").boundingBox(), await p.locator(".canvas-host").boundingBox()];
@@ -246,6 +271,7 @@ async function ouvrier() {
     const c = controle(nom);
     const b = await banc(port++);
     const p = await page(b.port);
+    p.arrete = async () => b.arrete();
     try {
       await parcours[nom](p, c, dossier);
     } catch (e) {

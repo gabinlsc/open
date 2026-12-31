@@ -89,31 +89,42 @@ export function CanvasSizeDialog() {
   );
 }
 
-export function ConfirmCloseDialog({ id, name }: { id: number; name: string }) {
+/** Enregistre un document. `false` si la personne a renoncé en route : il est resté modifié. */
+async function saveDoc(id: number): Promise<boolean> {
+  const st = useStore.getState();
+  if (st.snapshot?.activeId !== id && !(await st.run(() => api.docActivate(id)))) return false;
+  await Promise.resolve(ACTIONS["file.save"]?.run());
+  return !useStore.getState().snapshot?.docs.find((d) => d.id === id)?.dirty;
+}
+
+/** Il reste du travail non enregistré : on demande quoi en faire, avant de fermer un document ou de quitter. */
+function UnsavedDialog({ title, docs, leave }: { title: string; docs: { id: number; name: string }[]; leave: () => Promise<unknown> }) {
   const close = () => useStore.getState().setDialog(null);
-  const closeDoc = async () => {
+  const saveAll = async () => {
     close();
-    await useStore.getState().run(() => api.docClose(id));
-  };
-  const saveThenClose = async () => {
-    const st = useStore.getState();
-    if (st.snapshot?.activeId !== id && !(await st.run(() => api.docActivate(id)))) return;
-    close();
-    await Promise.resolve(ACTIONS["file.save"]?.run());
-    // Si l'utilisateur a annulé « Enregistrer sous », le document est resté modifié : on ne le ferme pas.
-    const doc = useStore.getState().snapshot?.docs.find((d) => d.id === id);
-    if (doc && !doc.dirty) await useStore.getState().run(() => api.docClose(id));
+    for (const d of docs) if (!(await saveDoc(d.id))) return;
+    await leave();
   };
   return (
-    <Modal title={tr("Fermer sans enregistrer ?")} onClose={close}>
-      <p>« {name} {tr("» contient des modifications non enregistrées.")}</p>
+    <Modal title={title} onClose={close}>
+      {docs.map((d) => <p key={d.id}>« {d.name} {tr("» contient des modifications non enregistrées.")}</p>)}
       <div className="actions">
         <button className="btn secondary" onClick={close}>{tr("Annuler")}</button>
-        <button className="btn secondary danger" onClick={closeDoc}>{tr("Ne pas enregistrer")}</button>
-        <button className="btn" onClick={saveThenClose}>{tr("Enregistrer")}</button>
+        <button className="btn secondary danger" onClick={() => (close(), void leave())}>{tr("Ne pas enregistrer")}</button>
+        <button className="btn" onClick={() => void saveAll()}>{tr("Enregistrer")}</button>
       </div>
     </Modal>
   );
+}
+
+export function ConfirmCloseDialog({ id, name }: { id: number; name: string }) {
+  return <UnsavedDialog title={tr("Fermer sans enregistrer ?")} docs={[{ id, name }]} leave={() => useStore.getState().run(() => api.docClose(id))} />;
+}
+
+/** La croix de la fenêtre, avec du travail en cours. */
+export function QuitDialog() {
+  const docs = useStore((s) => s.snapshot?.docs);
+  return <UnsavedDialog title={tr("Quitter sans enregistrer ?")} docs={(docs ?? []).filter((d) => d.dirty)} leave={api.quit} />;
 }
 
 export function ShortcutsDialog() {
@@ -279,6 +290,8 @@ export function Dialogs() {
       return <NewDocumentDialog />;
     case "canvasSize":
       return <CanvasSizeDialog />;
+    case "quit":
+      return <QuitDialog />;
     case "about":
       return <AboutDialog />;
     case "shortcuts":

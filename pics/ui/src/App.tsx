@@ -71,6 +71,7 @@ export function App() {
       events.onState((s) => ((pendingState = s), schedule())),
       events.onCursor((c) => ((pendingCursor = c), schedule())),
       events.onGpuError((m) => useStore.getState().setGpuError(m)),
+      events.onQuit(() => useStore.getState().setDialog({ kind: "quit" })),
       events.onDropped((paths) => void dropPaths(paths)),
       events.onToolError((e) => useStore.getState().notify({ kind: "error", text: errorText(new CommandError(e.code, e.message)) })),
       events.onCanvas((e) => {

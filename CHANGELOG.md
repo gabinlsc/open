@@ -9,7 +9,7 @@ Pics est entièrement repensé.
 - Retouche automatique, ambiances et effets choisis sur des vignettes de votre photo, effacer un défaut.
 - Déplacer, agrandir et tourner directement sur l'image ; écrire directement dans l'image ; ranger les calques en les glissant ; vignettes.
 - Export guidé, avec le poids du fichier avant d'enregistrer. Fichiers récents.
-- L'image reste entière quand la fenêtre change de taille.
+- L'image reste entière quand la fenêtre change de taille, et Pics demande avant de fermer un travail non enregistré.
 - Installeur MSI en français. Les installeurs ne téléchargent plus rien.
 - Chaque modification est installée, utilisée puis désinstallée automatiquement sur Windows. Aucune version n'est publiée si Microsoft Defender y trouve quelque chose.
 

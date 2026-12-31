@@ -8,6 +8,7 @@ export type Dialog =
   | { kind: "selectOp"; op: "feather" | "grow" | "shrink" }
   | { kind: "shortcuts" }
   | { kind: "about" }
+  | { kind: "quit" }
   | { kind: "aiModels" }
   | { kind: "palette" }
   | { kind: "recovery" }

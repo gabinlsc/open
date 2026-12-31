@@ -22,6 +22,8 @@ pub struct Overlay {
     pub effect: Option<Id>,
     /// Marges de sécurité et repères de cadrage.
     pub guides: bool,
+    /// Avant l'étalonnage à gauche, après à droite.
+    pub compare: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]

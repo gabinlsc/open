@@ -44,6 +44,8 @@ export const ENGINE: Record<string, string> = {
   "Régler la séquence": "Sequence settings",
   "Imbriquer": "Nest",
   "Multicaméra": "Multicam",
+  "Avant et après": "Before and after",
+  "Analyse du mouvement": "Analysing the movement",
   "Accélération au milieu": "Speed up in the middle",
   "Aperçu avec des copies légères": "Preview with light copies",
   "Caler les caméras": "Line up the cameras",

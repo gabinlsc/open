@@ -274,11 +274,25 @@ export function EffectBody({ owner, fx, spec }: { owner: Owner; fx: Effect; spec
   if (fx.kind === "lut") return <Lut owner={owner} />;
   return (
     <>
+      {fx.kind === "stabilize" && <Steady />}
       {fx.kind === "key" && <KeyColor owner={owner} fx={fx} />}
       {spec.params.map((p) => (
         <ParamSlider key={p.id} owner={owner} path={`effect.${fx.id}.${p.id}`} label={t(p.label)} {...rangeOf(p)} />
       ))}
     </>
+  );
+}
+
+/** L'analyse du mouvement se fait en coulisses : on dit où elle en est. */
+export function Steady() {
+  const done = useStore((s) => s.backstage.steady);
+  return done === null ? null : (
+    <div className="hint" role="status">
+      {`${t("Analyse du mouvement")} ${Math.round(done * 100)} %`}
+      <div className="bar">
+        <i style={{ width: `${done * 100}%` }} />
+      </div>
+    </div>
   );
 }
 

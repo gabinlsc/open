@@ -120,7 +120,7 @@ impl Compositor {
     }
 
     fn adjust(&mut self, acc: Arc<Tex>, l: &Layer, images: &dyn Images) -> Arc<Tex> {
-        let after = self.effects(acc.clone(), &l.clip.effects, l.u, l.since, images);
+        let after = self.effects(acc.clone(), &l.clip.effects, l.u, (0, l.since), images);
         let k = (l.clip.look.opacity.at(l.u) / 100.0).clamp(0.0, 1.0) as f32;
         if l.clip.masks.is_empty() && k >= 1.0 {
             return after;
@@ -207,10 +207,10 @@ impl Compositor {
             return acc;
         }
         // Taille de l'image d'origine, et l'image elle-même.
-        let mut at = Time::ZERO;
+        let mut at = (0, Time::ZERO);
         let (size, tex) = match &l.what {
             What::Media { media, t } => {
-                at = *t;
+                at = (*media, *t);
                 let Some(s) = images.image(*media, *t) else { return acc };
                 let size = (f64::from(s.width), f64::from(s.height));
                 let need = fitted(c.look.fit, size, frame, full).0 * zoom;

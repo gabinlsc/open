@@ -10,6 +10,7 @@ use openvids_core::{Id, MediaKind, Project, Time};
 use openvids_gpu::{Images, Pixels, Source};
 use openvids_media::{MediaError, VideoReader, read_still};
 
+use super::steady::Steady;
 use super::{File, Files};
 
 const ALWAYS: Time = Time(i64::MAX);
@@ -372,13 +373,14 @@ pub fn source(p: &Project, id: Id, pixels: Pixels) -> Option<Source> {
 pub struct Ready<'a> {
     pub bank: &'a Bank,
     pub project: &'a Project,
+    pub steady: &'a Steady,
     pub complete: std::cell::Cell<bool>,
     pub empty: std::cell::Cell<bool>,
 }
 
 impl<'a> Ready<'a> {
-    pub fn new(bank: &'a Bank, project: &'a Project) -> Ready<'a> {
-        Ready { bank, project, complete: true.into(), empty: false.into() }
+    pub fn new(bank: &'a Bank, project: &'a Project, steady: &'a Steady) -> Ready<'a> {
+        Ready { bank, project, steady, complete: true.into(), empty: false.into() }
     }
 }
 
@@ -391,7 +393,7 @@ impl Images for Ready<'_> {
         }
         source(self.project, media, got?.pixels)
     }
-    fn motion(&self, e: &openvids_core::Effect, t: Time, u: Time) -> Option<openvids_gpu::Motion> {
-        super::still::motion(e, t, u)
+    fn motion(&self, media: Id, e: &openvids_core::Effect, t: Time, u: Time) -> Option<openvids_gpu::Motion> {
+        self.steady.motion(self.project, media, e, t, u)
     }
 }

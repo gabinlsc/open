@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use half::f16;
-use openvids_core::{Effect, Mask, MaskKind, Time};
+use openvids_core::{Effect, Id, Mask, MaskKind, Time};
 
 use crate::compose::Compositor;
 use crate::device::{Mix, Pass, Tex, WORK};
@@ -76,12 +76,12 @@ impl Compositor {
         tex: Arc<Tex>,
         list: &[Effect],
         u: Time,
-        t: Time,
+        from: (Id, Time),
         images: &dyn Images,
     ) -> Arc<Tex> {
         let mut now = tex;
         for e in list.iter().filter(|e| !e.disabled) {
-            let Some(after) = self.effect(&now, e, u, t, images) else { continue };
+            let Some(after) = self.effect(&now, e, u, from, images) else { continue };
             now = match &e.mask {
                 None => after,
                 Some(m) => {
@@ -93,7 +93,14 @@ impl Compositor {
         now
     }
 
-    fn effect(&mut self, tex: &Arc<Tex>, e: &Effect, u: Time, t: Time, images: &dyn Images) -> Option<Arc<Tex>> {
+    fn effect(
+        &mut self,
+        tex: &Arc<Tex>,
+        e: &Effect,
+        u: Time,
+        from: (Id, Time),
+        images: &dyn Images,
+    ) -> Option<Arc<Tex>> {
         let v = |name: &str| e.value(name, u);
         let pc = |name: &str| (v(name) / 100.0) as f32;
         let (w, h) = (tex.width as f32, tex.height as f32);
@@ -169,7 +176,7 @@ impl Compositor {
                 self.run("fs_key", tex, one, &p)
             }
             "stabilize" => {
-                let m = images.motion(e, t, u)?;
+                let m = images.motion(from.0, e, from.1, u)?;
                 let (s, c) = m.angle.sin_cos();
                 let k = 1.0 / m.zoom.max(0.01);
                 let a = f64::from(w / h);

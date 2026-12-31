@@ -6,6 +6,7 @@ mod audio;
 mod encode;
 mod ff;
 mod light;
+mod motion;
 mod probe;
 mod small;
 mod still;
@@ -17,6 +18,7 @@ pub use encode::{
 };
 pub use ff::{Frame, Matrix, Pixels, Plane, versions};
 pub use light::light;
+pub use motion::{Step, motion};
 pub use probe::{is_still, probe};
 pub use small::{Small, small_frame, small_still};
 pub use still::{Still, read_still};

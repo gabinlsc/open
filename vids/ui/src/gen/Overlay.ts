@@ -16,4 +16,8 @@ mask: number | null, effect: number | null,
 /**
  * Marges de sécurité et repères de cadrage.
  */
-guides: boolean, };
+guides: boolean, 
+/**
+ * Avant l'étalonnage à gauche, après à droite.
+ */
+compare: boolean, };

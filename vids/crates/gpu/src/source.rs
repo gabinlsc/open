@@ -39,7 +39,8 @@ pub struct Motion {
 /// D'où viennent les images. `None` : pas encore prête, ou introuvable ; le reste se dessine sans elle.
 pub trait Images {
     fn image(&self, media: Id, t: Time) -> Option<Source>;
-    fn motion(&self, _effect: &Effect, _t: Time, _u: Time) -> Option<Motion> {
+    /// Correction du tremblement de `media` à l'instant `t` ; `u` est le temps du clip, pour les réglages.
+    fn motion(&self, _media: Id, _effect: &Effect, _t: Time, _u: Time) -> Option<Motion> {
         None
     }
 }

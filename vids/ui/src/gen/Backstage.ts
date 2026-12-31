@@ -13,4 +13,8 @@ pieces: Array<[Time, Time, boolean]>,
 /**
  * Morceaux qui restent à rendre, sur combien de demandés, et temps restant en secondes.
  */
-renders: [number, number] | null, };
+renders: [number, number] | null, 
+/**
+ * Analyse du mouvement en cours, de 0 à 1.
+ */
+steady: number | null, };

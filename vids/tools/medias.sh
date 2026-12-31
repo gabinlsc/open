@@ -2,6 +2,8 @@
 # Fabrique les médias d'essai : rien à télécharger, aucun droit à gérer. ffmpeg doit être installé (celui du système).
 # Usage : medias.sh <dossier>. Ne refait pas ce qui existe déjà.
 set -euo pipefail
+# Le ffmpeg du système doit charger ses bibliothèques, pas celles que Vids fabrique.
+unset LD_LIBRARY_PATH
 d="${1:?dossier}"
 mkdir -p "$d"
 cd "$d"
@@ -34,6 +36,9 @@ cam() { # nom couleur début durée souffle
 }
 cam camera-a.mp4 0xC03030 0 10 0.02 &
 cam camera-b.mp4 0x30A050 1.4 8 0.1 &
+# Filmé à la main : un décor qui tremble. Et du HDR de téléphone (HLG, 10 bits), gris de référence à gauche, éclat à droite.
+a tremble.mp4 f -f lavfi -i "mandelbrot=s=1600x900:start_scale=0.7:end_scale=0.7:rate=30:end_pts=1000" -t 3 -vf "eq=brightness=0.05,crop=1280:720:x='160+18*sin(n*1.9)+10*sin(n*0.83)':y='90+14*cos(n*1.7)'" "${H264[@]:0:6}" &
+a hdr.mp4 f -f lavfi -i "color=0xBFBFBF:s=320x360:r=30:d=2,format=yuv420p10le[g];color=white:s=320x360:r=30:d=2,format=yuv420p10le[w];[g][w]hstack" -c:v libx265 -x265-params log-level=none -preset veryfast -pix_fmt yuv420p10le -tag:v hvc1 -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -color_range tv &
 # Une 4K à 60 images par seconde : trop lourde pour être lue telle quelle partout.
 a lourd.mp4 f -f lavfi -i "color=0x3050C0:s=3840x2160:r=60:d=3" "${H264[@]}" &
 wait

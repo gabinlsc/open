@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use openvids_core::plan::{Picture, angles, needs, picture};
+use openvids_core::plan::{Picture, angles, compare, needs, picture};
 use openvids_core::{Id, Project, Time};
 use openvids_gpu::{Compositor, GpuError, Stroke, Tex, View};
 
@@ -16,7 +16,7 @@ const AHEAD: f64 = 0.5;
 
 #[derive(Default)]
 struct Shown {
-    key: Option<(u64, Id, i64, u32, u32, bool)>,
+    key: Option<(u64, Id, i64, u32, u32, bool, bool)>,
     complete: bool,
     tex: Option<Arc<Tex>>,
 }
@@ -82,6 +82,9 @@ impl Painter {
     /// Ce qu'on compose : l'image du montage, sa version toute prête pendant la lecture, ou les caméras côte à côte.
     fn plan(studio: &Studio, which: Which, p: &Arc<Project>, id: Id, t: Time) -> Option<Picture> {
         if which == Which::Program {
+            if studio.handles().overlay.compare {
+                return picture(p, id, t).map(compare);
+            }
             if studio.handles().overlay.tool == HandleTool::Angles {
                 if let Some(a) = angles(p, id, t) {
                     return Some(a.picture);
@@ -148,10 +151,11 @@ impl Painter {
         let dim = |v: u32| ((f64::from(v) * k).round() as u32).max(1);
         let (w, h) = (dim(seq.width), dim(seq.height));
         let side = which == Which::Program && studio.handles().overlay.tool == HandleTool::Angles;
-        let key = (generation, id, n, w, h, side);
+        let split = which == Which::Program && studio.handles().overlay.compare;
+        let key = (generation, id, n, w, h, side, split);
         if shown.key != Some(key) || !shown.complete {
             if let Some(pic) = Painter::plan(studio, which, &project, id, t) {
-                let ready = Ready::new(&studio.bank, &project);
+                let ready = Ready::new(&studio.bank, &project, &studio.worker.steady);
                 let tex = self.gpu.picture(&pic, w, h, &ready)?;
                 let complete = ready.complete.get();
                 // Rien du tout à montrer d'un plan : on garde l'image d'avant plutôt qu'un éclair noir.
@@ -162,12 +166,18 @@ impl Painter {
             }
         }
         let (tex, complete) = (shown.tex.clone(), shown.complete);
-        let strokes = if which == Which::Program && (side || studio.player.playing().is_none()) {
+        let mut strokes = if which == Which::Program && (side || studio.player.playing().is_none()) {
             let scene = Scene { project: &project, sequence: seq, t, view, dpr: screens.dpr };
             studio.handles().strokes(&scene)
         } else {
             vec![]
         };
+        if split {
+            let x = view.x + (view.width / 2.0).round();
+            let bar = |width, color| Stroke { a: (x, view.y), b: (x, view.y + view.height), width, color };
+            strokes.push(bar(3.0, [0.0, 0.0, 0.0, 0.5]));
+            strokes.push(bar(1.0, [1.0; 4]));
+        }
         Ok(Painted { tex, view, strokes, complete })
     }
 

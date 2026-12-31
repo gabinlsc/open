@@ -26,6 +26,7 @@ export function MenuBar() {
   const hardware = useStore((s) => s.status?.prefs.hardware ?? true);
   const lights = useStore((s) => s.status?.prefs.proxies ?? false);
   const cameras = useStore((s) => s.cameras);
+  const compare = useStore((s) => s.compare);
   // Les panneaux ouverts sont cochés : on relit la disposition à chaque ouverture.
   const layout = useStore((s) => s.status?.prefs.ui.layout);
   const [open, setOpen] = useState<number | null>(null);
@@ -63,7 +64,7 @@ export function MenuBar() {
     { label: "Marques", items: go("mark.in", "mark.out", "mark.clip", "mark.clear", "mark.go_in", "mark.go_out", null, "marker.add", "marker.next", "marker.prev") },
     {
       label: "Affichage",
-      items: [...go("view.zoom_in", "view.zoom_out", "view.fit"), SEP, { action: "view.snap", checked: snapping }, { action: "view.guides", checked: guides }, { action: "clip.cameras", checked: cameras }, { action: "play.loop", checked: loop }],
+      items: [...go("view.zoom_in", "view.zoom_out", "view.fit"), SEP, { action: "view.snap", checked: snapping }, { action: "view.guides", checked: guides }, { action: "view.compare", checked: compare }, { action: "clip.cameras", checked: cameras }, { action: "play.loop", checked: loop }],
     },
     { label: "Fenêtre", items: panelItems(layout) },
     { label: "Préférences", items: prefs },

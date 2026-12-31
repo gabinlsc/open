@@ -291,6 +291,11 @@ pub const TITLE_MOVES: &[Named] = &[
     n("words", "Mot à mot"),
 ];
 
+/// Fait-il partie de l'étalonnage ?
+pub fn is_color(kind: &str) -> bool {
+    find(kind).is_some_and(|e| e.family == Family::Color)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -217,10 +217,6 @@ pub(super) fn replace_media(b: &mut Bench, id: Id, media: Id) -> Result<Done> {
     Ok(Done::default())
 }
 
-fn is_color(kind: &str) -> bool {
-    effects::find(kind).is_some_and(|e| e.family == effects::Family::Color)
-}
-
 pub(super) fn paste_look(b: &mut Bench, ids: &[Id], from: &Clip, parts: &[Part]) -> Result<Done> {
     for id in b.usable(ids)? {
         let video = b.find(id).is_some_and(|f| f.0);
@@ -234,8 +230,9 @@ pub(super) fn paste_look(b: &mut Bench, ids: &[Id], from: &Clip, parts: &[Part])
                 }
                 Part::Color | Part::Effects if video => {
                     let color = *part == Part::Color;
-                    c.effects.retain(|e| is_color(&e.kind) != color);
-                    let new = from.effects.iter().filter(|e| is_color(&e.kind) == color && sound(&e.kind) != video);
+                    c.effects.retain(|e| effects::is_color(&e.kind) != color);
+                    let new =
+                        from.effects.iter().filter(|e| effects::is_color(&e.kind) == color && sound(&e.kind) != video);
                     let mut new: Vec<Effect> = new.cloned().collect();
                     for e in &mut new {
                         e.id = next;

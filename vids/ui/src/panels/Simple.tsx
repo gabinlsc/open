@@ -17,7 +17,7 @@ import { current, plans, project, say, sequence, useStore } from "../store";
 import { SECOND, ticks } from "../time";
 import { onMedia, thumb } from "../timeline/media";
 import { Captions } from "./Captions";
-import { FxSlider, KeyColor, setData } from "./Color";
+import { FxSlider, KeyColor, setData, Steady } from "./Color";
 import { ExportSimple } from "./Export";
 import { CropTile, FitPick, Flips, peek } from "./Frame";
 import { MOODS, PASSAGES, TITLES, moodFilter, type Mood } from "./looks";
@@ -165,6 +165,7 @@ function PassageArt({ id }: { id: string | null }) {
 // ─── Image ──────────────────────────────────────────────────────────────────
 
 function Picture() {
+  const compare = useStore((s) => s.compare);
   const p = useStore(project);
   const c = useStore(current);
   const seq = useStore(sequence);
@@ -192,7 +193,12 @@ function Picture() {
         <FxSlider owner={o} kind="grade" id="saturation" label={t("Couleurs")} />
         <FxSlider owner={o} kind="grade" id="temperature" label={t("Froid ou chaud")} />
         <FxSlider owner={o} kind="grade" id="shadows" label={t("Déboucher les ombres")} />
-        {touched && <button className="btn ghost small start" onClick={toAll}>{t("Appliquer à tous les plans")}</button>}
+        {touched && (
+          <div className="row">
+            <button className={compare ? "btn small" : "btn secondary small"} aria-pressed={compare} onClick={() => runAction("view.compare")}>{t("Avant et après")}</button>
+            <button className="btn ghost small" onClick={toAll}>{t("Appliquer à tous les plans")}</button>
+          </div>
+        )}
       </Block>
       <Block title={t("Cadre")}>
         <FitPick clip={c} />
@@ -203,6 +209,7 @@ function Picture() {
           {film && <Tile icon={<Icon name="stabilize" />} label={t("Stabiliser")} on={!!fx("stabilize")} onClick={() => toggle("stabilize")} />}
           <Tile icon={<Icon name="mask" />} label={t("Fond vert")} on={!!fx("key")} onClick={() => (fx("key") ? toggle("key") : void edit(setData(o, "key", { color: "#00b140" })))} />
         </div>
+        {fx("stabilize") && <Steady />}
         {fx("key") && (
           <>
             <KeyColor owner={o} fx={fx("key")} />

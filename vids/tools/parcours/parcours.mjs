@@ -3,7 +3,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { S, banc, bips, couleur, fabriquer, finir, media, page, proche, sonde, suite } from "./banc.mjs";
+import { S, agite, banc, bips, couleur, fabriquer, finir, media, page, proche, sonde, suite } from "./banc.mjs";
 
 const ROUGE = [187, 44, 43];
 const VERT = [45, 157, 75];
@@ -613,6 +613,152 @@ const parcours = {
     await p.cliquer(".modal .btn:not(.ghost)");
     await p.waitForTimeout(300);
     c.egal("vidé", await p.moteur("cache_size"), 0);
+  },
+
+  // ─── Étape 3 : l'image ────────────────────────────────────────────────────
+
+  /** Cadre, images clés, fusion, masque, fond vert, stabilisation, HDR : ce qu'on voit est ce qui sort. */
+  async cadre(p, c, dossier) {
+    await p.deposer("rouge.mp4");
+    await p.expert();
+    let id = (await p.clip()).id;
+    await p.cliquer(`[data-clip="${id}"]`);
+    await p.cliquer('.group-tabs >> text="Réglages"');
+    // Échelle animée : 100 % au début, 50 % à 2 s.
+    await p.aller_a(0);
+    await p.cliquer('.slider:has(.slider-name:text-is("Échelle")) button[aria-label="Animer ce réglage"]');
+    await p.aller_a(2);
+    await p.regler("Échelle", 50);
+    const k = (await p.clip()).look.scale.keys.map((x) => [secs(x.t), x.v]);
+    c.egal("deux images clés", k, [[0, 100], [2, 50]]);
+    await p.aller_a(1);
+    c.vrai("à mi-chemin : le bord s'est rapproché", proche(await p.pixel(0.05, 0.5), [0, 0, 0], 4) && proche(await p.pixel(0.2, 0.4), ROUGE, 8), JSON.stringify([await p.pixel(0.05, 0.5), await p.pixel(0.2, 0.4)]));
+    // Rotation et opacité au clavier.
+    await p.regler("Opacité", 50);
+    const film = path.join(dossier, "cadre.mp4");
+    const vus = [];
+    for (const t of [0, 1, 3]) {
+      await p.aller_a(t);
+      vus.push(await p.pixel(0.4, 0.4));
+    }
+    await p.sortir(film);
+    [0, 1, 3].forEach((t, i) => c.vrai(`export identique à ${t} s`, proche(couleur(film, t, 0.4, 0.4), vus[i], 6), JSON.stringify([couleur(film, t, 0.4, 0.4), vus[i]])));
+    // La courbe des images clés.
+    await p.cliquer('.group-tabs >> text="Images clés"');
+    c.vrai("la courbe est là", (await p.locator(".graph-keys button").count()) === 2);
+    await p.touche("Control+z", 3);
+    // Un second plan par-dessus : modes de fusion, masque, fond vert.
+    await p.deposer("fondvert.mp4");
+    await p.aller_a(0);
+    const fond = (await p.etat()).project.media.find((m) => m.name.startsWith("fondvert")).id;
+    await p.moteur("edit_apply", { op: { op: "place", sources: [{ content: { kind: "media", media: fond }, name: null, from: null, to: null, duration: null, no_video: false, no_audio: false }], at: 0, mode: "above", video: null, audio: null, ends: { until: null, back: false, fit: false } } });
+    await p.calme();
+    const dessus = (await p.seq()).video[1].clips[0].id;
+    await p.cliquer(`[data-clip="${dessus}"]`);
+    await p.cliquer('.group-tabs >> text="Réglages"');
+    await p.aller_a(1);
+    c.vrai("le fond vert cache tout", proche(await p.pixel(0.05, 0.3), [0, 177, 64], 10), JSON.stringify(await p.pixel(0.05, 0.3)));
+    await p.selectOption('.adder[aria-label="Ajouter un effet"]', "key");
+    await p.calme();
+    c.vrai("fond vert retiré, le rouge apparaît", proche(await p.pixel(0.05, 0.3), ROUGE, 10), JSON.stringify(await p.pixel(0.05, 0.3)));
+    c.vrai("le sujet reste", proche(await p.pixel(0.45, 0.5), [232, 176, 144], 14), JSON.stringify(await p.pixel(0.45, 0.5)));
+    // Pipette : on prend la couleur dans l'image.
+    await p.cliquer("text=Pipette");
+    await p.moteur("edit_apply", { op: { op: "remove_effect", targets: [{ on: "clip", id: dessus }], effect: null, kind: "key" } });
+    await p.touche("Control+z");
+    // Masque ovale : le sujet reste au centre, le reste disparaît.
+    await p.moteur("edit_apply", { op: { op: "remove_effect", targets: [{ on: "clip", id: dessus }], effect: null, kind: "key" } });
+    await p.moteur("edit_apply", { op: { op: "add_mask", id: dessus, effect: null, form: "ellipse" } });
+    await p.calme();
+    c.vrai("masque : dedans et dehors", proche(await p.pixel(0.5, 0.5), [232, 176, 144], 14) && proche(await p.pixel(0.02, 0.05), ROUGE, 8), JSON.stringify([await p.pixel(0.5, 0.5), await p.pixel(0.02, 0.05)]));
+    const m = (await p.seq()).video[1].clips[0].masks[0];
+    // Le masque suit une trajectoire.
+    await p.moteur("edit_apply", { op: { op: "set_key", target: { on: "clip", id: dessus }, path: `mask.${m.id}.x`, t: 0, v: 0, ease: "linear" } });
+    await p.moteur("edit_apply", { op: { op: "set_key", target: { on: "clip", id: dessus }, path: `mask.${m.id}.x`, t: 2 * S, v: 60, ease: "linear" } });
+    await p.aller_a(2);
+    c.vrai("masque animé : il est parti à droite", proche(await p.pixel(0.3, 0.5), ROUGE, 8), JSON.stringify(await p.pixel(0.3, 0.5)));
+    // Fusion : multiplier assombrit exactement.
+    await p.moteur("edit_apply", { op: { op: "remove_mask", id: dessus, effect: null, mask: m.id } });
+    await p.moteur("edit_apply", { op: { op: "patch", ids: [dessus], patch: { blend: "multiply" } } });
+    await p.aller_a(1);
+    const mul = await p.pixel(0.05, 0.3);
+    c.vrai("multiplier", proche(mul, [0, Math.round((177 * 44) / 255), Math.round((64 * 43) / 255)], 8), JSON.stringify(mul));
+    const film2 = path.join(dossier, "fusion.mp4");
+    await p.sortir(film2);
+    c.vrai("multiplier à l'export", proche(couleur(film2, 1, 0.05, 0.3), mul, 6));
+  },
+
+  /** Étalonnage : exposition, roues, courbes, LUT, copie, comparaison, oscilloscopes, transitions. */
+  async couleurs(p, c, dossier) {
+    await p.deposer("rouge.mp4", "vert.mp4", "bleu.mp4");
+    // Mode Simple : une ambiance, puis partout.
+    await p.cliquer('.rail >> text="Image"');
+    await p.cliquer(".shot >> text=Noir et blanc");
+    const gris = await p.pixel(0.5, 0.1);
+    c.vrai("noir et blanc", Math.max(...gris) - Math.min(...gris) < 5, JSON.stringify(gris));
+    await p.cliquer("text=Avant et après");
+    c.vrai("avant à gauche, après à droite", proche(await p.pixel(0.2, 0.1), ROUGE, 8) && proche(await p.pixel(0.8, 0.1), gris, 6), JSON.stringify([await p.pixel(0.2, 0.1), await p.pixel(0.8, 0.1)]));
+    await p.cliquer("text=Avant et après");
+    await p.cliquer("text=Appliquer à tous les plans");
+    c.egal("copié sur les autres", (await p.seq()).video[0].clips.map((k) => k.effects.map((e) => e.kind)), [["grade"], ["grade"], ["grade"]]);
+    await p.touche("Control+z", 2);
+    c.vrai("annulé", proche(await p.pixel(0.5, 0.1), ROUGE, 4));
+    // Une LUT qui échange le rouge et le bleu.
+    const cube = path.join(dossier, "echange.cube");
+    const pts = [];
+    for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) pts.push(`${b} ${g} ${r}`);
+    writeFileSync(cube, `TITLE "essai"\nLUT_3D_SIZE 2\n${pts.join("\n")}\n`);
+    await p.expert();
+    const id = (await p.clip()).id;
+    await p.moteur("edit_apply", { op: { op: "add_effect", targets: [{ on: "clip", id }], kind: "lut", values: {}, data: { path: cube } } });
+    await p.calme();
+    const lut = await p.pixel(0.5, 0.1);
+    c.vrai("LUT exacte", proche(lut, [ROUGE[2], ROUGE[1], ROUGE[0]], 4), JSON.stringify(lut));
+    // Oscilloscopes et panneaux de couleur.
+    await p.menu("Fenêtre", "Espace Couleur");
+    c.vrai("oscilloscopes affichés", await p.isVisible(".scopes, .scope"));
+    // Une transition à la coupe : au milieu, un mélange des deux.
+    await p.moteur("edit_apply", { op: { op: "remove_effect", targets: [{ on: "clip", id }], effect: null, kind: "lut" } });
+    await p.moteur("edit_apply", { op: { op: "trim", ids: [id, (await p.seq()).audio[0].clips[0].id], edge: "end", dt: -S, mode: "ripple" } });
+    const suivant = (await p.clip(1)).id;
+    await p.moteur("edit_apply", { op: { op: "trim", ids: [suivant, (await p.seq()).audio[0].clips[1].id], edge: "start", dt: S, mode: "ripple" } });
+    await p.moteur("edit_apply", { op: { op: "set_transition", ids: [suivant], edge: "start", transition: { kind: "dissolve", duration: S } } });
+    await p.aller_a(5);
+    const melange = await p.pixel(0.5, 0.1);
+    c.vrai("fondu à mi-chemin", proche(melange, ROUGE.map((x, i) => Math.round((x + VERT[i]) / 2)), 8), JSON.stringify(melange));
+    const film = path.join(dossier, "etalonne.mp4");
+    await p.sortir(film);
+    c.vrai("fondu à l'export", proche(couleur(film, 5, 0.5, 0.1), melange, 6), JSON.stringify(couleur(film, 5, 0.5, 0.1)));
+    c.vrai("rien ne bave après", proche(couleur(film, 6.5, 0.5, 0.1), VERT, 6));
+  },
+
+  /** Un plan qui tremble, et du HDR de téléphone. */
+  async vrais(p, c, dossier) {
+    await p.deposer("tremble.mp4");
+    const avant = path.join(dossier, "avant.mp4");
+    await p.exporter(avant);
+    await p.cliquer('.rail >> text="Image"');
+    await p.cliquer(".tile >> text=Stabiliser");
+    // On exporte sans attendre l'analyse : le film doit quand même en tenir compte.
+    const apres = path.join(dossier, "apres.mp4");
+    await p.expert();
+    await p.sortir(apres);
+    const [a, b] = [agite(avant), agite(apres)];
+    c.vrai("le tremblement disparaît", b < a * 0.35, `${a.toFixed(2)} puis ${b.toFixed(2)}`);
+    c.vrai("aucun bord noir", couleur(apres, 1, 0.003, 0.5).some((x) => x > 0) || couleur(avant, 1, 0.03, 0.5).every((x) => x < 12));
+    await p.waitForFunction(() => window.__TAURI_INTERNALS__.invoke("backstage").then((x) => x.steady === null));
+    await p.expert(false);
+    await p.touche("Control+a");
+    await p.touche("Delete");
+    await p.deposer("hdr.mp4");
+    await p.aller_a(0.5);
+    const [gris, blanc] = [await p.pixel(0.25, 0.5), await p.pixel(0.75, 0.5)];
+    c.vrai("le gris HDR reste neutre", Math.max(...gris) - Math.min(...gris) < 6, JSON.stringify(gris));
+    c.vrai("lumineux sans être brûlé", gris[0] > 150 && gris[0] < 235 && blanc[0] > gris[0] + 12, JSON.stringify([gris, blanc]));
+    const film = path.join(dossier, "hdr.mp4");
+    await p.exporter(film);
+    c.vrai("même image à l'export", proche(couleur(film, 0.5, 0.25, 0.5), gris, 6), JSON.stringify(couleur(film, 0.5, 0.25, 0.5)));
+    c.egal("le film est en Rec.709", sonde(film).video.couleur.slice(0, 3), ["bt709", "bt709", "bt709"]);
   },
 
   async langue(p, c) {

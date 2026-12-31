@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use openvids_app::engine::export::*;
 use openvids_app::engine::files;
+use openvids_app::engine::steady::Steady;
 use openvids_core::edit::{Ends, Mode, Source};
 use openvids_core::*;
 use openvids_media::*;
@@ -102,7 +103,7 @@ fn clicks(path: &Path, secs: i64) -> Vec<i64> {
 
 fn export(p: &Project, set: &ExportSettings) -> Result<std::path::PathBuf, ExportError> {
     let p = Arc::new(p.clone());
-    run(&p, p.active, &files(&p, &|_| None), set, &mut |_| true)
+    run(&p, p.active, &files(&p, &|_| None), &Steady::default(), set, &mut |_| true)
 }
 
 #[test]
@@ -211,7 +212,7 @@ fn exports_that_cannot_work_say_why() {
     place(&mut p, id, None, None);
     assert_eq!(export(&p, &set("a.mp4")), Err(ExportError::Busy));
     let q = Arc::new(p.clone());
-    let stop = run(&q, q.active, &files(&q, &|_| None), &set("x.mp4"), &mut |s| s.done < 0.3);
+    let stop = run(&q, q.active, &files(&q, &|_| None), &Steady::default(), &set("x.mp4"), &mut |s| s.done < 0.3);
     assert_eq!(stop, Err(ExportError::Cancelled));
     assert!(export(&p, &set("absent/x.mp4")).is_err());
     std::fs::remove_file(&a).unwrap();

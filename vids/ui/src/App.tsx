@@ -196,7 +196,7 @@ function useOverlay() {
     const still = !s.expert && (s.space === "sound" || s.space === "export");
     const angles = s.expert && s.cameras && hasAngles(sequence(s));
     const tool: Overlay["tool"] = angles ? "angles" : still ? "none" : s.mask ? "mask" : s.handle;
-    return JSON.stringify({ tool, clip: c?.id ?? null, mask: s.mask?.mask ?? null, effect: s.mask?.effect ?? null, guides: s.guides } satisfies Overlay);
+    return JSON.stringify({ tool, clip: c?.id ?? null, mask: s.mask?.mask ?? null, effect: s.mask?.effect ?? null, guides: s.guides, compare: s.compare } satisfies Overlay);
   });
   useEffect(() => void api.overlay(JSON.parse(overlay) as Overlay).catch(() => undefined), [overlay]);
   // La boucle suit les points et la durée du montage.

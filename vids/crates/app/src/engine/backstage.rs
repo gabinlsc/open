@@ -15,6 +15,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use super::renders::{self, Piece};
+use super::steady::{Steady, Want};
 use super::thumbs::{cache_key, trim_cache};
 use super::{Files, export};
 
@@ -47,6 +48,8 @@ pub struct Backstage {
     pub pieces: Vec<(Time, Time, bool)>,
     /// Morceaux qui restent à rendre, sur combien de demandés, et temps restant en secondes.
     pub renders: Option<(u32, u32)>,
+    /// Analyse du mouvement en cours, de 0 à 1.
+    pub steady: Option<f64>,
 }
 
 struct Render {
@@ -65,6 +68,8 @@ struct State {
     next: usize,
     render_queue: VecDeque<Render>,
     asked: u32,
+    steady_queue: Vec<Want>,
+    steady_now: Option<(Want, f64)>,
     /// Découpage de la dernière séquence vue.
     pieces: Option<(Arc<Project>, Id, Arc<Vec<Piece>>)>,
 }
@@ -84,6 +89,7 @@ pub struct Worker {
     /// Se servir des copies légères, et en faire pour les vidéos lourdes.
     pub on: AtomicBool,
     pub hardware: AtomicBool,
+    pub steady: Steady,
     cancel: AtomicBool,
 }
 
@@ -116,6 +122,7 @@ impl Worker {
             renders,
             on: on.into(),
             hardware: hardware.into(),
+            steady: Steady::default(),
             cancel: false.into(),
         }
     }
@@ -171,6 +178,21 @@ impl Worker {
         }
         self.change.notify_all();
         new
+    }
+
+    // ─── Stabilisation ──────────────────────────────────────────────────
+
+    /// Prévoit l'analyse des clips à stabiliser.
+    pub fn want_steady(&self, p: &Project) {
+        let mut list = self.steady.missing(p);
+        let mut s = self.lock();
+        if let Some((now, _)) = &s.steady_now {
+            list.retain(|w| w != now);
+        }
+        if !list.is_empty() || !s.steady_queue.is_empty() {
+            s.steady_queue = list;
+            self.change.notify_all();
+        }
     }
 
     // ─── Rendus ─────────────────────────────────────────────────────────
@@ -253,7 +275,8 @@ impl Worker {
         }
         let lights = p.media.iter().filter_map(|m| Some((m.id, *s.lights.get(Path::new(&m.path))?))).collect();
         let renders = (s.asked > 0).then(|| (s.asked - (s.render_queue.len() as u32).min(s.asked), s.asked));
-        Backstage { lights, pieces, renders }
+        let steady = s.steady_now.as_ref().map(|x| x.1).or((!s.steady_queue.is_empty()).then_some(0.0));
+        Backstage { lights, pieces, renders, steady }
     }
 
     /// Place occupée sur le disque, en octets.
@@ -296,12 +319,16 @@ impl Worker {
             enum Task {
                 Light(PathBuf, Box<Media>),
                 Render(Render),
+                Steady(Want),
             }
             let task = {
                 let mut s = w.lock();
                 // Ce qu'on a demandé passe avant ce qui se fait tout seul.
                 if let Some(r) = s.render_queue.pop_front() {
                     Some(Task::Render(r))
+                } else if let Some(x) = s.steady_queue.pop() {
+                    s.steady_now = Some((x.clone(), 0.0));
+                    Some(Task::Steady(x))
                 } else if let Some((p, m)) = s.light_queue.pop_front() {
                     s.lights.insert(p.clone(), LightState::Making { done: 0.0 });
                     Some(Task::Light(p, Box::new(m)))
@@ -341,6 +368,27 @@ impl Worker {
                 }
             };
             match task {
+                Task::Steady(want) => {
+                    let hardware = w.hardware.load(Ordering::Acquire);
+                    let mut told = Instant::now();
+                    // Contrairement au reste, elle n'attend pas la fin de la lecture : on la regarde, justement.
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        w.steady.learn(&want, hardware, &mut |d| {
+                            if told.elapsed() > Duration::from_millis(300) {
+                                told = Instant::now();
+                                w.lock().steady_now = Some((want.clone(), d));
+                                if let Some(s) = stage.upgrade() {
+                                    s.told();
+                                }
+                            }
+                            stage.upgrade().is_some()
+                        })
+                    }));
+                    if !matches!(r, Ok(Ok(_))) {
+                        w.steady.give_up(&want);
+                    }
+                    w.lock().steady_now = None;
+                }
                 Task::Light(path, m) => {
                     let to = w.light_file(&path);
                     let _ = std::fs::create_dir_all(&w.lights);
@@ -370,6 +418,7 @@ impl Worker {
                             &r.project,
                             r.sequence,
                             &files,
+                            &w.steady,
                             &to,
                             (r.piece.a, r.piece.b),
                             &mut gpu,

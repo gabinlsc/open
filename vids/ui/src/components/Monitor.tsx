@@ -203,6 +203,7 @@ export function Transport({ which }: { which: Which }) {
   const expert = useStore((s) => s.expert);
   const quality = useStore((s) => s.quality);
   const loop = useStore((s) => s.loop);
+  const compare = useStore((s) => s.compare);
   const on = useHead(() => playing(which) !== null, which);
   const long = useDuration(which);
   const rate = rateOf(which);
@@ -263,6 +264,9 @@ export function Transport({ which }: { which: Which }) {
                 <Icon name="loop" size={18} />
               </button>
               <Go id="marker.add" icon="marker" which="program" />
+              <button className={compare ? "tiny on" : "tiny"} aria-pressed={compare} aria-label={t("Avant et après")} title={t("Avant et après")} onClick={() => runAction("view.compare")}>
+                <Icon name="compare" size={18} />
+              </button>
             </>
           )}
         </div>

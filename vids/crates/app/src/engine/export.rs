@@ -17,9 +17,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
 
+use super::Files;
 use super::bank::{Bank, source};
 use super::sounds::SoundBank;
-use super::{Files, still};
+use super::steady::Steady;
 
 #[derive(Debug, Error, Clone, PartialEq)]
 pub enum ExportError {
@@ -158,14 +159,15 @@ pub struct Progress {
 struct Exact<'a> {
     bank: &'a Bank,
     project: &'a Project,
+    steady: &'a Steady,
 }
 
 impl Images for Exact<'_> {
     fn image(&self, media: Id, t: Time) -> Option<Source> {
         source(self.project, media, self.bank.wait(media, t, Duration::from_secs(60))?)
     }
-    fn motion(&self, e: &openvids_core::Effect, t: Time, u: Time) -> Option<openvids_gpu::Motion> {
-        still::motion(e, t, u)
+    fn motion(&self, media: Id, e: &openvids_core::Effect, t: Time, u: Time) -> Option<openvids_gpu::Motion> {
+        self.steady.motion(self.project, media, e, t, u)
     }
 }
 
@@ -196,6 +198,7 @@ pub fn run(
     project: &Arc<Project>,
     sequence: Id,
     files: &Files,
+    steady: &Steady,
     set: &ExportSettings,
     go: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<PathBuf, ExportError> {
@@ -208,10 +211,10 @@ pub fn run(
     let hardware =
         if set.hardware { set.format.parts().1.and_then(|c| hardware_encoders(c).first().copied()) } else { None };
     let gpu = &mut None;
-    match attempt(project, sequence, files, set, hardware, gpu, go) {
+    match attempt(project, sequence, files, steady, set, hardware, gpu, go) {
         // L'encodeur de la carte a lâché en route : on recommence en logiciel plutôt que d'échouer.
         Err(ExportError::Media(e)) if hardware.is_some() && !matches!(e, MediaError::DiskFull) => {
-            attempt(project, sequence, files, set, None, gpu, go)
+            attempt(project, sequence, files, steady, set, None, gpu, go)
         }
         other => other,
     }
@@ -222,6 +225,7 @@ pub fn piece(
     project: &Arc<Project>,
     sequence: Id,
     files: &Files,
+    steady: &Steady,
     path: &Path,
     (a, b): (Time, Time),
     gpu: &mut Option<Compositor>,
@@ -237,13 +241,14 @@ pub fn piece(
         range: Some((a, b)),
         ..ExportSettings::default()
     };
-    attempt(project, sequence, files, &set, None, gpu, go).map(|_| ())
+    attempt(project, sequence, files, steady, &set, None, gpu, go).map(|_| ())
 }
 
 fn attempt(
     project: &Arc<Project>,
     sequence: Id,
     files: &Files,
+    steady: &Steady,
     set: &ExportSettings,
     hardware: Option<&'static str>,
     gpu: &mut Option<Compositor>,
@@ -256,6 +261,16 @@ fn attempt(
         return Err(ExportError::Empty);
     }
     let (container, codec, sound) = set.format.parts();
+    if codec.is_some() {
+        // L'aperçu n'a peut-être pas fini d'analyser le mouvement : le film, lui, ne part pas sans.
+        for w in steady.missing(project) {
+            match steady.learn(&w, set.hardware, &mut |_| go(Progress { done: 0.0, left: None, speed: 0.0 })) {
+                Ok(true) => {}
+                Ok(false) => return Err(ExportError::Cancelled),
+                Err(_) => steady.give_up(&w),
+            }
+        }
+    }
     // Les encodeurs veulent des côtés pairs.
     let (width, height) = ((set.width.clamp(16, 8192)) & !1, (set.height.clamp(16, 8192)) & !1);
     let rate = set.rate.sane();
@@ -339,7 +354,7 @@ fn attempt(
                 let want: Vec<(Id, Time)> = ahead.iter().flatten().copied().collect();
                 bank.want(&want);
                 let pic = plan(n).ok_or(ExportError::Empty)?;
-                let tex = gpu.picture(&pic, width, height, &Exact { bank: &bank, project })?;
+                let tex = gpu.picture(&pic, width, height, &Exact { bank: &bank, project, steady })?;
                 for (id, _) in ahead.front().into_iter().flatten() {
                     if bank.failed(*id).is_some() {
                         return Err(ExportError::Unreadable(
@@ -399,7 +414,7 @@ impl Pace {
     }
     fn at(&mut self, done: f64, frames: i64) -> Progress {
         let secs = self.start.elapsed().as_secs_f64();
-        let left = (secs > 1.0 && done > 0.01).then(|| secs / done * (1.0 - done));
+        let left = (secs > 1.0 && done > 0.01).then_some(secs / done * (1.0 - done));
         Progress { done: done.clamp(0.0, 1.0), left, speed: frames as f64 / secs.max(0.001) }
     }
 }

@@ -669,6 +669,7 @@ export const ACTIONS: Record<string, Action> = {
       S().keep("snapping", S().snapping);
     },
   },
+  "view.compare": { label: "Avant et après", keys: ["Shift+C"], run: () => S().set({ compare: !S().compare }), on: has },
   "view.guides": {
     label: "Repères sur l'image",
     keys: ["Ctrl+;"],

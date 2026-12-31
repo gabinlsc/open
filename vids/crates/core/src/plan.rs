@@ -250,6 +250,40 @@ pub fn needs(pic: &Picture, out: &mut Vec<(Id, Time)>) {
     }
 }
 
+/// La même image, sans l'étalonnage à gauche et avec à droite.
+pub fn compare(p: Picture) -> Picture {
+    fn bare(l: &mut Layer) {
+        let color = |e: &crate::Effect| crate::effects::is_color(&e.kind);
+        if l.clip.effects.iter().any(color) {
+            Arc::make_mut(&mut l.clip).effects.retain(|e| !color(e));
+        }
+        if let What::Nested(p) = &mut l.what {
+            strip(p);
+        }
+    }
+    fn strip(p: &mut Picture) {
+        for i in &mut p.items {
+            match i {
+                Item::Layer(l) | Item::Adjust(l) => bare(l),
+                Item::Transition { from, to, .. } => from.iter_mut().chain(to).for_each(bare),
+            }
+        }
+    }
+    let mut before = p.clone();
+    strip(&mut before);
+    let (width, height, background) = (p.width, p.height, p.background.clone());
+    let side = |p: Picture| {
+        Some(Layer {
+            clip: Arc::new(Clip::default()),
+            u: Time::ZERO,
+            since: Time::ZERO,
+            what: What::Nested(Box::new(p)),
+        })
+    };
+    let split = Item::Transition { kind: "wipe_left".into(), progress: 0.5, from: side(before), to: side(p) };
+    Picture { width, height, background, items: vec![split], caption: None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

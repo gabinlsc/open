@@ -102,6 +102,8 @@ export interface UiState {
   loop: boolean;
   /** Toutes les caméras côte à côte dans le moniteur. */
   cameras: boolean;
+  /** Avant et après l'étalonnage, côte à côte. */
+  compare: boolean;
   /** Copies légères et morceaux rendus. */
   backstage: Backstage;
   /** Repères de cadrage sur l'image. */
@@ -165,7 +167,8 @@ export const useStore = create<UiState>()((set, get) => ({
   editText: 0,
   loop: false,
   cameras: false,
-  backstage: { lights: [], pieces: [], renders: null },
+  compare: false,
+  backstage: { lights: [], pieces: [], renders: null, steady: null },
   guides: false,
   quality: 1,
   covered: false,

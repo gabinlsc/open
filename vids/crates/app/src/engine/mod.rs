@@ -6,7 +6,7 @@ pub mod export;
 pub mod player;
 pub mod renders;
 pub mod sounds;
-pub mod still;
+pub mod steady;
 pub mod sync;
 pub mod thumbs;
 

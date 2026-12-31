@@ -248,6 +248,7 @@ impl Studio {
     pub fn sync(&self) {
         let project = self.session().project().clone();
         self.worker.want_lights(&project, None);
+        self.worker.want_steady(&project);
         self.bank.set_files(&self.seen(&project));
         self.sounds.set_files(&files(&project, &|_| None));
         let mut m = self.monitors();
@@ -712,7 +713,7 @@ impl Studio {
         let files = files(&project, &|_| None);
         let mut last = std::time::Instant::now() - Duration::from_secs(1);
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            export::run(&project, sequence, &files, &settings, &mut |p| {
+            export::run(&project, sequence, &files, &self.worker.steady, &settings, &mut |p| {
                 if last.elapsed() > Duration::from_millis(150) {
                     last = std::time::Instant::now();
                     self.job(id, |j| (j.done, j.left) = (p.done, p.left));

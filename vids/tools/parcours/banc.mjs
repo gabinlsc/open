@@ -166,12 +166,22 @@ export async function page(port, o = {}) {
     if ((await p.getAttribute(".expert", "aria-checked")) !== String(on)) await p.cliquer(".expert");
     if (on) await p.touche("\\"); // tout le montage à l'écran
   };
+  /** Attend la fin de l'export vers ce fichier. */
+  p.fini = async (fichier) => {
+    const fin = Date.now() + 150000;
+    for (;;) {
+      const j = (await p.moteur("export_list")).find((x) => x.path === fichier && !["running", "waiting"].includes(x.state));
+      if (j) return void (await p.calme());
+      if (Date.now() > fin) throw new Error(`export trop long : ${fichier}`);
+      await p.waitForTimeout(100);
+    }
+  };
   /** Exporte par l'interface du mode Simple et attend la fin. */
   p.exporter = async (fichier) => {
     await p.cliquer(".rail >> text=Exporter");
     await p.reponse(fichier);
     await p.click(".side >> text=Exporter la vidéo");
-    await p.waitForSelector(".job.done, .job.failed", { timeout: 150000 });
+    await p.fini(fichier);
   };
   /** Ouvre un média du panneau Projet dans la source (mode Expert). */
   p.source = async (nom) => {
@@ -188,12 +198,7 @@ export async function page(port, o = {}) {
     await p.touche("Control+m");
     await p.reponse(fichier);
     await p.click(".modal >> text=Ajouter à la file et exporter");
-    const finis = () => p.moteur("export_list").then((l) => l.some((j) => j.path === fichier && !["running", "waiting"].includes(j.state)));
-    const fin = Date.now() + 150000;
-    while (!(await finis())) {
-      if (Date.now() > fin) throw new Error(`export trop long : ${fichier}`);
-      await p.waitForTimeout(100);
-    }
+    await p.fini(fichier);
     await p.touche("Escape");
   };
   p.fermerPage = () => contexte.close();
@@ -208,7 +213,9 @@ export async function finir() {
 // ─── Contrôle des fichiers produits ─────────────────────────────────────────
 
 const lire = (outil, args) => {
-  const r = spawnSync(outil, args, { maxBuffer: 1 << 28 });
+  // Le ffmpeg du système charge ses bibliothèques, pas celles que Vids fabrique.
+  const { LD_LIBRARY_PATH: _, ...env } = process.env;
+  const r = spawnSync(outil, args, { maxBuffer: 1 << 28, env });
   if (r.status !== 0) throw new Error(`${outil} : ${r.stderr}`);
   return r.stdout;
 };
@@ -254,4 +261,11 @@ export function suite(fichier) {
     out.push([max < 40 ? "n" : "rvb"[rgb.indexOf(max)], x === w ? null : (Math.round(x / 8) + 149) % 150]); // le carré part de 8
   }
   return out;
+}
+
+/** À quel point l'image change d'une image à l'autre (0 : fixe). */
+export function agite(fichier) {
+  const t = String(lire("ffmpeg", ["-v", "error", "-i", fichier, "-vf", "scale=640:360,crop=560:300,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-"]));
+  const v = [...t.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1])).slice(5, -5);
+  return v.reduce((a, b) => a + b, 0) / v.length;
 }

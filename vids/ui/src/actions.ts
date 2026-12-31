@@ -8,11 +8,11 @@ import type { Sequence } from "./gen/Sequence";
 import type { Source } from "./gen/Source";
 import type { Title } from "./gen/Title";
 import type { Which } from "./gen/Which";
-import { t } from "./i18n";
+import { decimal, t } from "./i18n";
 import { live } from "./live";
 import { clipsOf, endOf, expand, extentOf, findClip, hasAngles, lengthOf, shownClip } from "./model";
 import { head, playing, setHead, setSpeed } from "./playhead";
-import { complain, current, isEmpty, say, selectShown, sequence, useStore, type EditTool, type Space, type UiState } from "./store";
+ import { complain, current, isEmpty, say, selectShown, sequence, useStore, type EditTool, type Space, type UiState } from "./store";
 import { frameAt, frameLength, snapFrame, ticks, timeOf } from "./time";
 
 const S = () => useStore.getState();
@@ -245,6 +245,26 @@ async function syncClips(): Promise<void> {
     if (dt !== 0) await s.edit({ op: "move", ids: expand(q, [c.id]), dt: Math.max(-c.start, dt), dv: 0, da: 0, insert: false, copy: false });
   }
   if (lost) complain(t("Le son de certains clips ne ressemble pas assez à celui du premier : ils n'ont pas bougé."));
+}
+
+/** Amène les clips choisis, ou tous, au même volume perçu. */
+async function levelClips(): Promise<void> {
+  const q = seq();
+  if (!q) return;
+  const s = S();
+  const wide = s.selection.length ? new Set(expand(q, s.selection)) : null;
+  const ids = q.audio.filter((x) => wide || x.role !== "music").flatMap((x) => x.clips.filter((c) => !wide || wide.has(c.id)).map((c) => c.id));
+  const n = await s.run(() => api.levelClips(ids, -16));
+  if (n) say(t("Tous ces sons ont maintenant le même volume."));
+}
+
+/** Mesure le film entier et le règle au niveau voulu. */
+export async function levelOutput(target: number): Promise<void> {
+  const r = await S().run(() => api.levelOutput(target));
+  if (!r) return;
+  const near = Math.abs(r[0] - target) < 0.5;
+  if (near) say(`${t("Volume du film réglé")} : ${decimal(r[0])} LUFS.`);
+  else complain(`${t("Le film est trop faible pour ce niveau. Obtenu")} : ${decimal(r[0])} LUFS.`);
 }
 
 /** Compose d'avance ce qui se lit mal : entre l'entrée et la sortie, ou partout. */
@@ -558,6 +578,8 @@ export const ACTIONS: Record<string, Action> = {
     on: some,
   },
   "clip.nest": { label: "Imbriquer dans une séquence…", run: () => S().set({ dialog: { kind: "rename", title: t("Imbriquer dans une séquence"), value: t("Séquence imbriquée"), done: (name) => void S().edit({ op: "nest", ids: chosen(), name }) } }), on: some },
+  "clip.level": { label: "Mettre au même volume", run: () => void levelClips(), on: has },
+  "sequence.level": { label: "Régler le volume pour Internet", run: () => void levelOutput(-14), on: has },
   "clip.sync": { label: "Caler par le son", run: () => void syncClips(), on: (s) => s.selection.length > 1 },
   "clip.cameras": { label: "Voir toutes les caméras", keys: ["Shift+0"], run: () => S().set({ cameras: !S().cameras }), on: (s) => hasAngles(sequence(s)) },
   ...Object.fromEntries(

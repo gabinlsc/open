@@ -232,6 +232,21 @@ export function couleur(fichier, s, u, v) {
   const i = (Math.floor(v * 180) * 320 + Math.floor(u * 320)) * 3;
   return [...px.subarray(i, i + 3)];
 }
+/** Niveau de chaque voie en dB, filtré à une fréquence ou non, entre deux instants. */
+export function niveau(fichier, de, a, hz) {
+  const filtre = `atrim=${de}:${a},${hz ? `bandpass=f=${hz}:w=20,` : ""}astats=metadata=0`;
+  const { LD_LIBRARY_PATH: _, ...env } = process.env;
+  const r = spawnSync("ffmpeg", ["-hide_banner", "-i", fichier, "-af", filtre, "-f", "null", "-"], { env, maxBuffer: 1 << 26 });
+  const v = [...String(r.stderr).matchAll(/RMS level dB: (-?[\d.]+|-inf)/g)].map((m) => (m[1] === "-inf" ? -120 : Number(m[1])));
+  return v.slice(0, 2);
+}
+/** Niveau perçu (LUFS) et crête vraie (dBTP) du fichier, mesurés par un autre logiciel que le nôtre. */
+export function lufs(fichier) {
+  const { LD_LIBRARY_PATH: _, ...env } = process.env;
+  const r = String(spawnSync("ffmpeg", ["-hide_banner", "-i", fichier, "-af", "ebur128=peak=true", "-f", "null", "-"], { env, maxBuffer: 1 << 26 }).stderr);
+  const fin = r.slice(r.lastIndexOf("Summary:"));
+  return { i: Number(fin.match(/I:\s+(-?[\d.]+)/)[1]), crete: Number(fin.match(/Peak:\s+(-?[\d.]+)/)[1]) };
+}
 /** Instants (secondes) où le son démarre après un silence. */
 export function bips(fichier, seuil = 0.1) {
   const b = lire("ffmpeg", ["-v", "error", "-i", fichier, "-ac", "1", "-ar", "8000", "-f", "f32le", "-"]);

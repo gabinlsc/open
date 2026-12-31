@@ -17,6 +17,7 @@ use super::render::{Frame, RenderMsg};
 use crate::dto::*;
 use crate::engine::backstage::Backstage;
 use crate::engine::export::ExportSettings;
+use crate::engine::voice::{self, VoiceState};
 use crate::error::ApiError;
 use crate::handles::Overlay;
 use crate::session::Session;
@@ -220,6 +221,43 @@ pub async fn media_import(
     let studio = shared.studio.clone();
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     heavy(move || Ok(studio.import(&paths, mode.map(|m| (m, at.unwrap_or_default())), bin)?)).await
+}
+
+// ─── Voix off et volume ─────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn mic_list() -> Reply<Vec<String>> {
+    heavy(|| Ok(voice::microphones())).await
+}
+
+#[tauri::command]
+pub async fn voice_start(shared: State<'_, Shared>, mic: Option<String>, at: Time, heard: bool) -> Reply<()> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.voice_start(mic, at, heard)).await
+}
+
+#[tauri::command]
+pub fn voice_state(shared: State<'_, Shared>) -> VoiceState {
+    shared.studio.voice_state()
+}
+
+#[tauri::command]
+pub async fn voice_stop(shared: State<'_, Shared>, keep: bool) -> Reply<Vec<Id>> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.voice_stop(keep)).await
+}
+
+/// Amène le film à ce niveau perçu, en LUFS. Rend le niveau obtenu et la crête.
+#[tauri::command]
+pub async fn level_output(shared: State<'_, Shared>, target: f64) -> Reply<(f64, f64)> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.level_output(target).map(|l| (l.lufs, l.peak))).await
+}
+
+#[tauri::command]
+pub async fn level_clips(shared: State<'_, Shared>, ids: Vec<Id>, target: f64) -> Reply<usize> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.level_clips(&ids, target)).await
 }
 
 #[tauri::command]

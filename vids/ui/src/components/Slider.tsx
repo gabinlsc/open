@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { live } from "../live";
-import { comma } from "../i18n";
+import { comma, lang } from "../i18n";
 import { parseNumber } from "../number";
 
 interface Props {
@@ -23,7 +23,9 @@ interface Props {
 }
 
 /** Curseur : le nom, la valeur qu'on peut taper, et une barre remplie depuis la valeur de repos. */
-export function Slider({ label, value, min, max, step = 1, rest, unit = "", curve = 1, extra, onLive, onCommit }: Props) {
+export function Slider({ label, value, min, max, step = 1, rest, unit: given = "", curve = 1, extra, onLive, onCommit }: Props) {
+  // L'écart d'exposition se note IL en français, EV en anglais.
+  const unit = given === " IL" && lang() === "en" ? " EV" : given;
   const [local, setLocal] = useState(value);
   const [text, setText] = useState<string | null>(null);
   const held = useRef(false);

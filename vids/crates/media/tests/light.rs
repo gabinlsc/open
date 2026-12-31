@@ -1,4 +1,6 @@
 //! La copie légère montre la même image au même instant, y compris quand la cadence varie.
+// Fabrique ses films avec le ffmpeg du système, absent des machines Windows de GitHub.
+#![cfg(not(windows))]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::path::Path;
@@ -13,6 +15,8 @@ fn film(path: &Path, filter: &str, extra: &[&str]) {
         .args(["-v", "error", "-y", "-f", "lavfi", "-i", filter, "-fps_mode", "passthrough"])
         .args(extra)
         .arg(path)
+        // Celui du système, avec ses propres bibliothèques.
+        .env_remove("LD_LIBRARY_PATH")
         .status()
         .unwrap()
         .success();

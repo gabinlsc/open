@@ -9,6 +9,7 @@ export const PANELS = {
   titles: "Titres",
   captions: "Sous-titres",
   mixer: "Mixeur",
+  voice: "Voix off",
   scopes: "Mesures",
   keyframes: "Images clés",
   markers: "Marqueurs",
@@ -37,7 +38,7 @@ const s = (dir: Split["dir"], sizes: number[], ...kids: Node[]): Split => ({ dir
 export const WORKSPACES: { id: string; label: string; root: Node }[] = [
   { id: "edit", label: "Montage", root: s("col", [0.54, 0.46], s("row", [0.42, 0.58], g("source", "inspector", "keyframes"), g("program")), s("row", [0.24, 0.65, 0.11], g("project", "effects", "titles", "markers", "history"), g("timeline"), g("mixer"))) },
   { id: "color", label: "Couleur", root: s("row", [0.72, 0.28], s("col", [0.62, 0.38], s("row", [0.34, 0.66], g("scopes"), g("program")), g("timeline")), g("inspector", "effects", "keyframes")) },
-  { id: "sound", label: "Son", root: s("row", [0.7, 0.3], s("col", [0.4, 0.6], s("row", [0.4, 0.6], g("project", "effects"), g("program")), g("timeline")), s("col", [0.5, 0.5], g("inspector"), g("mixer"))) },
+  { id: "sound", label: "Son", root: s("row", [0.7, 0.3], s("col", [0.4, 0.6], s("row", [0.4, 0.6], g("project", "effects"), g("program")), g("timeline")), s("col", [0.5, 0.5], g("inspector", "voice"), g("mixer"))) },
   { id: "text", label: "Texte", root: s("col", [0.6, 0.4], s("row", [0.26, 0.48, 0.26], g("captions", "titles"), g("program"), g("inspector")), g("timeline")) },
 ];
 export const HOME = WORKSPACES[0]!.root;

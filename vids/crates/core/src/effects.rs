@@ -230,6 +230,7 @@ pub const EFFECTS: &[EffectSpec] = &[
         label: "Limiteur",
         family: Family::Sound,
         params: &[
+            p("gain", "Volume d'entrée", -24.0, 24.0, 0.0, 0.1, " dB"),
             p("ceiling", "Plafond", -12.0, 0.0, -1.0, 0.1, " dB"),
             p("release", "Relâchement", 10.0, 1000.0, 80.0, 1.0, " ms"),
         ],

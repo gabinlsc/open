@@ -18,7 +18,8 @@ use crate::engine::export::{self, ExportError, ExportSettings};
 use crate::engine::player::Player;
 use crate::engine::sounds::SoundBank;
 use crate::engine::thumbs::{Thumbs, trim_cache, wave};
-use crate::engine::{Files, files};
+use crate::engine::voice::{self, Voice, VoiceState};
+use crate::engine::{Files, files, level};
 use crate::error::ApiError;
 use crate::handles::Handles;
 use crate::session::Session;
@@ -88,6 +89,18 @@ pub struct Dirs {
     /// Formes d'onde, copies légères, rendus : tout peut être effacé sans rien perdre.
     pub cache: PathBuf,
     pub recovery: PathBuf,
+    /// Voix enregistrées tant que le projet n'a pas encore son propre dossier.
+    pub voices: PathBuf,
+}
+
+/// Voix off en cours.
+struct Take {
+    voice: Voice,
+    /// Où la poser, et ce qu'il faut sauter au début du fichier.
+    at: Time,
+    skip: Time,
+    played: bool,
+    volume: f32,
 }
 
 /// Fenêtres des moniteurs, en pixels physiques.
@@ -119,6 +132,7 @@ pub struct Studio {
     jobs: Mutex<Vec<Job>>,
     jobs_change: Condvar,
     next_job: AtomicU32,
+    take: Mutex<Option<Take>>,
     out: Arc<dyn Out>,
 }
 
@@ -164,6 +178,7 @@ impl Studio {
             jobs: Mutex::default(),
             jobs_change: Condvar::new(),
             next_job: AtomicU32::new(1),
+            take: Mutex::default(),
             out,
         });
         let weak = Arc::downgrade(&s);
@@ -512,6 +527,160 @@ impl Studio {
             }
             true
         })?)
+    }
+
+    // ─── Voix off et volume ─────────────────────────────────────────────
+
+    /// Enregistre le micro à partir de `at`, pendant que le montage défile. `heard` : l'entendre aussi (au casque).
+    pub fn voice_start(&self, mic: Option<String>, at: Time, heard: bool) -> Result<(), ApiError> {
+        let mut take = lock(&self.take);
+        if take.is_some() {
+            return Err(ApiError::new("mic", "Un enregistrement est déjà en cours."));
+        }
+        let (dir, end) = {
+            let s = self.session();
+            let dir = s.path().and_then(|p| Some((p.parent()?, p.file_stem()?.to_string_lossy().into_owned())));
+            let p = s.project();
+            let end = p.sequence(p.active).map(|s| s.duration()).unwrap_or_default();
+            (dir.map_or_else(|| self.dirs.voices.clone(), |(d, n)| d.join(format!("{n} - voix"))), end)
+        };
+        self.pause();
+        let voice = Voice::start(mic, voice::free_name(&dir))?;
+        let volume = self.player.volume();
+        // Après la fin du montage, on parle dans le vide : rien à faire défiler.
+        let played = at < end;
+        let since = |v: &Voice| Time::from_secs_lossy(v.since().as_secs_f64());
+        let mut start = at - since(&voice);
+        if played {
+            if !heard {
+                self.player.set_volume(0.0);
+            }
+            self.set_loop(Which::Program, None);
+            self.focus(Which::Program);
+            self.player.seek(at);
+            self.play(Which::Program, 1.0);
+            // Le film avance avec la carte son, qui met un instant à partir : on compare les deux horloges en route.
+            std::thread::sleep(Duration::from_millis(250));
+            start = self.player.now() - since(&voice);
+        }
+        *take = Some(Take { voice, at, skip: (at - start).max(Time::ZERO), played, volume });
+        Ok(())
+    }
+
+    pub fn voice_state(&self) -> VoiceState {
+        let take = lock(&self.take);
+        let Some(t) = &*take else { return VoiceState::default() };
+        let mut s = t.voice.state();
+        s.seconds = (s.seconds - t.skip.as_secs()).max(0.0);
+        // Pause demandée avant la fin : c'est fini aussi pour la voix, sinon la suite ne serait plus calée.
+        let end = {
+            let p = self.session().project().clone();
+            p.sequence(p.active).map(|s| s.duration()).unwrap_or_default()
+        };
+        if t.played && self.player.playing().is_none() && self.player.now() + Time::millis(60) < end {
+            s.on = false;
+        }
+        s
+    }
+
+    /// Termine. `keep` : poser la voix dans le montage, sur la première piste libre.
+    pub fn voice_stop(&self, keep: bool) -> Result<Vec<Id>, ApiError> {
+        let Some(t) = lock(&self.take).take() else { return Ok(vec![]) };
+        t.voice.finish();
+        self.pause();
+        self.player.set_volume(t.volume);
+        let path = t.voice.path.clone();
+        if !keep {
+            let _ = std::fs::remove_file(&path);
+            return Ok(vec![]);
+        }
+        let media = probe(&path)?;
+        let done = self.session().change("Voix off", |p| {
+            let id = Session::add_media(p, vec![media]).first().copied().ok_or(EditError::Missing)?;
+            let source = Source {
+                content: Content::Media { media: id },
+                name: None,
+                from: Some(t.skip),
+                to: None,
+                duration: None,
+                no_video: true,
+                no_audio: false,
+            };
+            let op = Op::Place {
+                sources: vec![source],
+                at: t.at,
+                mode: Mode::Above,
+                video: None,
+                audio: None,
+                ends: Default::default(),
+            };
+            openvids_core::edit::apply(p, op)
+        })?;
+        self.changed();
+        Ok(done.select.unwrap_or_default())
+    }
+
+    fn told_progress(&self) -> impl Fn(f64) -> bool + '_ {
+        let last = Mutex::new(std::time::Instant::now());
+        move |p| {
+            let mut last = lock(&last);
+            if last.elapsed() > Duration::from_millis(150) {
+                *last = std::time::Instant::now();
+                self.emit("import:progress", serde_json::json!({ "done": (p * 100.0) as u32, "total": 100 }));
+            }
+            true
+        }
+    }
+
+    /// Règle la sortie du film à `target` LUFS, crêtes comprises.
+    pub fn level_output(&self, target: f64) -> Result<level::Level, ApiError> {
+        let p = self.session().committed().clone();
+        let id = p.active;
+        let silent = || ApiError::new("sound", "Il n'y a aucun son à régler dans ce montage.");
+        let l = level::output(&p, id, &files(&p, &|_| None), target.clamp(-40.0, -6.0), &self.told_progress())
+            .map_err(|()| silent())?
+            .ok_or_else(silent)?;
+        self.session().change("Régler le volume", |p| {
+            level::set_output(p, id, l.gain);
+            Ok(Done::default())
+        })?;
+        self.changed();
+        Ok(l)
+    }
+
+    /// Met des clips au même volume perçu. Rend combien ont changé.
+    pub fn level_clips(&self, ids: &[Id], target: f64) -> Result<usize, ApiError> {
+        let p = self.session().committed().clone();
+        let Some(s) = p.sequence(p.active) else { return Ok(0) };
+        let f = files(&p, &|_| None);
+        let list: Vec<&Arc<Clip>> = s.audio.iter().flat_map(|t| &t.clips).filter(|c| ids.contains(&c.id)).collect();
+        let told = self.told_progress();
+        let mut set: Vec<(Id, f64)> = vec![];
+        for (i, c) in list.iter().enumerate() {
+            told(i as f64 / list.len() as f64);
+            if let Some(g) = level::clip(&p, c, &f, target.clamp(-40.0, -6.0)) {
+                set.push((c.id, (g * 10.0).round() / 10.0));
+            }
+        }
+        if set.is_empty() {
+            return Err(ApiError::new("sound", "Il n'y a aucun son à régler dans ces plans."));
+        }
+        self.session().change("Égaliser les volumes", |p| {
+            let active = p.active;
+            let Some(s) = p.sequence_mut(active) else { return Ok(Done::default()) };
+            for t in s.audio.iter_mut().filter(|t| t.clips.iter().any(|c| set.iter().any(|x| x.0 == c.id))) {
+                for c in &mut Arc::make_mut(t).clips {
+                    let Some((_, g)) = set.iter().find(|x| x.0 == c.id) else { continue };
+                    let gain = &mut Arc::make_mut(c).sound.gain;
+                    // Une courbe de volume garde sa forme : elle monte ou descend d'un bloc.
+                    gain.keys.iter_mut().for_each(|k| k.v = (k.v + g).clamp(-60.0, 24.0));
+                    gain.v = *g;
+                }
+            }
+            Ok(Done::default())
+        })?;
+        self.changed();
+        Ok(set.len())
     }
 
     /// Recopie le projet dans le dossier de secours s'il a changé.

@@ -22,6 +22,7 @@ import { ExportSimple } from "./Export";
 import { CropTile, FitPick, Flips, peek } from "./Frame";
 import { MOODS, PASSAGES, TITLES, moodFilter, type Mood } from "./looks";
 import { TitleEditor } from "./Title";
+import { VoiceOver } from "./VoiceOver";
 
 const edit = (op: Op) => useStore.getState().edit(op);
 
@@ -325,6 +326,9 @@ function Sound() {
         {t("Ajouter une musique")}
       </button>
       {heard ? <Voice clip={heard} music={music.some((m) => m.clips.some((x) => x.id === heard.id))} /> : <Empty text={t("Choisissez un plan ou une musique dans le montage pour régler son volume.")} />}
+      <Block title={t("Votre voix")}>
+        <VoiceOver />
+      </Block>
       {music.map((m) => (
         <Music key={m.id} track={m} />
       ))}
@@ -372,19 +376,18 @@ function Music({ track }: { track: Track }) {
   );
 }
 
-/** Volume final : le même niveau que ce que diffusent les plateformes, sans saturer. */
+/** Volume final : le film entier est mesuré, puis amené au niveau que diffusent les plateformes, sans saturer. */
 function Master({ seq }: { seq: Sequence }) {
   const on = seq.master.effects.some((e) => e.kind === "limiter");
-  const set = async (v: boolean) => {
-    if (v) await edit({ op: "add_effect", targets: [{ on: "master" }], kind: "compressor", values: { threshold: -24, ratio: 3, makeup: 6 }, data: {} }).then(() => edit({ op: "add_effect", targets: [{ on: "master" }], kind: "limiter", values: { ceiling: -1 }, data: {} }));
-    else for (const kind of ["compressor", "limiter"]) await edit({ op: "remove_effect", targets: [{ on: "master" }], effect: null, kind });
-  };
   return (
     <Block title={t("Tout le film")}>
-      <div className="row between">
-        <span>{t("Volume bien réglé pour Internet")}</span>
-        <Switch label={t("Volume bien réglé pour Internet")} on={on} onChange={(v) => void set(v)} />
-      </div>
+      <button className="btn secondary wide" onClick={() => runAction("sequence.level")}>{t("Régler le volume pour Internet")}</button>
+      <button className="btn secondary wide" onClick={() => runAction("clip.level")}>{t("Mettre au même volume")}</button>
+      {on ? (
+        <button className="btn ghost small start" onClick={() => void edit({ op: "remove_effect", targets: [{ on: "master" }], effect: null, kind: "limiter" })}>{t("Revenir au volume d'origine")}</button>
+      ) : (
+        <p className="hint">{t("À faire en dernier, juste avant d'exporter.")}</p>
+      )}
     </Block>
   );
 }

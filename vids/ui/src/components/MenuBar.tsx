@@ -59,7 +59,7 @@ export function MenuBar() {
   const full: Menu[] = [
     { label: "Fichier", items: file },
     { label: "Édition", items: go("edit.undo", "edit.redo", null, "edit.cut", "edit.copy", "edit.paste", "edit.paste_insert", "edit.paste_look", "edit.duplicate", null, "edit.delete", "edit.ripple_delete", null, "edit.select_all", "edit.select_none", "edit.select_track", null, "app.palette") },
-    { label: "Clip", items: go("clip.split", "clip.split_all", "clip.trim_start", "clip.trim_end", null, "clip.speed", "clip.reverse", "clip.freeze", null, "clip.link", "clip.group", "clip.ungroup", "clip.enable", "clip.nest", null, "clip.sync", "media.multicam", null, "clip.match", "clip.rename", "clip.reset") },
+    { label: "Clip", items: go("clip.split", "clip.split_all", "clip.trim_start", "clip.trim_end", null, "clip.speed", "clip.reverse", "clip.freeze", null, "clip.link", "clip.group", "clip.ungroup", "clip.enable", "clip.nest", null, "clip.sync", "clip.level", "media.multicam", null, "clip.match", "clip.rename", "clip.reset") },
     { label: "Séquence", items: go("sequence.new", "sequence.settings", "sequence.render", null, "sequence.title", "sequence.adjust", "sequence.solid", "caption.add", null, "track.add_video", "track.add_audio", null, "transition.video", "transition.sound", "transition.everywhere", null, "mark.lift", "mark.extract") },
     { label: "Marques", items: go("mark.in", "mark.out", "mark.clip", "mark.clear", "mark.go_in", "mark.go_out", null, "marker.add", "marker.next", "marker.prev") },
     {

@@ -158,7 +158,7 @@ fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>
     let prefs = Prefs::load(&prefs_path);
     let render = Arc::new(Mutex::new(None));
     let bridge = Arc::new(Bridge { app: app.handle().clone(), render: render.clone() });
-    let dirs = Dirs { cache, recovery: base.join("secours") };
+    let dirs = Dirs { cache, recovery: base.join("secours"), voices: base.join("voix") };
     let studio = Studio::new(dirs, prefs.hardware, cfg!(not(feature = "bench")), bridge);
     studio.player.set_volume(prefs.volume);
     studio.set_lights(prefs.proxies);
@@ -253,6 +253,12 @@ fn commands(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
         commands::render_stop,
         commands::cache_size,
         commands::cache_clear,
+        commands::mic_list,
+        commands::voice_start,
+        commands::voice_state,
+        commands::voice_stop,
+        commands::level_output,
+        commands::level_clips,
         commands::edit_apply,
         commands::edit_preview,
         commands::edit_cancel,

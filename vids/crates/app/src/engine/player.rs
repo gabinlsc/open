@@ -248,6 +248,10 @@ impl Player {
         self.set(|s| s.range = range.filter(|r| r.0 < r.1));
     }
 
+    pub fn volume(&self) -> f32 {
+        lock(&self.inner.state).volume
+    }
+
     pub fn set_volume(&self, v: f32) {
         self.set(|s| s.volume = v.clamp(0.0, 1.0));
     }

@@ -147,11 +147,14 @@ impl Fx {
                 }
             }
             Fx::Limiter { line, peaks, n, gain } => {
-                let ceiling = db(v("ceiling"));
+                let (ceiling, push) = (db(v("ceiling")), db(v("gain")) as f32);
                 let ahead = (AHEAD * r) as i64;
                 let down = (-1.0 / (v("release").max(1.0) / 1000.0 * r)).exp();
                 let up = (-1.0 / (AHEAD * r / 5.0)).exp();
                 for s in buf.chunks_exact_mut(2) {
+                    if push != 1.0 {
+                        s.iter_mut().for_each(|x| *x *= push);
+                    }
                     let peak = s.iter().fold(0f64, |m, x| m.max(f64::from(x.abs())));
                     let want = if peak > ceiling { ceiling / peak } else { 1.0 };
                     // Le plus petit gain demandé dans la fenêtre à venir.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { levelOutput } from "../actions";
 import { api } from "../api";
 import { type Owner, useParam } from "../components/Param";
 import type { Track } from "../gen/Track";
@@ -196,6 +197,12 @@ export function Mixer() {
           <dd className="nums">–</dd>
           <dt className="unit">LUFS</dt>
         </dl>
+        <select className="adder" aria-label={t("Régler le volume du film")} title={t("Mesure le film entier, puis règle la sortie")} value="" onChange={(e) => void levelOutput(Number(e.target.value))}>
+          <option value="" disabled>{t("Régler…")}</option>
+          <option value={-14}>{t("Internet, −14 LUFS")}</option>
+          <option value={-16}>{t("Podcast, −16 LUFS")}</option>
+          <option value={-23}>{t("Télévision, −23 LUFS")}</option>
+        </select>
       </div>
       {chosen && (
         <div className="panel-pad">

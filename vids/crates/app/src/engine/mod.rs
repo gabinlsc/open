@@ -3,12 +3,14 @@
 pub mod backstage;
 pub mod bank;
 pub mod export;
+pub mod level;
 pub mod player;
 pub mod renders;
 pub mod sounds;
 pub mod steady;
 pub mod sync;
 pub mod thumbs;
+pub mod voice;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

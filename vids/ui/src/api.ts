@@ -21,6 +21,7 @@ import type { Sequence } from "./gen/Sequence";
 import type { Snapshot } from "./gen/Snapshot";
 import type { ThemeChoice } from "./gen/ThemeChoice";
 import type { Tick } from "./gen/Tick";
+import type { VoiceState } from "./gen/VoiceState";
 import type { Which } from "./gen/Which";
 
 export type { AppStatus, Backstage, CanvasEvent, Catalog, ExportSettings, JobDto, Op, Overlay, RecentDto, RecoveryDto, ResolvedTheme, Snapshot, ThemeChoice, Tick, Which };
@@ -51,6 +52,14 @@ export const api = {
   prefsUi: (key: string, value: unknown) => call<void>("prefs_ui", { key, value: value ?? null }),
   catalog: () => call<Catalog>("catalog"),
   fonts: () => call<string[]>("fonts_list"),
+
+  mics: () => call<string[]>("mic_list"),
+  voiceStart: (mic: string | null, at: number, heard: boolean) => call<void>("voice_start", { mic, at: Math.round(at), heard }),
+  voiceState: () => call<VoiceState>("voice_state"),
+  voiceStop: (keep: boolean) => call<number[]>("voice_stop", { keep }),
+  /** Niveau obtenu, en LUFS, et crête en dB. */
+  levelOutput: (target: number) => call<[number, number]>("level_output", { target }),
+  levelClips: (ids: number[], target: number) => call<number>("level_clips", { ids, target }),
 
   state: () => call<Snapshot>("project_state"),
   newProject: (name: string) => call<Snapshot>("project_new", { name }),

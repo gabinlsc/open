@@ -3,7 +3,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { S, agite, banc, bips, couleur, fabriquer, finir, media, page, proche, sonde, suite } from "./banc.mjs";
+import { S, agite, banc, lufs, niveau, bips, couleur, fabriquer, finir, media, page, proche, sonde, suite } from "./banc.mjs";
 
 const ROUGE = [187, 44, 43];
 const VERT = [45, 157, 75];
@@ -12,6 +12,12 @@ const secs = (t) => Math.round((t / S) * 1000) / 1000;
 /** [début, durée] de chaque clip d'une piste, en secondes. */
 const places = (t) => t.clips.map((c) => [secs(c.start), secs(c.duration)]);
 const noms = (t) => t.clips.map((c) => c.name.replace(/\..*/, ""));
+
+/** Réglages d'export prêts à changer. */
+const reglages = async (p) => {
+  const s = await p.seq();
+  return { path: "", format: "h264", width: s.width, height: s.height, rate: s.rate, videoKbps: 8000, audioKbps: 192, hardware: false, range: null, reframe: "contain" };
+};
 
 const parcours = {
   // ─── Étape 1 : le cœur ────────────────────────────────────────────────────
@@ -759,6 +765,113 @@ const parcours = {
     await p.exporter(film);
     c.vrai("même image à l'export", proche(couleur(film, 0.5, 0.25, 0.5), gris, 6), JSON.stringify(couleur(film, 0.5, 0.25, 0.5)));
     c.egal("le film est en Rec.709", sonde(film).video.couleur.slice(0, 3), ["bt709", "bt709", "bt709"]);
+  },
+
+  // ─── Étape 4 : le son ─────────────────────────────────────────────────────
+
+  /** Volume, côtés, fondus, courbes, musique qui s'efface sous la voix, et niveau final mesuré par ailleurs. */
+  async son(p, c, dossier) {
+    await p.deposer("voix.m4a");
+    const place = await p.seq();
+    // Une voix seule : sur une piste ordinaire, pas celle de la musique.
+    const v = place.audio.flatMap((x) => x.clips)[0];
+    c.vrai("la voix est posée", !!v);
+    await p.moteur("edit_apply", { op: { op: "patch_track", id: place.audio.find((x) => x.clips.length).id, patch: { role: "voice", duck: 0 } } });
+    await p.deposer("musique.wav");
+    await p.expert();
+    const s = await p.seq();
+    const piste = s.audio.find((x) => x.role === "music");
+    c.vrai("la musique a sa piste, et s'efface", piste?.clips.length === 1 && piste.duck > 0, JSON.stringify(s.audio.map((x) => [x.role, x.duck, x.clips.length])));
+    const m = piste.clips[0].id;
+    await p.moteur("edit_apply", { op: { op: "trim", ids: [m], edge: "end", dt: 12 * S - piste.clips[0].duration, mode: "normal" } });
+    const film = path.join(dossier, "voix.wav");
+    const sortir = async (f) => {
+      await p.moteur("export_start", { settings: { ...(await reglages(p)), format: "wav", path: f }, sequence: null });
+      await p.fini(f);
+    };
+    await sortir(film);
+    // 277 Hz n'existe que dans la musique, à droite. On parle de 1 à 3 s ; elle bat deux fois par seconde.
+    const [parle, tait] = [niveau(film, 1.8, 2.8, 277)[1], niveau(film, 0.3, 0.8, 277)[1]];
+    c.vrai("musique baissée de 12 dB sous la voix", Math.abs(tait - parle - 12) < 1.5, `${tait} puis ${parle}`);
+    // Volume, panoramique et fondu, au clip.
+    await p.moteur("edit_apply", { op: { op: "patch_track", id: piste.id, patch: { duck: 0 } } });
+    await p.moteur("edit_apply", { op: { op: "patch", ids: [v.id], patch: { disabled: true } } });
+    const base = path.join(dossier, "base.wav");
+    await sortir(base);
+    await p.moteur("edit_apply", { op: { op: "set_many", target: { on: "clip", id: m }, values: [["sound.gain", -6], ["sound.pan", 1]], t: 0 } });
+    await p.moteur("edit_apply", { op: { op: "patch", ids: [m], patch: { fadeIn: 2 * S } } });
+    const regle = path.join(dossier, "regle.wav");
+    await sortir(regle);
+    const [a, b] = [niveau(base, 5, 7), niveau(regle, 5, 7)];
+    c.vrai("−6 dB à droite, plus rien à gauche", Math.abs(b[1] - a[1] + 6) < 0.1 && b[0] < -90, JSON.stringify([a, b]));
+    const montee = [0.2, 1, 2.5].map((x) => niveau(regle, x, x + 0.1)[1] - niveau(base, x, x + 0.1)[1]);
+    c.vrai("arrivée en douceur", montee[0] < -25 && Math.abs(montee[1] + 12) < 1.5 && Math.abs(montee[2] + 6) < 0.1, JSON.stringify(montee));
+    // Une courbe de volume sur la piste : 0 dB à 4 s, −20 dB à 8 s.
+    for (const [t, db] of [[4, 0], [8, -20]]) await p.moteur("edit_apply", { op: { op: "set_key", target: { on: "track", id: piste.id }, path: "gain", t: t * S, v: db, ease: "linear" } });
+    const courbe = path.join(dossier, "courbe.wav");
+    await sortir(courbe);
+    const chute = niveau(regle, 5.95, 6.05)[1] - niveau(courbe, 5.95, 6.05)[1];
+    c.vrai("courbe de volume : −10 dB à mi-chemin", Math.abs(chute - 10) < 0.6, chute);
+    // Tout remettre, puis régler le film pour Internet, au bouton.
+    await p.touche("Control+z", 5);
+    await p.moteur("edit_apply", { op: { op: "patch", ids: [v.id], patch: { disabled: false } } });
+    await p.expert(false);
+    await p.cliquer('.rail >> text="Son"');
+    await p.cliquer("text=Régler le volume pour Internet");
+    await p.waitForSelector("text=Volume du film réglé");
+    const net = path.join(dossier, "net.wav");
+    await sortir(net);
+    const n = lufs(net);
+    c.vrai("−14 LUFS mesurés ailleurs, crêtes sous −1 dB", Math.abs(n.i + 14) <= 0.5 && n.crete <= -1, JSON.stringify(n));
+    await p.cliquer("text=Revenir au volume d'origine");
+    c.egal("le réglage s'enlève", (await p.seq()).master.effects.length, 0);
+    // Nettoyer le bruit : le souffle entre les mots descend, la voix reste.
+    await p.moteur("edit_apply", { op: { op: "patch_track", id: piste.id, patch: { muted: true } } });
+    const sale = path.join(dossier, "sale.wav");
+    await sortir(sale);
+    await p.moteur("edit_apply", { op: { op: "add_effect", targets: [{ on: "clip", id: v.id }], kind: "denoise", values: { amount: 80 }, data: {} } });
+    const propre = path.join(dossier, "propre.wav");
+    await sortir(propre);
+    const [av, ap] = [niveau(sale, 7.6, 8.8)[0], niveau(propre, 7.6, 8.8)[0]];
+    const [vv, vp] = [niveau(sale, 5.2, 6.8, 180)[0], niveau(propre, 5.2, 6.8, 180)[0]];
+    c.vrai("le souffle descend, la voix reste", av - ap > 8 && Math.abs(vv - vp) < 1, JSON.stringify([av, ap, vv, vp]));
+  },
+
+  /** Voix off : on parle pendant que le film défile ; la voix se pose où l'on était, sur une piste libre. */
+  async voix(p, c, dossier) {
+    await p.deposer("rouge.mp4");
+    await p.cliquer('.rail >> text="Son"');
+    await p.aller_a(2);
+    await p.click("text=Enregistrer ma voix");
+    await p.waitForSelector(".voice .count");
+    await p.waitForSelector(".voice .rec", { timeout: 6000 });
+    await p.waitForTimeout(1500);
+    const tete = await p.locator(".timecode").first().evaluate((e) => (e.value ?? e.textContent).split(":").reduce((a, x) => a * 60 + Number(x), 0));
+    c.vrai("le film défile pendant qu'on parle", (await p.moteur("voice_state")).on && tete >= 3, tete);
+    c.vrai("le niveau bouge", await p.locator(".voice .level i").evaluate((e) => e.style.transform !== "scaleX(0)" && e.style.transform !== ""));
+    await p.click("text=Terminer");
+    await p.waitForSelector("text=Enregistrer ma voix");
+    await p.calme();
+    const s = await p.seq();
+    const pistes = s.audio.filter((x) => x.clips.length);
+    const voix = pistes[1]?.clips[0];
+    c.vrai("posée à 2 s, sur une piste à elle", pistes.length === 2 && voix.start === 2 * S && secs(voix.duration) > 1.3 && secs(voix.duration) < 4, JSON.stringify([pistes.length, voix && secs(voix.start), voix && secs(voix.duration)]));
+    const f = path.join(dossier, "voix.mp4");
+    await p.exporter(f);
+    // Le micro d'essai siffle à 300 Hz.
+    const [avant, pendant] = [niveau(f, 1.2, 1.9, 300)[0], niveau(f, 2.3, 3, 300)[0]];
+    c.vrai("on l'entend dans le film, au bon endroit", pendant > -25 && avant < -50, `${avant} puis ${pendant}`);
+    // La barre d'espace arrête tout, et rien ne se perd.
+    await p.cliquer('.rail >> text="Son"');
+    await p.aller_a(4);
+    await p.click("text=Enregistrer ma voix");
+    await p.waitForSelector(".voice .rec", { timeout: 6000 });
+    await p.click("text=Jeter et recommencer");
+    await p.waitForSelector("text=Enregistrer ma voix");
+    await p.calme();
+    c.egal("jeté : rien de posé", (await p.seq()).audio.flatMap((x) => x.clips).length, 2);
+    await p.touche("Control+z");
+    c.egal("annulé d'un coup", (await p.seq()).audio.flatMap((x) => x.clips).length, 1);
   },
 
   async langue(p, c) {

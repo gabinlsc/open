@@ -9,6 +9,7 @@ import { Inspector } from "../panels/Inspector";
 import { Keyframes } from "../panels/Keyframes";
 import { Markers } from "../panels/Markers";
 import { Mixer } from "../panels/Mixer";
+import { VoiceOver } from "../panels/VoiceOver";
 import { ProjectPanel } from "../panels/Project";
 import { Scopes } from "../panels/Scopes";
 import { Models } from "../panels/Simple";
@@ -43,6 +44,11 @@ const BODY: Record<PanelId, () => React.ReactNode> = {
     </div>
   ),
   mixer: () => <Mixer />,
+  voice: () => (
+    <div className="panel-pad">
+      <VoiceOver />
+    </div>
+  ),
   scopes: () => <Scopes />,
   keyframes: () => <Keyframes />,
   markers: () => <Markers />,

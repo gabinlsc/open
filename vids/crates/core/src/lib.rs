@@ -7,6 +7,7 @@ pub mod history;
 pub mod lane;
 pub mod model;
 pub mod param;
+pub mod place;
 pub mod plan;
 pub mod time;
 

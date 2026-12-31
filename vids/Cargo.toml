@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/media", "crates/sound"]
+members = ["crates/core", "crates/media", "crates/sound", "crates/gpu"]
 # L'app Tauri exige WebView2 (Windows) : les autres crates se construisent et se testent partout.
-default-members = ["crates/core", "crates/media", "crates/sound"]
+default-members = ["crates/core", "crates/media", "crates/sound", "crates/gpu"]
 
 [workspace.package]
 version = "0.1.0"

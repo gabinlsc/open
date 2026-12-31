@@ -17,13 +17,16 @@ function Lancer($programme, $arguments) {
 function InstallerPaquet($msix) {
   Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue
   $script:id = Get-Content "$PSScriptRoot/../../crates/app/store/identite.json" -Raw -Encoding utf8 | ConvertFrom-Json
-  $certificat = New-SelfSignedCertificate -Type Custom -Subject $id.editeur -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
-    -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-  Export-Certificate $certificat -FilePath essai.cer | Out-Null
-  Import-Certificate essai.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+  # Les certificats se gèrent depuis Windows PowerShell : ici, ils perdraient leur clé en route.
+  $empreinte = powershell -NoProfile -Command "`$ErrorActionPreference = 'Stop'
+    `$c = New-SelfSignedCertificate -Type Custom -Subject '$($id.editeur)' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+    Export-Certificate -Cert `$c -FilePath essai.cer | Out-Null
+    Import-Certificate -FilePath essai.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+    `$c.Thumbprint"
+  if ($LASTEXITCODE -or -not $empreinte) { throw "Certificat d'essai impossible à créer." }
   $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
   Copy-Item $msix essai.msix
-  & $signtool sign /fd SHA256 /sha1 $certificat.Thumbprint essai.msix | Out-Host
+  & $signtool sign /fd SHA256 /sha1 $empreinte essai.msix | Out-Host
   if ($LASTEXITCODE) { throw "Signature d'essai impossible." }
   Add-AppxPackage (Resolve-Path essai.msix).Path
   $script:paquet = Get-AppxPackage -Name $id.nom

@@ -8,7 +8,7 @@ on:
     paths:
       - .github/workflows/store.yml
       - pics/crates/app/store/**
-      - pics/tools/windows/msix.ps1
+      - pics/tools/windows/**
 
 permissions:
   contents: read

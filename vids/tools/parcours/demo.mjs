@@ -40,7 +40,7 @@ export async function durees(p, voulu) {
 export async function monter(p, r, en, sansTitre) {
   await p.deposer(r.mer, r.cretes, r.dunes, r.nuit);
   await durees(p, [5, 4, 5, 6]);
-  await p.cliquer(`[aria-label="${en ? "Show the whole edit" : "Voir tout le montage"}"]`);
+  await p.cliquer(`[aria-label="${en ? "See the whole timeline" : "Voir tout le montage"}"]`);
   await p.deposer(r.musique);
   for (const k of (await video(p)).slice(1)) await applique(p, { op: "set_transition", ids: [k.id], edge: "start", transition: { kind: "dissolve", duration: S } });
   if (sansTitre) return;

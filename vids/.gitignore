@@ -1,0 +1,18 @@
+target/
+ui/node_modules/
+ui/dist/
+# FFmpeg construit par ffmpeg/construire.sh
+ffmpeg/sortie*
+ffmpeg/travail/
+# Schémas générés par tauri-build
+crates/app/gen/
+*.tmp
+*.openvids-tmp
+# Médias d'essai et de démonstration : fabriqués par tools/medias
+tools/medias/sortie/
+tools/promo/assets/
+tools/*/node_modules/
+sortie/
+captures/
+portable/
+modeles/

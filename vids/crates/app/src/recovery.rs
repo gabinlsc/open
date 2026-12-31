@@ -71,7 +71,8 @@ fn running(id: u32) -> bool {
         let mut code = 0;
         let mut name = [0u16; 1024];
         let mut len = name.len() as u32;
-        let ok = GetExitCodeProcess(h, &mut code) != 0 && QueryFullProcessImageNameW(h, 0, name.as_mut_ptr(), &mut len) != 0;
+        let ok =
+            GetExitCodeProcess(h, &mut code) != 0 && QueryFullProcessImageNameW(h, 0, name.as_mut_ptr(), &mut len) != 0;
         CloseHandle(h);
         // Windows réutilise les numéros : il faut que ce soit bien Vids.
         let name = String::from_utf16_lossy(name.get(..len as usize).unwrap_or_default()).to_lowercase();

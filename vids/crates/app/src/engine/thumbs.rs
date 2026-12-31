@@ -47,7 +47,11 @@ impl Thumbs {
         let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
         let reader = match &mut *slot {
             Some(r) => r,
-            none => none.insert(if m.duration > PRECISE { VideoReader::open_keys(path)? } else { VideoReader::open(path, false)? }),
+            none => none.insert(if m.duration > PRECISE {
+                VideoReader::open_keys(path)?
+            } else {
+                VideoReader::open(path, false)?
+            }),
         };
         let f = reader.frame_at(t, &mut |_, _| {})?;
         Ok(small_frame(&f, (v.width, v.height), v.turns, m.color, height))

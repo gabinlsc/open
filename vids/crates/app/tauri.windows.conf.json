@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "resources": {
+      "../../ffmpeg/sortie/bin/avcodec-62.dll": "avcodec-62.dll",
+      "../../ffmpeg/sortie/bin/avformat-62.dll": "avformat-62.dll",
+      "../../ffmpeg/sortie/bin/avutil-60.dll": "avutil-60.dll",
+      "../../ffmpeg/sortie/bin/swresample-6.dll": "swresample-6.dll",
+      "../../ffmpeg/sortie/bin/swscale-9.dll": "swscale-9.dll",
+      "../../ffmpeg/sortie/LICENCE-FFmpeg.txt": "LICENCE-FFmpeg.txt"
+    }
+  }
+}

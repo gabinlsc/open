@@ -7,9 +7,9 @@ use std::sync::Arc;
 use openvids_core::plan::Side;
 use openvids_core::{Bus, Channels, Clip, Content, Effect, Id, Project, Role, Sequence, Time, Track};
 
+use crate::db;
 use crate::dsp::{Fx, latency};
 use crate::read::{Sounds, Window};
-use crate::db;
 
 /// Pas de calcul, en échantillons : les réglages animés suivent une ligne droite d'un pas à l'autre.
 const STEP: i64 = 64;
@@ -61,7 +61,16 @@ struct Ctx<'a> {
 
 impl Mixer {
     pub fn new(project: Arc<Project>, sequence: Id, rate: u32, at: i64) -> Mixer {
-        Mixer { project, sequence, rate, at, ready: Vec::new(), state: State::default(), fresh: true, master: Level::default() }
+        Mixer {
+            project,
+            sequence,
+            rate,
+            at,
+            ready: Vec::new(),
+            state: State::default(),
+            fresh: true,
+            master: Level::default(),
+        }
     }
 
     pub fn position(&self) -> i64 {
@@ -339,7 +348,10 @@ fn clips(ctx: &Ctx, s: &Sequence, track: &Track, t: i64, path: u64, depth: u32, 
         run_effects(ctx, &c.effects, c.local(time(ctx, at)), path, st, &mut b);
         let g = |n: i64| {
             let x = time(ctx, n);
-            fade(c, x) * edge(side_in, x, true) * edge(side_out, x, false) * click(ctx.p, track, i, x, side_in, side_out)
+            fade(c, x)
+                * edge(side_in, x, true)
+                * edge(side_out, x, false)
+                * click(ctx.p, track, i, x, side_in, side_out)
         };
         let (a, z) = (g(t), g(t + STEP));
         let (ua, uz) = (c.local(time(ctx, t)), c.local(time(ctx, t + STEP)));
@@ -426,7 +438,8 @@ fn source(ctx: &Ctx, s: &Sequence, c: &Clip, t: i64, path: u64, depth: u32, st: 
     match &c.content {
         Content::Media { media } => {
             let Some(rate) = ctx.src.rate(*media) else { return out };
-            let mut read = |from: f64, to: f64, out: &mut [f32], w: &mut Window| w.sweep(ctx.src, *media, from, to, out);
+            let mut read =
+                |from: f64, to: f64, out: &mut [f32], w: &mut Window| w.sweep(ctx.src, *media, from, to, out);
             sound_of(ctx, c, t, rate, (id, c.id), st, &mut out, &mut read);
         }
         Content::Sequence { sequence } | Content::Angle { sequence, .. } => {
@@ -492,7 +505,8 @@ impl Sounds for Nested<'_> {
         let mut st = State::default();
         let first = k * crate::CHUNK as i64;
         let steps = crate::CHUNK as i64 / STEP;
-        let all = (0..steps).flat_map(|i| tracks(self.ctx, self.inner, first + i * STEP, self.angle, self.id, self.depth + 1, &mut st));
+        let all = (0..steps)
+            .flat_map(|i| tracks(self.ctx, self.inner, first + i * STEP, self.angle, self.id, self.depth + 1, &mut st));
         Some(Arc::new(all.collect()))
     }
 }

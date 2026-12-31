@@ -101,7 +101,10 @@ mod tests {
         assert_eq!(f(Fit::Contain), (303.75, 540.0));
         assert_eq!(f(Fit::Cover).0, 960.0);
         assert_eq!(f(Fit::Actual), (540.0, 960.0));
-        assert_eq!(fitted(Fit::Contain, (1920.0, 1088.0), (1920.0, 1080.0), (1920.0, 1080.0)), (1905.8823529411766, 1080.0));
+        assert_eq!(
+            fitted(Fit::Contain, (1920.0, 1088.0), (1920.0, 1080.0), (1920.0, 1080.0)),
+            (1905.8823529411766, 1080.0)
+        );
         // Changer le pivot ne déplace pas l'image tant qu'on ne tourne pas.
         let mut c = Clip::default();
         c.look.anchor_x = 50.0.into();

@@ -368,7 +368,9 @@ function controle(nom) {
 
 fabriquer();
 const voulus = process.argv.slice(2);
-const file = Object.keys(parcours).filter((n) => voulus.length === 0 || voulus.includes(n));
+// PART=1/2 : la première moitié, pour partager les parcours entre plusieurs machines.
+const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number);
+const file = Object.keys(parcours).filter((n, i) => (voulus.length === 0 ? i % parts === part - 1 : voulus.includes(n)));
 if (file.length === 0) throw new Error(`parcours inconnu ; au choix : ${Object.keys(parcours).join(", ")}`);
 const ratés = [];
 let port = Number(process.env.PORT ?? 5400);

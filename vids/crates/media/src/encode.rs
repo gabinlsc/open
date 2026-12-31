@@ -318,7 +318,8 @@ unsafe fn open_video(s: &VideoSettings, global: bool) -> Result<Codec> {
         if s.hardware.is_some() && s.codec == VideoCodec::H265 {
             c.codec_tag = u32::from_le_bytes(*b"hvc1");
         }
-        check(sys::avcodec_open2(codec.0, enc, ptr::null_mut())).map_err(|e| if s.hardware.is_some() { MediaError::NoEncoder } else { e })?;
+        check(sys::avcodec_open2(codec.0, enc, ptr::null_mut()))
+            .map_err(|e| if s.hardware.is_some() { MediaError::NoEncoder } else { e })?;
         Ok(codec)
     }
 }
@@ -355,11 +356,14 @@ impl Encoder {
             if let Some(a) = settings.audio {
                 audio = Some(open_audio(ctx, a, global)?);
             }
-            check(sys::avio_open(&mut (*ctx).pb, file.as_ptr(), sys::AVIO_FLAG_WRITE as c_int)).map_err(|e| match e {
-                MediaError::Codec(_) => MediaError::Write,
-                e => e,
-            })?;
-            let mut enc = Encoder { output, video, audio, packet: Packet::new()?, path: path.into(), temp, done: false };
+            check(sys::avio_open(&mut (*ctx).pb, file.as_ptr(), sys::AVIO_FLAG_WRITE as c_int)).map_err(
+                |e| match e {
+                    MediaError::Codec(_) => MediaError::Write,
+                    e => e,
+                },
+            )?;
+            let mut enc =
+                Encoder { output, video, audio, packet: Packet::new()?, path: path.into(), temp, done: false };
             let mut opts = ptr::null_mut();
             if matches!(settings.container, Container::Mp4 | Container::Mov | Container::M4a) {
                 // L'index au début : la lecture commence sans attendre la fin du téléchargement.
@@ -442,8 +446,9 @@ impl Encoder {
                     return Ok(());
                 }
                 check(code)?;
-                let Some(&stream) = std::slice::from_raw_parts((*self.output.0).streams, (*self.output.0).nb_streams as usize)
-                    .get(track.stream as usize)
+                let Some(&stream) =
+                    std::slice::from_raw_parts((*self.output.0).streams, (*self.output.0).nb_streams as usize)
+                        .get(track.stream as usize)
                 else {
                     return Err(MediaError::Write);
                 };
@@ -467,7 +472,9 @@ impl Encoder {
             let left = self.audio.as_ref().map_or(0, |a| a.pending.len() / 2);
             if left > 0 {
                 let small = self.audio.as_ref().is_some_and(|a| unsafe {
-                    (*(*a.track.codec.0).codec).capabilities & (sys::AV_CODEC_CAP_SMALL_LAST_FRAME | sys::AV_CODEC_CAP_VARIABLE_FRAME_SIZE) as c_int != 0
+                    (*(*a.track.codec.0).codec).capabilities
+                        & (sys::AV_CODEC_CAP_SMALL_LAST_FRAME | sys::AV_CODEC_CAP_VARIABLE_FRAME_SIZE) as c_int
+                        != 0
                 });
                 if let (false, Some(a)) = (small, &mut self.audio) {
                     a.pending.resize(a.size * 2, 0.0);

@@ -119,7 +119,8 @@ mod tests {
 
     #[test]
     fn cubes_are_read_and_checked() {
-        let c = parse("TITLE \"x\"\nLUT_3D_SIZE 2\n# note\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n").unwrap();
+        let c = parse("TITLE \"x\"\nLUT_3D_SIZE 2\n# note\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n")
+            .unwrap();
         assert_eq!((c.size, c.rgb[1]), (2, [1.0, 0.0, 0.0]));
         assert!(parse("LUT_3D_SIZE 2\n0 0 0\n").is_err());
         assert!(parse("LUT_3D_SIZE 99999\n0 0 0\n").is_err());

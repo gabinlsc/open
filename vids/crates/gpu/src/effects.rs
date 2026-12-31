@@ -22,7 +22,13 @@ pub(crate) struct CubeTex {
 
 impl Compositor {
     /// Une passe qui remplit une nouvelle image de la taille de `like`.
-    pub(crate) fn run(&mut self, shader: &'static str, like: &Tex, inputs: [Option<&Tex>; 3], params: &[f32]) -> Arc<Tex> {
+    pub(crate) fn run(
+        &mut self,
+        shader: &'static str,
+        like: &Tex,
+        inputs: [Option<&Tex>; 3],
+        params: &[f32],
+    ) -> Arc<Tex> {
         let to = self.gpu.work(like.width, like.height);
         self.run_into(&to, shader, inputs, params);
         to
@@ -65,7 +71,14 @@ impl Compositor {
     }
 
     /// Applique les effets d'image d'un clip, dans l'ordre. `t` : instant du média.
-    pub(crate) fn effects(&mut self, tex: Arc<Tex>, list: &[Effect], u: Time, t: Time, images: &dyn Images) -> Arc<Tex> {
+    pub(crate) fn effects(
+        &mut self,
+        tex: Arc<Tex>,
+        list: &[Effect],
+        u: Time,
+        t: Time,
+        images: &dyn Images,
+    ) -> Arc<Tex> {
         let mut now = tex;
         for e in list.iter().filter(|e| !e.disabled) {
             let Some(after) = self.effect(&now, e, u, t, images) else { continue };
@@ -127,9 +140,8 @@ impl Compositor {
                     ("purple", 270.0),
                     ("magenta", 310.0),
                 ];
-                let p = BANDS.map(|(n, a)| {
-                    [pc(&format!("{n}_h")), pc(&format!("{n}_s")), pc(&format!("{n}_l")), a / 360.0]
-                });
+                let p = BANDS
+                    .map(|(n, a)| [pc(&format!("{n}_h")), pc(&format!("{n}_s")), pc(&format!("{n}_l")), a / 360.0]);
                 self.run("fs_hues", tex, one, p.as_flattened())
             }
             "lut" => {
@@ -166,7 +178,8 @@ impl Compositor {
                 let (mut p, mut q) = (row(c, s / a), row(-s * a, c));
                 p[2] -= m.x;
                 q[2] -= m.y;
-                let f = |r: [f64; 3], n: f32| [(r[0] / f64::from(w)) as f32, (r[1] / f64::from(h)) as f32, r[2] as f32, n];
+                let f =
+                    |r: [f64; 3], n: f32| [(r[0] / f64::from(w)) as f32, (r[1] / f64::from(h)) as f32, r[2] as f32, n];
                 let v = [f(p, 0.0), f(q, 0.0), [0.0, 0.0, 1.0, 1.0], [w * m.zoom as f32, h * m.zoom as f32, 1.0, 1.0]];
                 self.run("fs_place", tex, one, v.as_flattened())
             }
@@ -269,9 +282,9 @@ impl Compositor {
                     [kind, at(&m.opacity).clamp(0.0, 1.0), f32::from(u8::from(m.inverted)), n as f32],
                 ];
                 p.resize(8, [0.0; 4]);
-                p.extend(polygon(m.points.iter().take(n).map(|q| {
-                    ((q.0 / 50.0) as f32 * half[0], (q.1 / 50.0) as f32 * half[1])
-                })));
+                p.extend(polygon(
+                    m.points.iter().take(n).map(|q| ((q.0 / 50.0) as f32 * half[0], (q.1 / 50.0) as f32 * half[1])),
+                ));
                 fill(p.as_flattened(), "fs_mask", false, if inverted { Mix::Multiply } else { Mix::Max });
             }
         }

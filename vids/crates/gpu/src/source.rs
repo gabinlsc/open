@@ -125,7 +125,8 @@ fn upload(gpu: &mut Gpu, p: &Pixels) -> (Vec<Arc<Tex>>, usize) {
                 let Some(p) = planes.first() else { return (vec![], 0) };
                 let wide = f.pixels == P::Rgba16;
                 let mut out: Vec<f16> = Vec::with_capacity(p.width as usize * p.height as usize * 4);
-                let mut push = |c: [f32; 4]| out.extend([c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]].map(f16::from_f32));
+                let mut push =
+                    |c: [f32; 4]| out.extend([c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]].map(f16::from_f32));
                 for line in p.data.chunks(p.stride as usize) {
                     if wide {
                         for px in line.chunks_exact(8).take(p.width as usize) {
@@ -166,7 +167,8 @@ pub fn convert(gpu: &mut Gpu, uploads: &mut Uploads, s: &Source, need: f64) -> O
     let first = planes.first()?.clone();
     // Réduire de moitié en moitié, tant qu'il reste au moins un pixel par pixel affiché.
     let mut k = 1u32;
-    while k < 16 && f64::from(s.width / (k * 2)) >= need.max(1.0) && s.width / (k * 2) >= 16 && s.height / (k * 2) >= 16 {
+    while k < 16 && f64::from(s.width / (k * 2)) >= need.max(1.0) && s.width / (k * 2) >= 16 && s.height / (k * 2) >= 16
+    {
         k *= 2;
     }
     let max = gpu.max_side();

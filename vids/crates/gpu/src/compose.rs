@@ -3,16 +3,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use openvids_core::effects::TRANSITIONS;
 use openvids_core::place::{Placement, fitted};
 use openvids_core::plan::{Item, Layer, Picture, What};
-use openvids_core::effects::TRANSITIONS;
 use openvids_core::{Blend, Content, Fit, Shape, ShapeKind, Time, Title};
 
+use crate::GpuError;
 use crate::device::{Gpu, Mix, Pass, Tex, WORK};
 use crate::effects::{CubeTex, polygon};
 use crate::source::{Images, Uploads, convert};
 use crate::text::{self, Shown, TextImage};
-use crate::GpuError;
 
 /// Texte déjà dessiné.
 struct Written {
@@ -51,7 +51,14 @@ impl Compositor {
     }
 
     pub fn new(gpu: Gpu) -> Compositor {
-        Compositor { gpu, uploads: Uploads::default(), written: vec![], cubes: HashMap::new(), curves: vec![], buffers: vec![] }
+        Compositor {
+            gpu,
+            uploads: Uploads::default(),
+            written: vec![],
+            cubes: HashMap::new(),
+            curves: vec![],
+            buffers: vec![],
+        }
     }
 
     /// Rend la mémoire de la carte : projet fermé, ou application en arrière-plan.
@@ -283,7 +290,13 @@ impl Compositor {
             && place.angle == 0.0
             && whole(corner.0)
             && whole(corner.1);
-        let filter = if exact { 0.0 } else if ratio > 1.02 { 2.0 } else { 1.0 };
+        let filter = if exact {
+            0.0
+        } else if ratio > 1.02 {
+            2.0
+        } else {
+            1.0
+        };
         let v = [
             [a[0], a[1], a[2], 0.0],
             [b[0], b[1], b[2], 0.0],
@@ -345,9 +358,8 @@ impl Compositor {
 
     /// Rang du texte dans la réserve, dessiné si besoin.
     fn write(&mut self, title: &Arc<Title>, size: Size, shown: Shown) -> usize {
-        let same = |w: &Written| {
-            w.size == size && w.shown == shown && (Arc::ptr_eq(&w.title, title) || *w.title == **title)
-        };
+        let same =
+            |w: &Written| w.size == size && w.shown == shown && (Arc::ptr_eq(&w.title, title) || *w.title == **title);
         if let Some(i) = self.written.iter().position(same) {
             // Le plus récent à la fin : le début s'oublie d'abord.
             let w = self.written.remove(i);

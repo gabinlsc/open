@@ -11,7 +11,9 @@ mod still;
 mod video;
 
 pub use audio::{AudioReader, CHUNK, Chunk, Peaks, peaks};
-pub use encode::{AudioCodec, AudioSettings, Container, Encoder, Planes, Settings, VideoCodec, VideoSettings, hardware_encoders};
+pub use encode::{
+    AudioCodec, AudioSettings, Container, Encoder, Planes, Settings, VideoCodec, VideoSettings, hardware_encoders,
+};
 pub use ff::{Frame, Matrix, Pixels, Plane, versions};
 pub use probe::{is_still, probe};
 pub use small::{Small, small_frame, small_still};

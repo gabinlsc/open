@@ -92,7 +92,9 @@ impl AppShared {
     /// Met un projet en tête des récents, avec sa vignette.
     pub fn remember(&self, path: &Path) {
         let cover = self.studio.session().cover();
-        if let Some(jpeg) = cover.and_then(|(m, t)| self.studio.thumbs.get(&m, t, recents::THUMB_HEIGHT).ok()?.jpeg().ok()) {
+        if let Some(jpeg) =
+            cover.and_then(|(m, t)| self.studio.thumbs.get(&m, t, recents::THUMB_HEIGHT).ok()?.jpeg().ok())
+        {
             recents::write_thumb(&self.thumbs_dir, path, &jpeg);
         }
         let mut gone = Vec::new();
@@ -150,7 +152,8 @@ fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>
     let default_dir = app.path().app_config_dir().unwrap_or_else(|_| PathBuf::from("."));
     let portable = exe_dir.as_deref().is_some_and(|d| d.join("portable").exists());
     let base = config_dir(exe_dir.as_deref(), default_dir);
-    let cache = if portable { base.join("cache") } else { app.path().app_cache_dir().unwrap_or_else(|_| base.join("cache")) };
+    let cache =
+        if portable { base.join("cache") } else { app.path().app_cache_dir().unwrap_or_else(|_| base.join("cache")) };
     let prefs_path = base.join("prefs.json");
     let prefs = Prefs::load(&prefs_path);
     let render = Arc::new(Mutex::new(None));

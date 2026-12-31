@@ -88,7 +88,8 @@ impl Gpu {
         };
         // Sans carte graphique, Windows sait la remplacer par le processeur : lent, mais tout marche.
         let adapter = attempt(false).or_else(|_| attempt(true)).map_err(|e| GpuError::NoAdapter(e.to_string()))?;
-        let limits = wgpu::Limits { max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d, ..Default::default() };
+        let limits =
+            wgpu::Limits { max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d, ..Default::default() };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("openvids"),
             required_limits: limits,
@@ -267,7 +268,14 @@ impl Gpu {
     }
 
     /// Texture remplie depuis la mémoire. `stride` : octets d'une ligne.
-    pub fn upload(&mut self, width: u32, height: u32, format: wgpu::TextureFormat, data: &[u8], stride: u32) -> Arc<Tex> {
+    pub fn upload(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        data: &[u8],
+        stride: u32,
+    ) -> Arc<Tex> {
         let t = self.texture(width, height, format);
         let texel = format.block_copy_size(None).unwrap_or(4);
         let size = wgpu::Extent3d { width: t.width.min(width), height: t.height.min(height), depth_or_array_layers: 1 };
@@ -279,7 +287,11 @@ impl Gpu {
             self.queue.write_texture(
                 t.texture.as_image_copy(),
                 data,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(size.height) },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: Some(size.height),
+                },
                 size,
             );
         }
@@ -376,7 +388,16 @@ impl Gpu {
             mapped_at_creation: false,
         });
         self.queue.write_buffer(&buffer, 0, data);
-        let p = Pass { shader: "fs_stroke", to, format, clear: false, mix: Mix::Over, inputs: [None; 3], cube: None, params: &[] };
+        let p = Pass {
+            shader: "fs_stroke",
+            to,
+            format,
+            clear: false,
+            mix: Mix::Over,
+            inputs: [None; 3],
+            cube: None,
+            params: &[],
+        };
         self.record(&p, Some((&buffer, strokes.len() as u32)));
     }
 
@@ -409,7 +430,8 @@ impl Gpu {
                 entry(5, p.cube.unwrap_or(&self.blank_cube)),
             ],
         });
-        let mut encoder = self.encoder.take().unwrap_or_else(|| self.device.create_command_encoder(&Default::default()));
+        let mut encoder =
+            self.encoder.take().unwrap_or_else(|| self.device.create_command_encoder(&Default::default()));
         {
             let pipeline = self.pipeline((p.shader, p.format, p.mix));
             let mut r = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -466,7 +488,9 @@ impl Gpu {
 
     /// Mémoire tenue par les textures.
     pub fn held(&self) -> usize {
-        let one = |t: &Tex, f: wgpu::TextureFormat| t.width as usize * t.height as usize * f.block_copy_size(None).unwrap_or(4) as usize;
+        let one = |t: &Tex, f: wgpu::TextureFormat| {
+            t.width as usize * t.height as usize * f.block_copy_size(None).unwrap_or(4) as usize
+        };
         self.pool.iter().map(|(t, f, _)| one(t, *f)).sum()
     }
 }

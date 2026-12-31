@@ -14,7 +14,11 @@ use crate::{MediaError, Result};
 pub(crate) fn init() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| unsafe {
-        sys::av_log_set_level(if std::env::var_os("VIDS_FFMPEG_LOG").is_some() { sys::AV_LOG_VERBOSE } else { sys::AV_LOG_QUIET });
+        sys::av_log_set_level(if std::env::var_os("VIDS_FFMPEG_LOG").is_some() {
+            sys::AV_LOG_VERBOSE
+        } else {
+            sys::AV_LOG_QUIET
+        });
     });
 }
 
@@ -86,10 +90,12 @@ impl Input {
         let name = c_path(path)?;
         let mut ctx = ptr::null_mut();
         unsafe {
-            check(sys::avformat_open_input(&mut ctx, name.as_ptr(), ptr::null(), ptr::null_mut())).map_err(|e| match e {
-                MediaError::Damaged | MediaError::Codec(_) => MediaError::Unsupported,
-                e => e,
-            })?;
+            check(sys::avformat_open_input(&mut ctx, name.as_ptr(), ptr::null(), ptr::null_mut())).map_err(
+                |e| match e {
+                    MediaError::Damaged | MediaError::Codec(_) => MediaError::Unsupported,
+                    e => e,
+                },
+            )?;
             let input = Input(ctx);
             // Une cadence variable se mesure sur plusieurs images.
             (*ctx).fps_probe_size = 40;

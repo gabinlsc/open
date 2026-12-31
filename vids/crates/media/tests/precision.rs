@@ -1,6 +1,8 @@
 //! Chaque image porte son numéro, chaque seconde de son un claquement : on vérifie qu'on relit exactement ce qu'on a
 //! demandé, dans tous les conteneurs, dans n'importe quel ordre.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 
 use openvids_core::{ColorSpace, FrameRate, MediaKind, Time};
@@ -30,7 +32,8 @@ fn number_of(f: &Frame) -> i64 {
 }
 
 fn film(path: &Path, container: Container, codec: VideoCodec, rate: FrameRate, frames: i64, audio: Option<AudioCodec>) {
-    let video = VideoSettings { codec, width: W as u32, height: H as u32, rate, kbps: 1500, hardware: None, fast: true };
+    let video =
+        VideoSettings { codec, width: W as u32, height: H as u32, rate, kbps: 1500, hardware: None, fast: true };
     let sound = audio.map(|codec| AudioSettings { codec, rate: 48000, kbps: 160 });
     let mut e = Encoder::open(path, &Settings { container, video: Some(video), audio: sound }).unwrap();
     let mut done = 0;
@@ -191,12 +194,18 @@ fn problems_give_a_message() {
     assert_eq!(number_of(&r.frame_at(Time::secs(1), &mut |_, _| {}).unwrap()), 25);
     assert!(number_of(&r.frame_at(Time::secs(5), &mut |_, _| {}).unwrap()) > 40);
     // Un dossier interdit.
-    let s = Settings { container: Container::Wav, video: None, audio: Some(AudioSettings { codec: AudioCodec::Pcm16, rate: 48000, kbps: 0 }) };
+    let s = Settings {
+        container: Container::Wav,
+        video: None,
+        audio: Some(AudioSettings { codec: AudioCodec::Pcm16, rate: 48000, kbps: 0 }),
+    };
     assert!(Encoder::open(&dir.path().join("absent/x.wav"), &s).is_err());
     // Un export abandonné ne laisse rien.
     let e = Encoder::open(&dir.path().join("x.wav"), &s).unwrap();
     drop(e);
-    assert!(!std::fs::read_dir(dir.path()).unwrap().any(|f| f.unwrap().file_name().to_string_lossy().contains("x.wav")));
+    assert!(
+        !std::fs::read_dir(dir.path()).unwrap().any(|f| f.unwrap().file_name().to_string_lossy().contains("x.wav"))
+    );
 }
 
 #[test]
@@ -206,5 +215,8 @@ fn colours_are_tagged() {
     film(&path, Container::Mp4, VideoCodec::H264, FrameRate::new(25, 1), 10, None);
     let mut r = VideoReader::open(&path, false).unwrap();
     let f = r.frame_at(Time::ZERO, &mut |_, _| {}).unwrap();
-    assert_eq!((f.matrix, f.full, f.color, f.pixels), (Matrix::Bt709, false, ColorSpace::Rec709, Pixels::Planar8 { cx: 1, cy: 1 }));
+    assert_eq!(
+        (f.matrix, f.full, f.color, f.pixels),
+        (Matrix::Bt709, false, ColorSpace::Rec709, Pixels::Planar8 { cx: 1, cy: 1 })
+    );
 }

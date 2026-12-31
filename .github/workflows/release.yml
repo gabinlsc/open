@@ -1,12 +1,12 @@
-name: Publication
+name: Publication de Pics
 
 # Construit les installeurs Windows et les publie avec leurs empreintes. Deux façons de lancer :
 # - le bouton « Run workflow » sur main : la version vient de tauri.conf.json, l'étiquette est créée à la fin ;
-# - pousser une étiquette `vX.Y.Z`.
+# - pousser une étiquette `vX.Y.Z` (celles de Vids, `vids-vX.Y.Z`, passent par `release-vids.yml`).
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]*"]
 
 permissions:
   contents: write
@@ -84,4 +84,4 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create $env:TAG (Get-ChildItem dist -File).FullName --target "${{ github.sha }}" --title "OpenPics $env:TAG" --generate-notes
+        run: gh release create $env:TAG (Get-ChildItem dist -File).FullName --target "${{ github.sha }}" --title "OpenPics $env:TAG" --generate-notes --latest

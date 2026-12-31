@@ -52,7 +52,8 @@ impl AudioReader {
         let s = input.best(sys::AVMediaType::AVMEDIA_TYPE_AUDIO).ok_or(MediaError::Unsupported)?;
         unsafe {
             for other in input.streams() {
-                (**other).discard = if *other == s { sys::AVDiscard::AVDISCARD_DEFAULT } else { sys::AVDiscard::AVDISCARD_ALL };
+                (**other).discard =
+                    if *other == s { sys::AVDiscard::AVDISCARD_DEFAULT } else { sys::AVDiscard::AVDISCARD_ALL };
             }
             let par = (*s).codecpar;
             let dec = sys::avcodec_find_decoder((*par).codec_id);

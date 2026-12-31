@@ -170,7 +170,8 @@ impl Bank {
         self.inner.change.notify_all();
         for id in start {
             let inner = self.inner.clone();
-            let ok = std::thread::Builder::new().name("openvids-images".into()).spawn(move || decode(&inner, id)).is_ok();
+            let ok =
+                std::thread::Builder::new().name("openvids-images".into()).spawn(move || decode(&inner, id)).is_ok();
             if !ok {
                 if let Some(l) = self.lock().lanes.get_mut(&id) {
                     l.running = false;

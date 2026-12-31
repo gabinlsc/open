@@ -143,7 +143,12 @@ impl Studio {
                 places: HashMap::new(),
             }),
             handles: Mutex::new(Handles::default()),
-            screens: Mutex::new(Screens { size: [(1, 1); 2], visible: [false; 2], dpr: 1.0, theme: ResolvedTheme::Light }),
+            screens: Mutex::new(Screens {
+                size: [(1, 1); 2],
+                visible: [false; 2],
+                dpr: 1.0,
+                theme: ResolvedTheme::Light,
+            }),
             bank: Bank::new(default_budget(), hardware, move || a.redraw()),
             player: Player::new(sounds.clone(), audible, move || b.redraw()),
             sounds,
@@ -354,11 +359,17 @@ impl Studio {
     }
 
     /// Importe des fichiers et des dossiers. `place` : les poser aussi dans la séquence.
-    pub fn import(&self, paths: &[PathBuf], place: Option<(Mode, Time)>, bin: Option<Id>) -> Result<Imported, EditError> {
+    pub fn import(
+        &self,
+        paths: &[PathBuf],
+        place: Option<(Mode, Time)>,
+        bin: Option<Id>,
+    ) -> Result<Imported, EditError> {
         let paths = expand(paths);
         let known: HashMap<String, Id> =
             self.session().committed().media.iter().map(|m| (m.path.clone(), m.id)).collect();
-        let new: Vec<PathBuf> = paths.iter().filter(|p| !known.contains_key(&p.display().to_string())).cloned().collect();
+        let new: Vec<PathBuf> =
+            paths.iter().filter(|p| !known.contains_key(&p.display().to_string())).cloned().collect();
         let mut out = Imported::default();
         let mut found: HashMap<PathBuf, Media> = HashMap::new();
         for (p, r) in self.analyse(&new) {
@@ -366,7 +377,9 @@ impl Studio {
                 Ok(m) => {
                     found.insert(p, Media { bin, ..m });
                 }
-                Err(e) => out.failed.push((p.file_name().unwrap_or_default().to_string_lossy().into_owned(), e.to_string())),
+                Err(e) => {
+                    out.failed.push((p.file_name().unwrap_or_default().to_string_lossy().into_owned(), e.to_string()))
+                }
             }
         }
         if found.is_empty() && paths.iter().all(|p| !known.contains_key(&p.display().to_string())) {
@@ -413,7 +426,12 @@ impl Studio {
     fn lost_in(&self, dir: &Path, except: Option<Id>) -> Vec<(Id, Media)> {
         let lost: Vec<Arc<Media>> = {
             let s = self.session();
-            s.committed().media.iter().filter(|m| s.missing().contains(&m.id) && Some(m.id) != except).cloned().collect()
+            s.committed()
+                .media
+                .iter()
+                .filter(|m| s.missing().contains(&m.id) && Some(m.id) != except)
+                .cloned()
+                .collect()
         };
         session::search(dir, &lost).into_iter().filter_map(|(id, p)| Some((id, probe(&p).ok()?))).collect()
     }
@@ -581,7 +599,16 @@ impl Studio {
         let sequence = sequence.unwrap_or(project.active);
         let id = self.next_job.fetch_add(1, Ordering::Relaxed);
         let name = Path::new(&settings.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let dto = JobDto { id, name, path: settings.path.clone(), state: JobState::Waiting, done: 0.0, left: None, error: None, bytes: 0 };
+        let dto = JobDto {
+            id,
+            name,
+            path: settings.path.clone(),
+            state: JobState::Waiting,
+            done: 0.0,
+            left: None,
+            error: None,
+            bytes: 0,
+        };
         lock(&self.jobs).push(Job { dto, settings, project, sequence, stop: Arc::default() });
         self.jobs_change.notify_all();
         self.emit_jobs();
@@ -678,7 +705,10 @@ fn put(p: &mut Project, ids: &[Id], mode: Mode, at: Time) -> Result<Done, EditEr
             continue;
         }
         let sources = list.into_iter().map(source).collect();
-        let d = openvids_core::edit::apply(p, Op::Place { sources, at, mode, video: None, audio: None, ends: Default::default() })?;
+        let d = openvids_core::edit::apply(
+            p,
+            Op::Place { sources, at, mode, video: None, audio: None, ends: Default::default() },
+        )?;
         done = Done { select: d.select.or(done.select), go: done.go.or(d.go) };
     }
     Ok(done)
@@ -725,7 +755,9 @@ fn alone(m: &Arc<Media>, from: &Project) -> Project {
             None => s.rate = main.map_or(s.rate, |m| m.rate),
         }
         let clip = Arc::new(Clip { duration: s.rate.snap(clip.duration).max(s.rate.frame()), ..clip });
-        let track = |on: bool| Arc::new(Track { id: 2, clips: if on { vec![clip.clone()] } else { vec![] }, ..Track::default() });
+        let track = |on: bool| {
+            Arc::new(Track { id: 2, clips: if on { vec![clip.clone()] } else { vec![] }, ..Track::default() })
+        };
         s.video = vec![track(m.video.is_some())];
         s.audio = vec![track(m.audio.is_some())];
     }

@@ -1,11 +1,11 @@
 //! Relire une image composée : octets pour l'encodeur, ou pixels pour une vignette et les mesures.
 
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
+use crate::GpuError;
 use crate::compose::Compositor;
 use crate::device::{Mix, Pass, Tex};
-use crate::GpuError;
 
 /// Relecture en cours : la carte travaille pendant qu'on prépare la suite.
 pub struct Reading {
@@ -49,7 +49,11 @@ impl Compositor {
             tex.texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(tex.height) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: Some(tex.height),
+                },
             },
             wgpu::Extent3d { width: tex.width, height: tex.height, depth_or_array_layers: 1 },
         );
@@ -67,7 +71,14 @@ impl Compositor {
         Reading { parts }
     }
 
-    fn sheet(&mut self, from: &Tex, shader: &'static str, size: (u32, u32), format: wgpu::TextureFormat, params: &[f32]) -> Arc<Tex> {
+    fn sheet(
+        &mut self,
+        from: &Tex,
+        shader: &'static str,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+        params: &[f32],
+    ) -> Arc<Tex> {
         let to = self.gpu.texture(size.0, size.1, format);
         self.gpu.pass(&Pass {
             shader,
@@ -92,7 +103,8 @@ impl Compositor {
             (F::R8Unorm, F::Rg8Unorm, "fs_y8", "fs_uv8")
         };
         let light = self.sheet(tex, y, (w, h), a, &[]);
-        let color = self.sheet(tex, uv, (w / 2, if half { h / 2 } else { h }), b, &[0.0, 0.0, f32::from(u8::from(half))]);
+        let color =
+            self.sheet(tex, uv, (w / 2, if half { h / 2 } else { h }), b, &[0.0, 0.0, f32::from(u8::from(half))]);
         let k = if deep { 2 } else { 1 };
         let parts = vec![self.copy_out(&light, k), self.copy_out(&color, k * 2)];
         self.start(parts)
@@ -109,7 +121,8 @@ impl Compositor {
             self.run_into(&small, "fs_copy", [Some(now.as_deref().unwrap_or(tex)), None, None], &[]);
             now = Some(small);
         }
-        let t = self.sheet(now.as_deref().unwrap_or(tex), "fs_rgba", (width, height), wgpu::TextureFormat::Rgba8Unorm, &[]);
+        let t =
+            self.sheet(now.as_deref().unwrap_or(tex), "fs_rgba", (width, height), wgpu::TextureFormat::Rgba8Unorm, &[]);
         let part = self.copy_out(&t, 4);
         self.start(vec![part])
     }
@@ -117,7 +130,10 @@ impl Compositor {
     fn collect(&mut self, r: Reading, mut each: impl FnMut(usize, Vec<u8>, usize)) -> Result<(), GpuError> {
         for (i, p) in r.parts.into_iter().enumerate() {
             while p.state.load(Ordering::Acquire) == 0 {
-                self.gpu.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| GpuError::Readback(e.to_string()))?;
+                self.gpu
+                    .device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .map_err(|e| GpuError::Readback(e.to_string()))?;
             }
             if p.state.load(Ordering::Acquire) != 1 {
                 return Err(GpuError::Readback(self.gpu.take_error().unwrap_or_else(|| "mémoire indisponible".into())));

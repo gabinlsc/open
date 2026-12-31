@@ -173,7 +173,8 @@ impl Player {
         });
         if audible {
             let i = inner.clone();
-            let _ = std::thread::Builder::new().name("openvids-son".into()).spawn(move || output::run(&i.ring, &i.closing));
+            let _ =
+                std::thread::Builder::new().name("openvids-son".into()).spawn(move || output::run(&i.ring, &i.closing));
         }
         let i = inner.clone();
         let _ = std::thread::Builder::new().name("openvids-melange".into()).spawn(move || mix(&i));
@@ -214,7 +215,13 @@ impl Player {
         self.set(|s| {
             let (a, b) = s.range.unwrap_or((Time::ZERO, s.end));
             // Au bout, on repart du début.
-            s.base = if speed > 0.0 && (now >= b || now < a) { a } else if speed < 0.0 && now <= a { b } else { now };
+            s.base = if speed > 0.0 && (now >= b || now < a) {
+                a
+            } else if speed < 0.0 && now <= a {
+                b
+            } else {
+                now
+            };
             s.speed = if speed == 0.0 || !speed.is_finite() { 1.0 } else { speed.clamp(-32.0, 32.0) };
             s.playing = s.end > Time::ZERO;
             s.epoch += 1;
@@ -434,8 +441,12 @@ mod output {
             t.playback.duration_since(&t.callback).unwrap_or_default().min(Duration::from_millis(500))
         };
         let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => device
-                .build_output_stream(&config.into(), move |out: &mut [f32], i: &_| r.take(out, channels, late(i)), failed, None),
+            cpal::SampleFormat::F32 => device.build_output_stream(
+                &config.into(),
+                move |out: &mut [f32], i: &_| r.take(out, channels, late(i)),
+                failed,
+                None,
+            ),
             cpal::SampleFormat::I16 => {
                 let mut b = vec![];
                 device.build_output_stream(

@@ -1,8 +1,8 @@
 //! Afficher une image composée dans une fenêtre native, avec les poignées de l'interface par-dessus.
 
+use crate::GpuError;
 use crate::compose::Compositor;
 use crate::device::{Gpu, Mix, Pass, Tex, WindowTarget};
-use crate::GpuError;
 
 /// Où et comment montrer l'image, en pixels de la fenêtre.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -113,7 +113,13 @@ impl Compositor {
     }
 
     /// La même chose hors écran, pour les essais et les captures : RGBA, 8 bits.
-    pub fn show_offscreen(&mut self, size: (u32, u32), tex: Option<&Tex>, v: &View, strokes: &[Stroke]) -> Result<Vec<u8>, GpuError> {
+    pub fn show_offscreen(
+        &mut self,
+        size: (u32, u32),
+        tex: Option<&Tex>,
+        v: &View,
+        strokes: &[Stroke],
+    ) -> Result<Vec<u8>, GpuError> {
         let to = self.gpu.texture(size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
         self.paint(&to.view, wgpu::TextureFormat::Rgba8Unorm, size, tex, v, strokes);
         let out = self.rgba(&to);
@@ -121,13 +127,27 @@ impl Compositor {
         out
     }
 
-    fn paint(&mut self, to: &wgpu::TextureView, format: wgpu::TextureFormat, size: (u32, u32), tex: Option<&Tex>, v: &View, strokes: &[Stroke]) {
+    fn paint(
+        &mut self,
+        to: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+        size: (u32, u32),
+        tex: Option<&Tex>,
+        v: &View,
+        strokes: &[Stroke],
+    ) {
         let (w, h) = (v.width.max(1.0), v.height.max(1.0));
         let [r, g, b] = v.around;
         // Sans image, tout est autour.
         let shown = if tex.is_some() { (w, h) } else { (-10.0, -10.0) };
         let ratio = tex.map_or(1.0, |t| f64::from(t.width) / w);
-        let filter = if ratio > 1.02 { 2.0 } else if ratio < 0.34 { 1.0 } else { 0.0 };
+        let filter = if ratio > 1.02 {
+            2.0
+        } else if ratio < 0.34 {
+            1.0
+        } else {
+            0.0
+        };
         let p = [
             [1.0 / w as f32, 0.0, (-v.x / w) as f32, 0.0],
             [0.0, 1.0 / h as f32, (-v.y / h) as f32, 0.0],

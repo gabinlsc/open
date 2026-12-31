@@ -65,7 +65,11 @@ pub fn small_frame(f: &Frame, shown: (u32, u32), turns: u8, color: Option<ColorS
             }
             Pixels::Planar16 { cx, cy, bits } => {
                 let k = f64::from(1u32 << (bits - 8));
-                yuv(read(0, x, y, 0, true) / k, read(1, x >> cx, y >> cy, 0, true) / k, read(2, x >> cx, y >> cy, 0, true) / k)
+                yuv(
+                    read(0, x, y, 0, true) / k,
+                    read(1, x >> cx, y >> cy, 0, true) / k,
+                    read(2, x >> cx, y >> cy, 0, true) / k,
+                )
             }
             Pixels::Nv12 | Pixels::P010 => {
                 let deep = f.pixels == Pixels::P010;
@@ -74,7 +78,9 @@ pub fn small_frame(f: &Frame, shown: (u32, u32), turns: u8, color: Option<ColorS
                 let at = cy as usize * p.stride as usize + cx as usize * if deep { 4 } else { 2 };
                 let c = |o: usize| {
                     if deep {
-                        f64::from(p.data.get(at + o * 2..at + o * 2 + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))) / 256.0
+                        f64::from(
+                            p.data.get(at + o * 2..at + o * 2 + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]])),
+                        ) / 256.0
                     } else {
                         f64::from(p.data.get(at + o).copied().unwrap_or(0))
                     }

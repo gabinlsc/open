@@ -201,7 +201,8 @@ impl Gestures {
             let size = screens.size.get(self.which.index()).copied().unwrap_or((1, 1));
             let Some(x) = m.list.get_mut(self.which.index()) else { return };
             let Some(full) = x.sequence().map(|s| (f64::from(s.width), f64::from(s.height))) else { return };
-            let seen = Seen { x: v.x, y: v.y, width: v.width, height: v.height, full, size: (size.0.into(), size.1.into()) };
+            let seen =
+                Seen { x: v.x, y: v.y, width: v.width, height: v.height, full, size: (size.0.into(), size.1.into()) };
             let was = x.zoom;
             f(&mut x.zoom, &seen);
             if x.zoom.scale.is_none() {

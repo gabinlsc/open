@@ -67,7 +67,9 @@ impl Session {
 
     /// Un projet neuf et intact : le fermer ne fait rien perdre.
     pub fn is_blank(&self) -> bool {
-        self.path.is_none() && self.committed().media.is_empty() && self.committed().sequences.iter().all(|s| s.is_empty())
+        self.path.is_none()
+            && self.committed().media.is_empty()
+            && self.committed().sequences.iter().all(|s| s.is_empty())
     }
 
     pub fn name(&self) -> String {
@@ -132,7 +134,11 @@ impl Session {
     }
 
     /// Change le projet d'un coup, en une étape à annuler.
-    pub fn change(&mut self, label: &'static str, f: impl FnOnce(&mut Project) -> Result<Done, EditError>) -> Result<Done, EditError> {
+    pub fn change(
+        &mut self,
+        label: &'static str,
+        f: impl FnOnce(&mut Project) -> Result<Done, EditError>,
+    ) -> Result<Done, EditError> {
         let mut p = Project::clone(self.committed());
         let done = f(&mut p)?;
         self.preview = None;
@@ -230,9 +236,17 @@ impl Session {
     /// Écrit le projet. Les chemins relatifs suivent son nouvel emplacement.
     pub fn save(&mut self, to: Option<&Path>) -> Result<PathBuf, ApiError> {
         let path = to
-            .map(|p| if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)) { p.to_owned() } else { with_extension(p) })
+            .map(|p| {
+                if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)) {
+                    p.to_owned()
+                } else {
+                    with_extension(p)
+                }
+            })
             .or_else(|| self.path.clone())
-            .ok_or_else(|| ApiError::new("needs_path", "Ce projet n'a pas encore de fichier : choisissez un emplacement."))?;
+            .ok_or_else(|| {
+                ApiError::new("needs_path", "Ce projet n'a pas encore de fichier : choisissez un emplacement.")
+            })?;
         let mut p = Project::clone(self.committed());
         p.name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let dir = path.parent().map(Path::to_owned).unwrap_or_default();
@@ -263,7 +277,11 @@ impl Session {
     pub fn cover(&self) -> Option<(Arc<Media>, openvids_core::Time)> {
         let p = self.committed();
         let first: Option<&Arc<Clip>> = p.active().and_then(|s| {
-            s.video.iter().flat_map(|t| &t.clips).filter(|c| matches!(c.content, Content::Media { .. })).min_by_key(|c| c.start)
+            s.video
+                .iter()
+                .flat_map(|t| &t.clips)
+                .filter(|c| matches!(c.content, Content::Media { .. }))
+                .min_by_key(|c| c.start)
         });
         match first {
             Some(c) => Some((p.media(c.media()?)?.clone(), c.source_at(c.start + c.duration.scale(1, 2)))),
@@ -308,7 +326,8 @@ pub fn search(dir: &Path, wanted: &[Arc<Media>]) -> Vec<(Id, PathBuf)> {
             } else if kind.is_file() {
                 let name = e.file_name();
                 for m in wanted {
-                    let same = file_name(&m.path).is_some_and(|n| name.to_str().is_some_and(|x| x.eq_ignore_ascii_case(n)));
+                    let same =
+                        file_name(&m.path).is_some_and(|n| name.to_str().is_some_and(|x| x.eq_ignore_ascii_case(n)));
                     if same && !found.iter().any(|f: &(Id, PathBuf)| f.0 == m.id) && same_file(&e.path(), m) {
                         found.push((m.id, e.path()));
                     }
@@ -325,7 +344,13 @@ mod tests {
     use openvids_core::Time;
 
     fn media(path: &Path, bytes: u64) -> Media {
-        Media { path: path.display().to_string(), name: "film".into(), bytes, duration: Time::secs(4), ..Media::default() }
+        Media {
+            path: path.display().to_string(),
+            name: "film".into(),
+            bytes,
+            duration: Time::secs(4),
+            ..Media::default()
+        }
     }
 
     #[test]

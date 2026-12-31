@@ -29,7 +29,13 @@ pub fn probe(path: &Path) -> Result<Media> {
     if is_still(path) {
         let s = crate::read_still(path)?;
         m.kind = MediaKind::Image;
-        m.video = Some(VideoInfo { width: s.full_width, height: s.full_height, codec: "image".into(), alpha: s.alpha, ..VideoInfo::default() });
+        m.video = Some(VideoInfo {
+            width: s.full_width,
+            height: s.full_height,
+            codec: "image".into(),
+            alpha: s.alpha,
+            ..VideoInfo::default()
+        });
         return Ok(m);
     }
     let input = Input::open(path)?;
@@ -135,7 +141,8 @@ unsafe fn video_info(input: &Input, s: *mut sys::AVStream) -> VideoInfo {
     if turns % 2 == 1 {
         std::mem::swap(&mut w, &mut h);
     }
-    let q = |r: sys::AVRational| (r.num > 0 && r.den > 0).then(|| FrameRate::new(r.num as u32, r.den as u32).normalized());
+    let q =
+        |r: sys::AVRational| (r.num > 0 && r.den > 0).then(|| FrameRate::new(r.num as u32, r.den as u32).normalized());
     let guess = q(unsafe { sys::av_guess_frame_rate(input.0, s, std::ptr::null_mut()) });
     let (avg, real) = (q(st.avg_frame_rate), q(st.r_frame_rate));
     let rate = avg.or(guess).or(real).unwrap_or_default();

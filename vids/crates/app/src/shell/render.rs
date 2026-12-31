@@ -146,7 +146,8 @@ fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, stu
             }
         }
         let screens = studio.screens();
-        let visible: Vec<Which> = Which::ALL.into_iter().filter(|w| screens.visible.get(w.index()) == Some(&true)).collect();
+        let visible: Vec<Which> =
+            Which::ALL.into_iter().filter(|w| screens.visible.get(w.index()) == Some(&true)).collect();
         Painter::prepare(studio, &visible);
         #[cfg(feature = "bench")]
         let mut all_complete = true;
@@ -219,7 +220,12 @@ fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, stu
                 speed,
                 levels: meters.levels.tracks.iter().map(|(id, l)| (*id, l.0, l.1)).collect(),
                 master: (meters.levels.master.0, meters.levels.master.1),
-                lufs: meters.meter.map(|m| Lufs { momentary: m.momentary, short: m.short, integrated: m.integrated, peak: m.peak }),
+                lufs: meters.meter.map(|m| Lufs {
+                    momentary: m.momentary,
+                    short: m.short,
+                    integrated: m.integrated,
+                    peak: m.peak,
+                }),
             };
             studio.emit("play:tick", json(&tick));
             told = Some(now);

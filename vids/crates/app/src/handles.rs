@@ -264,7 +264,8 @@ impl Handles {
         let tool = self.overlay.tool;
         let free = tool == HandleTool::Mask && self.mask(&c).is_some_and(|m| !m.points.is_empty());
         if free {
-            let pts: Vec<P> = self.mask(&c)?.points.iter().map(|&(x, y)| b.place.point(0.5 + x / 100.0, 0.5 + y / 100.0)).collect();
+            let pts: Vec<P> =
+                self.mask(&c)?.points.iter().map(|&(x, y)| b.place.point(0.5 + x / 100.0, 0.5 + y / 100.0)).collect();
             if let Some(i) = pts.iter().position(|q| s.near(*q, p)) {
                 return Some((Grip::Point(i), c, b));
             }
@@ -326,10 +327,19 @@ impl Handles {
 
     pub fn down(&mut self, s: &Scene, at: P) -> Act {
         let p = s.to_frame(at);
-        let start = |(grip, clip, b): (Grip, Arc<Clip>, Boxed)| Drag { grip, from: p, clip, place: b.place, part: b.part, t: s.t, moved: false };
+        let start = |(grip, clip, b): (Grip, Arc<Clip>, Boxed)| Drag {
+            grip,
+            from: p,
+            clip,
+            place: b.place,
+            part: b.part,
+            t: s.t,
+            moved: false,
+        };
         if let Some(g) = self.grip(s, p) {
             // Un clic au milieu d'un grand plan ne doit pas empêcher d'attraper le titre posé dessus.
-            let above = (g.0 == Grip::Body && self.overlay.tool == HandleTool::Transform).then(|| self.under(s, at)).flatten();
+            let above =
+                (g.0 == Grip::Body && self.overlay.tool == HandleTool::Transform).then(|| self.under(s, at)).flatten();
             if above.is_none_or(|id| id == g.1.id) {
                 self.drag = Some(start(g));
                 return Act::None;
@@ -401,7 +411,9 @@ impl Handles {
                     let q = whole.corners();
                     let xs = q.map(|q| q.0 + dx);
                     let ys = q.map(|q| q.1 + dy);
-                    let span = |v: [f64; 4]| (v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(f64::MIN, f64::max));
+                    let span = |v: [f64; 4]| {
+                        (v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(f64::MIN, f64::max))
+                    };
                     let reach = SNAP * s.dpr / s.k();
                     let pull = |(a, b): (f64, f64), size: f64| {
                         let mut best: Option<(f64, f64)> = None;
@@ -562,7 +574,8 @@ impl Handles {
         if self.overlay.guides {
             let soft = [1.0, 1.0, 1.0, 0.45];
             for m in [0.05, 0.1] {
-                let q = [(w * m, h * m), (w * (1.0 - m), h * m), (w * (1.0 - m), h * (1.0 - m)), (w * m, h * (1.0 - m))];
+                let q =
+                    [(w * m, h * m), (w * (1.0 - m), h * m), (w * (1.0 - m), h * (1.0 - m)), (w * m, h * (1.0 - m))];
                 for i in 0..4 {
                     line(q[i], q[(i + 1) % 4], 1.0, soft);
                 }
@@ -581,7 +594,8 @@ impl Handles {
             return out;
         }
         let Some((c, b)) = self.picked(s) else { return out };
-        let points = if tool == HandleTool::Mask { self.mask(&c).map(|m| m.points).unwrap_or_default() } else { vec![] };
+        let points =
+            if tool == HandleTool::Mask { self.mask(&c).map(|m| m.points).unwrap_or_default() } else { vec![] };
         let mut line = |a: P, b: P, w: f64, color: [f32; 4]| {
             out.push(Stroke { a: s.to_window(a), b: s.to_window(b), width: w * px, color });
         };
@@ -596,7 +610,8 @@ impl Handles {
             knobs = q;
         } else {
             let q = b.corners();
-            let round = tool == HandleTool::Mask && self.mask(&c).is_some_and(|m| m.mask.kind == openvids_core::MaskKind::Ellipse);
+            let round = tool == HandleTool::Mask
+                && self.mask(&c).is_some_and(|m| m.mask.kind == openvids_core::MaskKind::Ellipse);
             let shape: Vec<P> = if round {
                 (0..48)
                     .map(|i| {
@@ -671,7 +686,13 @@ struct MaskValue {
 impl MaskView {
     fn value(&self, u: Time) -> MaskValue {
         let m = &self.mask;
-        MaskValue { x: m.x.at(u), y: m.y.at(u), width: m.width.at(u), height: m.height.at(u), rotation: m.rotation.at(u) }
+        MaskValue {
+            x: m.x.at(u),
+            y: m.y.at(u),
+            width: m.width.at(u),
+            height: m.height.at(u),
+            rotation: m.rotation.at(u),
+        }
     }
 }
 
@@ -700,7 +721,12 @@ mod tests {
         while s.video.len() < 2 {
             s.video.push(Arc::new(Track::default()));
         }
-        let solid = Clip { id: 900, duration: Time::secs(4), content: Content::Solid { color: "#ff0000".into() }, ..Clip::default() };
+        let solid = Clip {
+            id: 900,
+            duration: Time::secs(4),
+            content: Content::Solid { color: "#ff0000".into() },
+            ..Clip::default()
+        };
         let mut small = Clip { id: 901, ..solid.clone() };
         small.look.scale = 40.0.into();
         Arc::make_mut(&mut s.video[0]).put(solid);
@@ -747,8 +773,10 @@ mod tests {
     #[test]
     fn corners_scale_the_knob_turns_and_sides_crop() {
         let (p, id) = scene();
-        let mut h = Handles::default();
-        h.overlay = Overlay { tool: HandleTool::Transform, clip: Some(901), ..Overlay::default() };
+        let mut h = Handles {
+            overlay: Overlay { tool: HandleTool::Transform, clip: Some(901), ..Overlay::default() },
+            ..Handles::default()
+        };
         // Coin bas droit du petit : (700, 350) dans le cadre, (360, 185) dans la fenêtre. Deux fois plus loin du centre.
         let (_, q) = drag(&mut h, &p, id, (360.0, 185.0), (460.0, 235.0), false);
         assert_eq!(q.sequence(id).unwrap().clip(901).unwrap().look.scale.v, 80.0);
@@ -765,8 +793,10 @@ mod tests {
     #[test]
     fn dragging_near_the_middle_sticks_to_it() {
         let (p, id) = scene();
-        let mut h = Handles::default();
-        h.overlay = Overlay { tool: HandleTool::Transform, clip: Some(901), ..Overlay::default() };
+        let mut h = Handles {
+            overlay: Overlay { tool: HandleTool::Transform, clip: Some(901), ..Overlay::default() },
+            ..Handles::default()
+        };
         let q = p.sequence(id).unwrap().clone();
         let s = on(&p, &q);
         h.down(&s, (260.0, 135.0));
@@ -782,8 +812,10 @@ mod tests {
         hist.apply(Op::AddMask { id: 901, effect: None, form: openvids_core::MaskKind::Rect }).unwrap();
         let p = Project::clone(hist.project());
         let mask = p.sequence(id).unwrap().clip(901).unwrap().masks[0].id;
-        let mut h = Handles::default();
-        h.overlay = Overlay { tool: HandleTool::Mask, clip: Some(901), mask: Some(mask), ..Overlay::default() };
+        let mut h = Handles {
+            overlay: Overlay { tool: HandleTool::Mask, clip: Some(901), mask: Some(mask), ..Overlay::default() },
+            ..Handles::default()
+        };
         // Un masque de moitié au milieu du petit clip (400 × 200 dans le cadre) : on le déplace d'un quart.
         let (_, q) = drag(&mut h, &p, id, (260.0, 135.0), (310.0, 135.0), false);
         let m = &q.sequence(id).unwrap().clip(901).unwrap().masks[0];

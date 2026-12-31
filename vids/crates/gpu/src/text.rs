@@ -3,7 +3,9 @@
 use std::sync::{Mutex, OnceLock};
 
 use cosmic_text::fontdb::Source;
-use cosmic_text::{Attrs, Buffer, Command, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, Weight};
+use cosmic_text::{
+    Attrs, Buffer, Command, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, Weight,
+};
 use openvids_core::{Align, Title};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PremultipliedColorU8, Rect, Stroke, Transform};
 
@@ -230,14 +232,7 @@ pub fn draw(t: &Title, width: f32, height: f32, shown: Shown) -> Option<TextImag
             map.draw_pixmap(at.0, at.1, m.as_ref(), &Default::default(), Transform::identity(), None);
         }
     }
-    Some(TextImage {
-        width: map.width(),
-        height: map.height(),
-        rgba: map.take(),
-        left,
-        top,
-        block: (wide, bottom),
-    })
+    Some(TextImage { width: map.width(), height: map.height(), rgba: map.take(), left, top, block: (wide, bottom) })
 }
 
 fn outline(b: &mut PathBuilder, commands: &[Command], x: f32, y: f32) {
@@ -347,7 +342,8 @@ mod tests {
             assert!(ink(&draw(&t, 1280.0, 720.0, Shown::All).unwrap()) > plain, "{t:?}");
         }
         assert_eq!((count("Un deux trois", true), count("Un deux trois", false)), (3, 11));
-        let steps: Vec<u64> = (0..=3).map(|n| ink(&draw(&title("Un deux trois"), 1280.0, 720.0, Shown::Words(n)).unwrap())).collect();
+        let steps: Vec<u64> =
+            (0..=3).map(|n| ink(&draw(&title("Un deux trois"), 1280.0, 720.0, Shown::Words(n)).unwrap())).collect();
         assert!(steps[0] == 0 && steps.windows(2).all(|w| w[0] < w[1]) && steps[3] == plain);
         assert_eq!(cut("à b\nc", Shown::Letters(2)), 5);
     }

@@ -205,11 +205,8 @@ pub fn run(
     if project.media.iter().any(|m| same(Path::new(&m.path))) {
         return Err(ExportError::Busy);
     }
-    let hardware = if set.hardware {
-        set.format.parts().1.and_then(|c| hardware_encoders(c).first().copied())
-    } else {
-        None
-    };
+    let hardware =
+        if set.hardware { set.format.parts().1.and_then(|c| hardware_encoders(c).first().copied()) } else { None };
     match attempt(project, sequence, files, set, hardware, go) {
         // L'encodeur de la carte a lâché en route : on recommence en logiciel plutôt que d'échouer.
         Err(ExportError::Media(e)) if hardware.is_some() && !matches!(e, MediaError::DiskFull) => {
@@ -237,7 +234,15 @@ fn attempt(
     // Les encodeurs veulent des côtés pairs.
     let (width, height) = ((set.width.clamp(16, 8192)) & !1, (set.height.clamp(16, 8192)) & !1);
     let rate = set.rate.sane();
-    let video = codec.map(|codec| VideoSettings { codec, width, height, rate, kbps: set.video_kbps.max(50), hardware, fast: false });
+    let video = codec.map(|codec| VideoSettings {
+        codec,
+        width,
+        height,
+        rate,
+        kbps: set.video_kbps.max(50),
+        hardware,
+        fast: false,
+    });
     let audio = Some(AudioSettings { codec: sound, rate: RATE, kbps: set.audio_kbps.clamp(32, 512) });
     let mut encoder = Encoder::open(Path::new(&set.path), &Settings { container, video, audio })?;
 
@@ -281,7 +286,9 @@ fn attempt(
         let writer = scope.spawn(move || -> Result<Encoder, MediaError> {
             for piece in receive {
                 match piece {
-                    Piece::Video(d) => encoder.video(Planes { y: &d.y, y_stride: d.y_stride, uv: &d.uv, uv_stride: d.uv_stride })?,
+                    Piece::Video(d) => {
+                        encoder.video(Planes { y: &d.y, y_stride: d.y_stride, uv: &d.uv, uv_stride: d.uv_stride })?
+                    }
                     Piece::Audio(s) => encoder.audio(&s)?,
                 }
             }
@@ -307,7 +314,9 @@ fn attempt(
                 let tex = gpu.picture(&pic, width, height, &Exact { bank: &bank, project })?;
                 for (id, _) in ahead.front().into_iter().flatten() {
                     if bank.failed(*id).is_some() {
-                        return Err(ExportError::Unreadable(project.media(*id).map(|m| m.name.clone()).unwrap_or_default()));
+                        return Err(ExportError::Unreadable(
+                            project.media(*id).map(|m| m.name.clone()).unwrap_or_default(),
+                        ));
                     }
                 }
                 ahead.pop_front();

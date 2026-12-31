@@ -71,7 +71,8 @@ impl Canvas {
         let failed = std::sync::Arc::new(move |m| s.set_gpu_error(m));
         // SAFETY: les fenêtres enfants vivent autant que la fenêtre principale ; le fil est arrêté dans `shutdown`,
         // avant leur destruction (RunEvent::Exit).
-        let render = unsafe { RenderThread::spawn([target(hwnds[0])?, target(hwnds[1])?], shared.studio.clone(), failed) };
+        let render =
+            unsafe { RenderThread::spawn([target(hwnds[0])?, target(hwnds[1])?], shared.studio.clone(), failed) };
         Ok(Canvas { hwnds, app: app.clone(), tx: render.tx.clone(), render: Mutex::new(Some(render)) })
     }
 
@@ -233,7 +234,9 @@ impl Input {
             WM_SETCURSOR => {
                 let pt = here();
                 // SAFETY: curseurs système standard.
-                unsafe { SetCursor(LoadCursorW(null_mut(), cursor_name(self.gestures.cursor(pt.x.into(), pt.y.into())))) };
+                unsafe {
+                    SetCursor(LoadCursorW(null_mut(), cursor_name(self.gestures.cursor(pt.x.into(), pt.y.into()))))
+                };
                 return Some(1);
             }
             WM_MOUSEWHEEL => {

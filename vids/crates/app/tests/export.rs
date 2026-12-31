@@ -16,9 +16,18 @@ const H: usize = 368;
 
 /// Un film dont chaque image porte son numéro en 16 barres, avec un claquement au début de chaque seconde.
 fn film(path: &Path, rate: FrameRate, frames: i64, base: i64) {
-    let video = VideoSettings { codec: VideoCodec::H264, width: W as u32, height: H as u32, rate, kbps: 1500, hardware: None, fast: true };
+    let video = VideoSettings {
+        codec: VideoCodec::H264,
+        width: W as u32,
+        height: H as u32,
+        rate,
+        kbps: 1500,
+        hardware: None,
+        fast: true,
+    };
     let audio = AudioSettings { codec: AudioCodec::Aac, rate: 48000, kbps: 160 };
-    let mut e = Encoder::open(path, &Settings { container: Container::Mp4, video: Some(video), audio: Some(audio) }).unwrap();
+    let mut e =
+        Encoder::open(path, &Settings { container: Container::Mp4, video: Some(video), audio: Some(audio) }).unwrap();
     let mut done = 0;
     for n in 0..frames {
         let k = n + base;
@@ -42,8 +51,27 @@ fn import(p: &mut Project, path: &Path) -> Id {
 }
 
 fn place(p: &mut Project, media: Id, a: Option<Time>, b: Option<Time>) {
-    let s = Source { content: Content::Media { media }, name: None, from: a, to: b, duration: None, no_video: false, no_audio: false };
-    edit::apply(p, Op::Place { sources: vec![s], at: Time::ZERO, mode: Mode::Append, video: None, audio: None, ends: Ends::default() }).unwrap();
+    let s = Source {
+        content: Content::Media { media },
+        name: None,
+        from: a,
+        to: b,
+        duration: None,
+        no_video: false,
+        no_audio: false,
+    };
+    edit::apply(
+        p,
+        Op::Place {
+            sources: vec![s],
+            at: Time::ZERO,
+            mode: Mode::Append,
+            video: None,
+            audio: None,
+            ends: Ends::default(),
+        },
+    )
+    .unwrap();
 }
 
 /// Numéro lu dans l'image exportée.
@@ -103,7 +131,13 @@ fn the_exported_film_has_every_frame_and_the_sound_in_step() {
     let want: Vec<i64> = (60..120).chain(1030..1150).collect();
     // Claquements : l'image 60 tombe à 2,002 s, l'image 30 à 1,001 s.
     let at = |n: i64| rate.time_of(n).samples(48000);
-    let heard: Vec<i64> = vec![3 * 48000 - at(60), at(60) + 2 * 48000 - at(30), at(60) + 3 * 48000 - at(30), at(60) + 4 * 48000 - at(30), at(60) + 5 * 48000 - at(30)];
+    let heard: Vec<i64> = vec![
+        3 * 48000 - at(60),
+        at(60) + 2 * 48000 - at(30),
+        at(60) + 3 * 48000 - at(30),
+        at(60) + 4 * 48000 - at(30),
+        at(60) + 5 * 48000 - at(30),
+    ];
     for (name, format) in [("x.mp4", Format::H264), ("y.mov", Format::Prores), ("z.webm", Format::Webm)] {
         let set = set(name, format);
         let out = export(&p, &set).unwrap();
@@ -166,7 +200,13 @@ fn exports_that_cannot_work_say_why() {
     film(&a, rate, 50, 0);
     let mut p = Project::default();
     let id = import(&mut p, &a);
-    let set = |name: &str| ExportSettings { path: dir.path().join(name).to_string_lossy().into(), width: 320, height: 180, rate, ..ExportSettings::default() };
+    let set = |name: &str| ExportSettings {
+        path: dir.path().join(name).to_string_lossy().into(),
+        width: 320,
+        height: 180,
+        rate,
+        ..ExportSettings::default()
+    };
     assert_eq!(export(&p, &set("x.mp4")), Err(ExportError::Empty));
     place(&mut p, id, None, None);
     assert_eq!(export(&p, &set("a.mp4")), Err(ExportError::Busy));

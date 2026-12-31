@@ -142,7 +142,9 @@ pub mod tests {
         }
         fn chunk(&self, _: Id, k: i64) -> Option<Arc<Vec<f32>>> {
             let at = |i: usize| (k * CHUNK as i64 + i as i64) as f64 / f64::from(self.0);
-            Some(Arc::new((0..CHUNK).flat_map(|i| [(at(i) * self.1 * std::f64::consts::TAU).sin() as f32 * 0.5; 2]).collect()))
+            Some(Arc::new(
+                (0..CHUNK).flat_map(|i| [(at(i) * self.1 * std::f64::consts::TAU).sin() as f32 * 0.5; 2]).collect(),
+            ))
         }
     }
 

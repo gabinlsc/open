@@ -64,7 +64,8 @@ impl VideoReader {
         let s = input.best(sys::AVMediaType::AVMEDIA_TYPE_VIDEO).ok_or(MediaError::Unsupported)?;
         unsafe {
             for other in input.streams() {
-                (**other).discard = if *other == s { sys::AVDiscard::AVDISCARD_DEFAULT } else { sys::AVDiscard::AVDISCARD_ALL };
+                (**other).discard =
+                    if *other == s { sys::AVDiscard::AVDISCARD_DEFAULT } else { sys::AVDiscard::AVDISCARD_ALL };
             }
             let (codec, hardware) = open_codec(s, hardware)?;
             let rate = if (*s).avg_frame_rate.num > 0 { (*s).avg_frame_rate } else { (*s).r_frame_rate };
@@ -300,9 +301,19 @@ impl VideoReader {
                 (false, false) => AV_PIX_FMT_YUV444P,
             };
             self.scale.0 = sys::sws_getCachedContext(
-                self.scale.0, f.width, f.height, format, f.width, f.height, to,
-                sys::SwsFlags::SWS_BILINEAR as c_int | sys::SwsFlags::SWS_ACCURATE_RND as c_int | sys::SwsFlags::SWS_FULL_CHR_H_INT as c_int,
-                ptr::null_mut(), ptr::null_mut(), ptr::null(),
+                self.scale.0,
+                f.width,
+                f.height,
+                format,
+                f.width,
+                f.height,
+                to,
+                sys::SwsFlags::SWS_BILINEAR as c_int
+                    | sys::SwsFlags::SWS_ACCURATE_RND as c_int
+                    | sys::SwsFlags::SWS_FULL_CHR_H_INT as c_int,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null(),
             );
             if self.scale.0.is_null() {
                 return Err(MediaError::Unsupported);
@@ -312,7 +323,9 @@ impl VideoReader {
                 let m = match f.colorspace {
                     sys::AVColorSpace::AVCOL_SPC_BT2020_NCL => sys::SWS_CS_BT2020,
                     sys::AVColorSpace::AVCOL_SPC_SMPTE170M | sys::AVColorSpace::AVCOL_SPC_BT470BG => sys::SWS_CS_ITU601,
-                    _ if f.height < 720 && f.colorspace == sys::AVColorSpace::AVCOL_SPC_UNSPECIFIED => sys::SWS_CS_ITU601,
+                    _ if f.height < 720 && f.colorspace == sys::AVColorSpace::AVCOL_SPC_UNSPECIFIED => {
+                        sys::SWS_CS_ITU601
+                    }
                     _ => sys::SWS_CS_ITU709,
                 };
                 let table = sys::sws_getCoefficients(m as c_int);
@@ -324,7 +337,15 @@ impl VideoReader {
             (*out.0).height = f.height;
             (*out.0).format = to as c_int;
             check(sys::av_frame_get_buffer(out.0, 0))?;
-            check(sys::sws_scale(self.scale.0, f.data.as_ptr() as *const *const u8, f.linesize.as_ptr(), 0, f.height, (*out.0).data.as_ptr(), (*out.0).linesize.as_ptr()))?;
+            check(sys::sws_scale(
+                self.scale.0,
+                f.data.as_ptr() as *const *const u8,
+                f.linesize.as_ptr(),
+                0,
+                f.height,
+                (*out.0).data.as_ptr(),
+                (*out.0).linesize.as_ptr(),
+            ))?;
             check(sys::av_frame_copy_props(out.0, raw.0))?;
             Ok(out)
         }
@@ -356,7 +377,9 @@ unsafe fn open_codec(s: *mut sys::AVStream, hardware: bool) -> Result<(Codec, bo
         if hardware {
             let mut device = ptr::null_mut();
             let kind = sys::AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA;
-            if supports(dec, kind) && sys::av_hwdevice_ctx_create(&mut device, kind, ptr::null(), ptr::null_mut(), 0) >= 0 {
+            if supports(dec, kind)
+                && sys::av_hwdevice_ctx_create(&mut device, kind, ptr::null(), ptr::null_mut(), 0) >= 0
+            {
                 ctx.hw_device_ctx = device;
                 ctx.get_format = Some(pick_format);
                 on = true;
@@ -373,9 +396,8 @@ unsafe fn open_codec(s: *mut sys::AVStream, hardware: bool) -> Result<(Codec, bo
 
 unsafe fn supports(dec: *const sys::AVCodec, kind: sys::AVHWDeviceType) -> bool {
     unsafe {
-        (0..32)
-            .map(|i| sys::avcodec_get_hw_config(dec, i))
-            .take_while(|c| !c.is_null())
-            .any(|c| (*c).device_type == kind && (*c).methods & (sys::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int) != 0)
+        (0..32).map(|i| sys::avcodec_get_hw_config(dec, i)).take_while(|c| !c.is_null()).any(|c| {
+            (*c).device_type == kind && (*c).methods & (sys::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int) != 0
+        })
     }
 }

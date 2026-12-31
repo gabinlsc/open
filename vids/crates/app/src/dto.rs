@@ -104,18 +104,35 @@ pub enum ResolvedTheme {
 #[ts(export)]
 pub enum CanvasEvent {
     /// Un clic, où qu'il soit : ce qu'on tapait est fini.
-    Press { monitor: Which },
-    Select { id: Option<Id> },
+    Press {
+        monitor: Which,
+    },
+    Select {
+        id: Option<Id>,
+    },
     /// Double-clic sur un titre.
-    EditText { id: Id },
+    EditText {
+        id: Id,
+    },
     /// Clic droit, en pixels de la fenêtre native.
-    Menu { monitor: Which, x: f64, y: f64 },
+    Menu {
+        monitor: Which,
+        x: f64,
+        y: f64,
+    },
     /// Zoom changé à la molette.
-    Zoom { monitor: Which, zoom: Option<f64> },
+    Zoom {
+        monitor: Which,
+        zoom: Option<f64>,
+    },
     /// Couleur prélevée.
-    Color { color: String },
+    Color {
+        color: String,
+    },
     /// Clic du mode multicaméra.
-    Angle { angle: u32 },
+    Angle {
+        angle: u32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

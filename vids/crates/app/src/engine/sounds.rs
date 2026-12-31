@@ -41,7 +41,8 @@ impl SoundBank {
 
     pub fn set_files(&self, files: &Files) {
         let mut s = self.lock();
-        let new: HashMap<Id, PathBuf> = files.iter().filter(|(_, f)| f.sound).map(|(id, f)| (*id, f.path.clone())).collect();
+        let new: HashMap<Id, PathBuf> =
+            files.iter().filter(|(_, f)| f.sound).map(|(id, f)| (*id, f.path.clone())).collect();
         let gone: Vec<Id> = s.paths.iter().filter(|(id, p)| new.get(id) != Some(p)).map(|(id, _)| *id).collect();
         for id in gone {
             s.rates.remove(&id);

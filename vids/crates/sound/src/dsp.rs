@@ -39,8 +39,13 @@ impl Biquad {
         let a = 10f64.powf(gain / 40.0);
         let k = 2.0 * a.sqrt() * s / 2.0 * std::f64::consts::SQRT_2;
         let c = if high { -c } else { c };
-        let (b0, b1, b2) = (a * ((a + 1.0) - (a - 1.0) * c + k), 2.0 * a * ((a - 1.0) - (a + 1.0) * c), a * ((a + 1.0) - (a - 1.0) * c - k));
-        let (a0, a1, a2) = ((a + 1.0) + (a - 1.0) * c + k, -2.0 * ((a - 1.0) + (a + 1.0) * c), (a + 1.0) + (a - 1.0) * c - k);
+        let (b0, b1, b2) = (
+            a * ((a + 1.0) - (a - 1.0) * c + k),
+            2.0 * a * ((a - 1.0) - (a + 1.0) * c),
+            a * ((a + 1.0) - (a - 1.0) * c - k),
+        );
+        let (a0, a1, a2) =
+            ((a + 1.0) + (a - 1.0) * c + k, -2.0 * ((a - 1.0) + (a + 1.0) * c), (a + 1.0) + (a - 1.0) * c - k);
         let m = if high { -1.0 } else { 1.0 };
         self.set(b0, b1 * m, b2, a0, a1 * m, a2);
     }
@@ -239,7 +244,8 @@ impl Denoise {
             let m = (n - k) % n;
             let (Some(a), Some(b)) = (z.get(k).copied(), z.get(m).copied()) else { continue };
             let p = (a.norm_sqr() + b.norm_sqr()) * 0.5;
-            let (Some(power), Some(floor), Some(gain)) = (self.power.get_mut(k), self.floor.get_mut(k), self.gain.get_mut(k))
+            let (Some(power), Some(floor), Some(gain)) =
+                (self.power.get_mut(k), self.floor.get_mut(k), self.gain.get_mut(k))
             else {
                 continue;
             };
@@ -327,7 +333,8 @@ mod tests {
     #[test]
     fn the_compressor_follows_its_ratio() {
         let s = sine(1000.0, 1.0, 48000);
-        let out = level(&run(&effect("compressor", &[("threshold", -20.0), ("ratio", 4.0), ("attack", 1.0)]), s.clone()));
+        let out =
+            level(&run(&effect("compressor", &[("threshold", -20.0), ("ratio", 4.0), ("attack", 1.0)]), s.clone()));
         // 20 dB au-dessus du seuil n'en font plus que 5.
         assert!((out - level(&s) + 15.0).abs() < 1.0, "{out}");
         let quiet = sine(1000.0, 0.01, 48000);
@@ -358,7 +365,8 @@ mod tests {
         let out = run(&e, hiss.clone());
         assert!(level(&out) < level(&hiss) - 12.0, "{} {}", level(&out), level(&hiss));
         // Une note qui arrive après le souffle passe presque entière.
-        let voice: Vec<f32> = sine(440.0, 0.3, n).iter().enumerate().map(|(i, v)| if i > n { *v } else { 0.0 }).collect();
+        let voice: Vec<f32> =
+            sine(440.0, 0.3, n).iter().enumerate().map(|(i, v)| if i > n { *v } else { 0.0 }).collect();
         let mix: Vec<f32> = hiss.iter().zip(&voice).map(|(a, b)| a + b).collect();
         assert!((level(&run(&e, mix)) - level(&voice)).abs() < 1.5);
         // Sans dosage : seulement retardé.

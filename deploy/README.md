@@ -15,7 +15,7 @@ Pour relire le script avant de l'exécuter : `curl -fsSL …/install.sh -o insta
 
 Options : `--dir` (défaut `/var/www/open.glsc.fr`), `--ref` (branche ou étiquette), `--release`, `--nginx`, `--dry-run`.
 
-`--release` lit `releases.json` de la dernière release GitHub (créée par le workflow `release.yml` quand on pousse une étiquette `vX.Y.Z`), télécharge chaque fichier listé et **refuse tout fichier dont le SHA-256 ne correspond pas**. Tant qu'aucune release n'existe, la page de téléchargement renvoie vers GitHub.
-Les téléchargements déjà publiés (`pics/download/`, `pics/releases.json`) ne sont jamais supprimés par une mise à jour du site.
+`--release` lit le `releases.json` de la dernière version publiée de chaque module (étiquettes `vX.Y.Z` pour Pics, `vids-vX.Y.Z` pour Vids ; voir `release.yml` et `release-vids.yml`), télécharge chaque fichier listé et **refuse tout fichier dont le SHA-256 ne correspond pas**. Tant qu'aucune release n'existe, la page de téléchargement renvoie vers GitHub.
+Les téléchargements déjà publiés (`pics/download/`, `pics/releases.json`, et les mêmes pour `vids/`) ne sont jamais supprimés par une mise à jour du site.
 
 Les images, polices et vidéos sont gardées 30 jours par les navigateurs (voir `nginx.conf`). Quand un fichier de `site/assets/` change sans changer de nom, augmenter le `?v=` de ses liens dans les pages.

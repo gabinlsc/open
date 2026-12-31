@@ -242,7 +242,8 @@ pub async fn media_thumbs(shared: State<'_, Shared>, id: Id, times: Vec<Time>, h
         let media = studio.session().committed().media(id).cloned();
         let mut out = Vec::new();
         for t in times {
-            let jpeg = media.as_ref().and_then(|m| studio.thumbs.get(m, t, height).ok()?.jpeg().ok()).unwrap_or_default();
+            let jpeg =
+                media.as_ref().and_then(|m| studio.thumbs.get(m, t, height).ok()?.jpeg().ok()).unwrap_or_default();
             out.extend_from_slice(&(jpeg.len() as u32).to_le_bytes());
             out.extend_from_slice(&jpeg);
         }
@@ -352,7 +353,10 @@ pub fn view_visible(shared: State<'_, Shared>, visible: bool) {
     }
 }
 
-async fn ask(shared: &Shared, make: impl FnOnce(std::sync::mpsc::Sender<Option<Frame>>) -> RenderMsg) -> Reply<Response> {
+async fn ask(
+    shared: &Shared,
+    make: impl FnOnce(std::sync::mpsc::Sender<Option<Frame>>) -> RenderMsg,
+) -> Reply<Response> {
     let (reply, rx) = std::sync::mpsc::channel();
     let gone = || ApiError::new("gpu", "L'image n'est pas disponible.");
     shared.render().ok_or_else(gone)?.send(make(reply)).map_err(|_| gone())?;
@@ -428,7 +432,9 @@ pub fn reveal(path: String) {
     {
         use std::os::windows::process::CommandExt;
         // L'explorateur a sa propre syntaxe : les guillemets entourent le chemin seul.
-        let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.replace('"', ""))).spawn();
+        let _ = std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", path.replace('"', "")))
+            .spawn();
     }
     #[cfg(not(windows))]
     let _ = path;

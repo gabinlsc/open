@@ -170,9 +170,8 @@ mod tests {
     #[test]
     fn peaks_between_samples_are_seen() {
         // Un quart de la fréquence, décalé d'un huitième de tour : les échantillons ratent la crête de 3 dB.
-        let s: Vec<f32> = (0..48000)
-            .flat_map(|i| [((f64::from(i) / 4.0 + 0.125) * std::f64::consts::TAU).sin() as f32; 2])
-            .collect();
+        let s: Vec<f32> =
+            (0..48000).flat_map(|i| [((f64::from(i) / 4.0 + 0.125) * std::f64::consts::TAU).sin() as f32; 2]).collect();
         let mut l = Loudness::new(48000);
         l.push(&s);
         assert!(l.meter().peak.abs() < 0.4, "{}", l.meter().peak);

@@ -1,5 +1,7 @@
 //! L'image composée, pixel par pixel. Sans carte graphique, lavapipe fait le travail.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -87,7 +89,7 @@ fn fit_position_scale_crop_and_rotation() {
     let one = |c: &mut Compositor, f: &dyn Fn(&mut Look)| {
         let mut k = clip(1, 1);
         f(&mut k.look);
-        shoot(c, &project(vec![k]), 0, (320, 180), &[square.clone()])
+        shoot(c, &project(vec![k]), 0, (320, 180), std::slice::from_ref(&square))
     };
     let s = one(&mut c, &|_| {});
     // Un carré dans un cadre large : bandes noires, bords nets.
@@ -149,11 +151,13 @@ fn every_effect_and_transition_runs() {
             ("rgb".to_string(), "[[0,0],[0.5,0.7],[1,1]]".to_string()),
             ("color".to_string(), "#10f020".to_string()),
         ];
-        k.effects = vec![Effect { id: 9, kind: e.id.into(), params: params.collect(), data: data.into(), ..Effect::default() }];
+        k.effects =
+            vec![Effect { id: 9, kind: e.id.into(), params: params.collect(), data: data.into(), ..Effect::default() }];
         let out = shoot(&mut c, &project(vec![k.clone()]), 1000, (320, 180), &bank).1;
         assert!(out != base, "{} ne change rien", e.id);
         // Sous un masque, le reste de l'image ne bouge pas.
-        k.effects[0].mask = Some(Mask { width: 20.0.into(), height: 20.0.into(), feather: 0.0.into(), ..Mask::default() });
+        k.effects[0].mask =
+            Some(Mask { width: 20.0.into(), height: 20.0.into(), feather: 0.0.into(), ..Mask::default() });
         let part = shoot(&mut c, &project(vec![k]), 1000, (320, 180), &bank);
         assert_eq!(part.1[..320 * 4 * 40], base[..320 * 4 * 40], "{}", e.id);
     }
@@ -168,7 +172,8 @@ fn every_effect_and_transition_runs() {
         let first = shoot(&mut c, &p, 3000, (320, 180), &bank);
         let middle = shoot(&mut c, &p, 4000, (320, 180), &bank);
         let last = shoot(&mut c, &p, 4999, (320, 180), &bank);
-        let far = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / a.len() as f64;
+        let far =
+            |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / a.len() as f64;
         assert!(far(&first.1, &base) < 1.5, "{} ne part pas de la première image : {}", t.id, far(&first.1, &base));
         assert!(far(&middle.1, &base) > 5.0, "{}", t.id);
         close(last.at(160, 90), [20, 200, 60], 3);
@@ -179,7 +184,15 @@ fn every_effect_and_transition_runs() {
 #[test]
 fn green_screen_removes_green_only() {
     let mut c = compositor();
-    let shot = still(320, 180, |x, _| if x < 100 { [30, 180, 70, 255] } else if x < 200 { [200, 150, 120, 255] } else { [20, 110, 45, 255] });
+    let shot = still(320, 180, |x, _| {
+        if x < 100 {
+            [30, 180, 70, 255]
+        } else if x < 200 {
+            [200, 150, 120, 255]
+        } else {
+            [20, 110, 45, 255]
+        }
+    });
     let mut k = clip(2, 2);
     let data = [("color".to_string(), "#1eb446".to_string())];
     k.effects = vec![Effect { id: 9, kind: "key".into(), data: data.into(), ..Effect::default() }];
@@ -196,7 +209,13 @@ fn an_adjustment_layer_changes_what_is_below() {
     let mut a = drawn(2, Content::Adjustment);
     let params = [("saturation".to_string(), Param::from(-100.0))];
     a.effects = vec![Effect { id: 9, kind: "grade".into(), params: params.into(), ..Effect::default() }];
-    a.masks = vec![Mask { kind: MaskKind::Rect, x: 25.0.into(), height: 100.0.into(), feather: 0.0.into(), ..Mask::default() }];
+    a.masks = vec![Mask {
+        kind: MaskKind::Rect,
+        x: 25.0.into(),
+        height: 100.0.into(),
+        feather: 0.0.into(),
+        ..Mask::default()
+    }];
     let s = shoot(&mut c, &project(vec![clip(1, 1), a]), 0, (320, 180), &[plain([200, 100, 50])]);
     close(s.at(20, 90), [200, 100, 50], 0);
     let g = s.at(300, 90);
@@ -224,7 +243,9 @@ fn titles_shapes_and_captions() {
     let p = project(vec![title(Title { text: lines, roll: true, ..Title::default() })]);
     assert_eq!(ink(&shoot(&mut c, &p, 0, (320, 180), &[])), 0);
     assert!(ink(&shoot(&mut c, &p, 2000, (320, 180), &[])) > 300);
-    for form in [ShapeKind::Rect, ShapeKind::Ellipse, ShapeKind::Triangle, ShapeKind::Star, ShapeKind::Arrow, ShapeKind::Line] {
+    for form in
+        [ShapeKind::Rect, ShapeKind::Ellipse, ShapeKind::Triangle, ShapeKind::Star, ShapeKind::Arrow, ShapeKind::Line]
+    {
         let s = Shape { form, radius: 10.0, stroke: "#ff0000".into(), ..Shape::default() };
         let s = shoot(&mut c, &project(vec![drawn(1, Content::Shape { shape: s })]), 0, (320, 180), &[]);
         close(s.at(160, 90), [255, 255, 255], 0);
@@ -242,19 +263,23 @@ fn titles_shapes_and_captions() {
 #[test]
 fn the_reduced_preview_looks_like_the_export() {
     let mut c = compositor();
-    let src = still(640, 360, |x, y| [((x / 40 + y / 40) % 2 * 200) as u8, (x * 255 / 640) as u8, (y * 255 / 360) as u8, 255]);
+    let src = still(640, 360, |x, y| {
+        [((x / 40 + y / 40) % 2 * 200) as u8, (x * 255 / 640) as u8, (y * 255 / 360) as u8, 255]
+    });
     let mut k = clip(1, 1);
     k.look.rotation = 12.0.into();
     k.effects = ["blur", "vignette", "glow"].map(|e| Effect { id: 9, kind: e.into(), ..Effect::default() }).into();
     let t = Title { text: "Aperçu".into(), size: 20.0, ..Title::default() };
     let p = project(vec![k, drawn(2, Content::Title { title: Arc::new(t) })]);
-    let big = shoot(&mut c, &p, 1000, (640, 360), &[src.clone()]);
+    let big = shoot(&mut c, &p, 1000, (640, 360), std::slice::from_ref(&src));
     let small = shoot(&mut c, &p, 1000, (320, 180), &[src]);
     let mut sum = 0f64;
     for y in 0..180 {
         for x in 0..320 {
             let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| big.at(x * 2 + i, y * 2 + j));
-            sum += (0..3).map(|k| f64::from((four.iter().map(|p| p[k]).sum::<i32>() / 4 - small.at(x, y)[k]).abs())).sum::<f64>();
+            sum += (0..3)
+                .map(|k| f64::from((four.iter().map(|p| p[k]).sum::<i32>() / 4 - small.at(x, y)[k]).abs()))
+                .sum::<f64>();
         }
     }
     let mean = sum / (320.0 * 180.0 * 3.0);
@@ -264,7 +289,12 @@ fn the_reduced_preview_looks_like_the_export() {
 #[test]
 fn encoder_planes_carry_the_right_levels() {
     let mut c = compositor();
-    for (rgb, want) in [([255, 255, 255], [235, 128, 128]), ([0, 0, 0], [16, 128, 128]), ([255, 0, 0], [63, 102, 240]), ([0, 0, 255], [32, 240, 118])] {
+    for (rgb, want) in [
+        ([255, 255, 255], [235, 128, 128]),
+        ([0, 0, 0], [16, 128, 128]),
+        ([255, 0, 0], [63, 102, 240]),
+        ([0, 0, 255], [32, 240, 118]),
+    ] {
         let p = project(vec![clip(1, 1)]);
         let pic = picture(&p, p.active, Time::ZERO).unwrap();
         let t = c.picture(&pic, 320, 180, &Bank(vec![plain(rgb)])).unwrap();
@@ -272,7 +302,9 @@ fn encoder_planes_carry_the_right_levels() {
             let r = c.read_planes(&t, half, deep);
             let d = c.finish_planes(r).unwrap();
             assert_eq!(d.uv.len(), 320 * if half { 90 } else { 180 } * if deep { 2 } else { 1 });
-            let v = |b: &[u8], i: usize| if deep { f64::from(u16::from_le_bytes([b[i * 2], b[i * 2 + 1]])) / 4.0 } else { f64::from(b[i]) };
+            let v = |b: &[u8], i: usize| {
+                if deep { f64::from(u16::from_le_bytes([b[i * 2], b[i * 2 + 1]])) / 4.0 } else { f64::from(b[i]) }
+            };
             for (got, want) in [(v(&d.y, 5000), want[0]), (v(&d.uv, 5000), want[1]), (v(&d.uv, 5001), want[2])] {
                 assert!((got - f64::from(want)).abs() <= 1.0, "{rgb:?} {got} {want}");
             }
@@ -285,7 +317,16 @@ fn encoder_planes_carry_the_right_levels() {
 fn colours_survive_a_trip_through_a_file() {
     use openvids_media::{VideoReader, probe};
     let mut c = compositor();
-    let colors = [[200, 40, 40], [40, 180, 60], [50, 60, 200], [230, 230, 230], [90, 90, 90], [240, 200, 30], [120, 40, 160], [10, 10, 10]];
+    let colors = [
+        [200, 40, 40],
+        [40, 180, 60],
+        [50, 60, 200],
+        [230, 230, 230],
+        [90, 90, 90],
+        [240, 200, 30],
+        [120, 40, 160],
+        [10, 10, 10],
+    ];
     let chart = still(640, 360, move |x, _| {
         let k = colors[(x / 80) as usize];
         [k[0], k[1], k[2], 255]
@@ -298,7 +339,20 @@ fn colours_survive_a_trip_through_a_file() {
     for codec in [VideoCodec::H264, VideoCodec::ProRes, VideoCodec::DnxHr] {
         let (half, deep) = codec.layout();
         let size = if codec == VideoCodec::DnxHr { (1280, 720) } else { (640, 360) };
-        let t = if size.0 == 640 { t.clone() } else { c.picture(&pic, 1280, 720, &Bank(vec![still(640, 360, move |x, _| { let k = colors[(x / 80) as usize]; [k[0], k[1], k[2], 255] })])).unwrap() };
+        let t = if size.0 == 640 {
+            t.clone()
+        } else {
+            c.picture(
+                &pic,
+                1280,
+                720,
+                &Bank(vec![still(640, 360, move |x, _| {
+                    let k = colors[(x / 80) as usize];
+                    [k[0], k[1], k[2], 255]
+                })]),
+            )
+            .unwrap()
+        };
         let r = c.read_planes(&t, half, deep);
         let d = c.finish_planes(r).unwrap();
         let path = dir.join(if codec == VideoCodec::H264 { "a.mp4" } else { "a.mov" });
@@ -307,7 +361,13 @@ fn colours_survive_a_trip_through_a_file() {
         let mut reader = VideoReader::open(&path, false).unwrap();
         let f = reader.frame_at(Time::millis(100), &mut |_, _| {}).unwrap();
         let v = m.video.unwrap();
-        let s = Source { pixels: openvids_gpu::Pixels::Frame(f), width: v.width, height: v.height, turns: v.turns, color: None };
+        let s = Source {
+            pixels: openvids_gpu::Pixels::Frame(f),
+            width: v.width,
+            height: v.height,
+            turns: v.turns,
+            color: None,
+        };
         let out = shoot(&mut c, &p, 0, (640, 360), &[s]);
         for (i, k) in colors.iter().enumerate() {
             close(out.at(i as u32 * 80 + 40, 180), k.map(i32::from), 3);

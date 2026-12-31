@@ -22,7 +22,14 @@ impl Sounds for Bank {
 }
 
 fn clip(id: Id, media: Id, start: i64, len: i64, from: i64) -> Clip {
-    Clip { id, start: S(start), duration: S(len), source_in: S(from), content: Content::Media { media }, ..Clip::default() }
+    Clip {
+        id,
+        start: S(start),
+        duration: S(len),
+        source_in: S(from),
+        content: Content::Media { media },
+        ..Clip::default()
+    }
 }
 fn project(tracks: Vec<Vec<Clip>>) -> Project {
     let mut p = Project { next_id: 1000, ..Project::default() };
@@ -64,8 +71,16 @@ fn a_plain_clip_comes_out_untouched_at_its_place() {
 #[test]
 fn block_size_and_starting_point_change_nothing() {
     let mut a = clip(1, 2, 0, 3, 0);
-    a.sound.gain = Param { v: 0.0, keys: vec![Key { t: S(0), v: -20.0, ease: Ease::Linear }, Key { t: S(3), v: 0.0, ease: Ease::Linear }] };
-    a.effects.push(Effect { id: 90, kind: "eq".into(), params: [("low_g".to_string(), Param::from(6.0))].into(), ..Effect::default() });
+    a.sound.gain = Param {
+        v: 0.0,
+        keys: vec![Key { t: S(0), v: -20.0, ease: Ease::Linear }, Key { t: S(3), v: 0.0, ease: Ease::Linear }],
+    };
+    a.effects.push(Effect {
+        id: 90,
+        kind: "eq".into(),
+        params: [("low_g".to_string(), Param::from(6.0))].into(),
+        ..Effect::default()
+    });
     let mut p = project(vec![vec![a], vec![clip(2, 4, 1, 3, 0)]]);
     let id = p.active;
     p.sequence_mut(id).unwrap().master.effects.push(Effect { id: 91, kind: "limiter".into(), ..Effect::default() });
@@ -85,7 +100,12 @@ fn effects_that_look_ahead_do_not_shift_the_sound() {
     track(&mut p, 0, |t| {
         t.bus.effects.push(Effect { id: 90, kind: "limiter".into(), ..Effect::default() });
         let c = Arc::make_mut(&mut t.clips[0]);
-        c.effects.push(Effect { id: 92, kind: "denoise".into(), params: [("amount".to_string(), Param::from(0.0))].into(), ..Effect::default() });
+        c.effects.push(Effect {
+            id: 92,
+            kind: "denoise".into(),
+            params: [("amount".to_string(), Param::from(0.0))].into(),
+            ..Effect::default()
+        });
         c.effects.push(Effect { id: 91, kind: "limiter".into(), ..Effect::default() });
     });
     let wet = mix(&p, 0.5, 1.0, 512);

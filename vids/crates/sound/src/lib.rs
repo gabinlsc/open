@@ -4,6 +4,7 @@ mod dsp;
 mod loudness;
 mod mixer;
 mod read;
+pub mod sync;
 
 pub use loudness::{Loudness, Meter};
 pub use mixer::{Level, Levels, Mixer};

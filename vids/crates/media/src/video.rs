@@ -125,6 +125,20 @@ impl VideoReader {
         }
     }
 
+    /// Toutes les images, dans l'ordre, depuis le début.
+    pub(crate) fn each(&mut self, f: &mut dyn FnMut(&Arc<Frame>) -> Result<()>) -> Result<()> {
+        self.try_frame_at(Time::ZERO, &mut |_, _| {})?;
+        loop {
+            if let Some(c) = &self.current {
+                f(c)?;
+            }
+            if self.next.is_none() && self.ended {
+                return Ok(());
+            }
+            self.advance(&mut |_, _| {})?;
+        }
+    }
+
     fn try_frame_at(&mut self, t: Time, seen: &mut dyn FnMut(&Arc<Frame>, Time)) -> Result<Arc<Frame>> {
         let forward = match &self.current {
             Some(c) => (t >= c.t || self.first) && (t < c.t + FORWARD || self.ended),

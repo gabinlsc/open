@@ -7,7 +7,8 @@ use std::ptr;
 use ffmpeg_sys_next as sys;
 use openvids_core::FrameRate;
 
-use crate::ff::{self, Codec, EAGAIN, Packet, RawFrame, c_path, check};
+use crate::ff::{self, Codec, EAGAIN, Frame, Packet, RawFrame, c_path, check};
+use crate::light::TICKS;
 use crate::{MediaError, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -180,7 +181,7 @@ pub fn hardware_encoders(codec: VideoCodec) -> Vec<&'static str> {
 
 unsafe fn trial(s: &VideoSettings) -> Result<()> {
     unsafe {
-        let codec = open_video(s, false)?;
+        let codec = open_video(s, false, None)?;
         let frame = blank(&codec)?;
         let packet = Packet::new()?;
         let mut got = false;
@@ -227,7 +228,8 @@ fn option(ctx: *mut std::ffi::c_void, name: &str, value: &str) {
     }
 }
 
-unsafe fn open_video(s: &VideoSettings, global: bool) -> Result<Codec> {
+/// `like` : copie légère d'un film, avec ses couleurs et ses dates.
+unsafe fn open_video(s: &VideoSettings, global: bool, like: Option<&Frame>) -> Result<Codec> {
     use sys::AVPixelFormat::*;
     let name = s.hardware.unwrap_or(s.codec.software());
     let cname = CString::new(name).map_err(|_| MediaError::NoEncoder)?;
@@ -315,6 +317,23 @@ unsafe fn open_video(s: &VideoSettings, global: bool) -> Result<Codec> {
             n if n.ends_with("_mf") => option(o, "hw_encoding", "1"),
             _ => {}
         }
+        if let Some(f) = like {
+            let src = &*f.raw().0;
+            c.time_base = sys::AVRational { num: 1, den: TICKS as c_int };
+            c.color_range = if f.full { sys::AVColorRange::AVCOL_RANGE_JPEG } else { c.color_range };
+            c.colorspace = src.colorspace;
+            c.color_primaries = src.color_primaries;
+            c.color_trc = src.color_trc;
+            c.chroma_sample_location = src.chroma_location;
+            // Une image clé tous les quarts de seconde : on s'y déplace sans attendre.
+            c.gop_size = (s.rate.as_f64() / 4.0).round().clamp(4.0, 15.0) as c_int;
+            c.max_b_frames = 0;
+            (c.bit_rate, c.rc_max_rate, c.rc_buffer_size) = (0, 0, 0);
+            option(o, "crf", "23");
+            option(o, "tune", "fastdecode");
+            // De la puissance reste pour le montage pendant que la copie se fait.
+            c.thread_count = (c.thread_count / 2).max(1);
+        }
         if s.hardware.is_some() && s.codec == VideoCodec::H265 {
             c.codec_tag = u32::from_le_bytes(*b"hvc1");
         }
@@ -326,6 +345,14 @@ unsafe fn open_video(s: &VideoSettings, global: bool) -> Result<Codec> {
 
 impl Encoder {
     pub fn open(path: &Path, settings: &Settings) -> Result<Encoder> {
+        Encoder::start(path, settings, None)
+    }
+
+    pub(crate) fn open_like(path: &Path, settings: &Settings, like: &Frame) -> Result<Encoder> {
+        Encoder::start(path, settings, Some(like))
+    }
+
+    fn start(path: &Path, settings: &Settings, like: Option<&Frame>) -> Result<Encoder> {
         ff::init();
         let mut name = path.file_name().unwrap_or_default().to_os_string();
         name.push(".openvids-tmp");
@@ -348,7 +375,7 @@ impl Encoder {
             let global = (*(*ctx).oformat).flags & (sys::AVFMT_GLOBALHEADER as c_int) != 0;
             let mut video = None;
             if let Some(v) = &settings.video {
-                let codec = open_video(v, global)?;
+                let codec = open_video(v, global, like)?;
                 let stream = add_stream(ctx, &codec)?;
                 video = Some((Track { codec, stream, next: 0 }, v.clone()));
             }
@@ -397,6 +424,17 @@ impl Encoder {
             fill(&f, s, p)?;
             (*f.0).pts = track.next;
             track.next += 1;
+            let code = sys::avcodec_send_frame(track.codec.0, f.0);
+            self.checked(code)?;
+        }
+        self.drain(true)
+    }
+
+    /// Une image déjà au format de l'encodeur, à sa date.
+    pub(crate) fn raw(&mut self, f: RawFrame, at: i64) -> Result<()> {
+        let Some((track, _)) = &mut self.video else { return Ok(()) };
+        unsafe {
+            (*f.0).pts = at;
             let code = sys::avcodec_send_frame(track.codec.0, f.0);
             self.checked(code)?;
         }

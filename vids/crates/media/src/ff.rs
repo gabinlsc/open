@@ -254,6 +254,10 @@ impl Frame {
         Some(Frame { raw, t, width, height, pixels, matrix, full, color })
     }
 
+    pub(crate) fn raw(&self) -> &RawFrame {
+        &self.raw
+    }
+
     pub fn planes(&self) -> Vec<Plane<'_>> {
         let (w, h) = (self.width, self.height);
         let shape: Vec<(u32, u32, u32)> = match self.pixels {

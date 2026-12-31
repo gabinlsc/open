@@ -5,6 +5,7 @@
 mod audio;
 mod encode;
 mod ff;
+mod light;
 mod probe;
 mod small;
 mod still;
@@ -15,6 +16,7 @@ pub use encode::{
     AudioCodec, AudioSettings, Container, Encoder, Planes, Settings, VideoCodec, VideoSettings, hardware_encoders,
 };
 pub use ff::{Frame, Matrix, Pixels, Plane, versions};
+pub use light::light;
 pub use probe::{is_still, probe};
 pub use small::{Small, small_frame, small_still};
 pub use still::{Still, read_still};

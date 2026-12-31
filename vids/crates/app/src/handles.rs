@@ -590,6 +590,18 @@ impl Handles {
             line(a, b, 1.5, [1.0, 0.56, 0.64, 1.0]);
         }
         let tool = self.overlay.tool;
+        if tool == HandleTool::Angles {
+            if let Some(a) = openvids_core::plan::angles(s.project, s.sequence.id, s.t) {
+                if let Some(&[x, y, cw, ch]) = a.cells.get(a.shown as usize) {
+                    let (x, y, cw, ch) = (x * w, y * h, cw * w, ch * h);
+                    let q = [(x, y), (x + cw, y), (x + cw, y + ch), (x, y + ch)];
+                    for i in 0..4 {
+                        line(q[i], q[(i + 1) % 4], 4.0, SUN);
+                    }
+                }
+            }
+            return out;
+        }
         if !matches!(tool, HandleTool::Transform | HandleTool::Crop | HandleTool::Mask) {
             return out;
         }

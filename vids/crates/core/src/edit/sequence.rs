@@ -295,15 +295,7 @@ pub(super) fn multicam(p: &mut Project, name: &str, angles: &[(Id, Time)]) -> Re
 
 pub(super) fn cut_angle(b: &mut Bench, t: Time, angle: u32) -> Result<Done> {
     let t = b.seq.rate.floor(t);
-    let c = b
-        .seq
-        .video
-        .iter()
-        .rev()
-        .filter(|t| !t.locked)
-        .filter_map(|track| track.at(t))
-        .find(|c| matches!(c.content, Content::Angle { .. }))
-        .ok_or(EditError::Nothing)?;
+    let c = crate::plan::angle_clip(&b.seq, t).ok_or(EditError::Nothing)?;
     if matches!(c.content, Content::Angle { angle: a, .. } if a == angle) {
         return Err(EditError::Nothing);
     }

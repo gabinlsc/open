@@ -15,10 +15,12 @@ use tauri::ipc::Response;
 use super::Shared;
 use super::render::{Frame, RenderMsg};
 use crate::dto::*;
+use crate::engine::backstage::Backstage;
 use crate::engine::export::ExportSettings;
 use crate::error::ApiError;
 use crate::handles::Overlay;
 use crate::session::Session;
+use crate::studio::json;
 use crate::{recents, recovery};
 
 type Reply<T> = Result<T, ApiError>;
@@ -66,6 +68,10 @@ pub fn prefs_set(
     if let Some(on) = hardware {
         s.hardware.store(on, Ordering::Release);
         s.bank.set_hardware(on);
+        s.worker.hardware.store(on, Ordering::Release);
+    }
+    if let Some(on) = proxies {
+        s.set_lights(on);
     }
     if let Some(q) = quality {
         s.quality.store(q.clamp(1, 4).into(), Ordering::Relaxed);
@@ -248,6 +254,62 @@ pub async fn media_thumbs(shared: State<'_, Shared>, id: Id, times: Vec<Time>, h
             out.extend_from_slice(&jpeg);
         }
         Ok(Response::new(out))
+    })
+    .await
+}
+
+/// Début de chaque média par rapport au premier, d'après leur son. Rien pour ceux qui ne se ressemblent pas.
+#[tauri::command]
+pub async fn media_align(shared: State<'_, Shared>, ids: Vec<Id>) -> Reply<Vec<Option<Time>>> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.align(&ids)).await
+}
+
+// ─── Coulisses ──────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn backstage(shared: State<'_, Shared>) -> Reply<Backstage> {
+    Ok(shared.studio.backstage())
+}
+
+/// Fait une copie légère de ces médias, même s'ils ne sont pas lourds.
+#[tauri::command]
+pub async fn light_make(shared: State<'_, Shared>, ids: Vec<Id>) -> Reply<()> {
+    let s = &shared.studio;
+    let p = s.session().committed().clone();
+    s.worker.want_lights(&p, Some(&ids));
+    s.emit("backstage:changed", json(&s.backstage()));
+    Ok(())
+}
+
+/// Prépare l'image entre deux points. `all` : même ce qui se lit sans peine. Rend le nombre de morceaux à faire.
+#[tauri::command]
+pub async fn render_start(shared: State<'_, Shared>, a: Time, b: Time, all: bool) -> Reply<u32> {
+    Ok(shared.studio.render(a, b, all))
+}
+
+#[tauri::command]
+pub async fn render_stop(shared: State<'_, Shared>) -> Reply<()> {
+    let s = &shared.studio;
+    s.worker.stop_renders();
+    s.emit("backstage:changed", json(&s.backstage()));
+    Ok(())
+}
+
+/// Place occupée par les copies et les rendus, en octets.
+#[tauri::command]
+pub async fn cache_size(shared: State<'_, Shared>) -> Reply<u64> {
+    let s = shared.studio.clone();
+    heavy(move || Ok(s.worker.size())).await
+}
+
+#[tauri::command]
+pub async fn cache_clear(shared: State<'_, Shared>) -> Reply<()> {
+    let s = shared.studio.clone();
+    heavy(move || {
+        s.worker.clear();
+        s.changed();
+        Ok(())
     })
     .await
 }

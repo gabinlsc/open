@@ -12,6 +12,7 @@ use openvids_core::{Clip, Content, EditError, Id, Media, MediaKind, Project, Seq
 use openvids_media::{MediaError, probe};
 
 use crate::dto::*;
+use crate::engine::backstage::{Stage, Worker};
 use crate::engine::bank::{Bank, default_budget};
 use crate::engine::export::{self, ExportError, ExportSettings};
 use crate::engine::player::Player;
@@ -108,6 +109,7 @@ pub struct Studio {
     pub sounds: Arc<SoundBank>,
     pub player: Player,
     pub thumbs: Thumbs,
+    pub worker: Arc<Worker>,
     pub dirs: Dirs,
     pub quality: AtomicU32,
     pub hardware: AtomicBool,
@@ -153,6 +155,7 @@ impl Studio {
             player: Player::new(sounds.clone(), audible, move || b.redraw()),
             sounds,
             thumbs: Thumbs::default(),
+            worker: Arc::new(Worker::new(&dirs.cache, false, hardware)),
             dirs,
             quality: AtomicU32::new(1),
             hardware: AtomicBool::new(hardware),
@@ -169,6 +172,10 @@ impl Studio {
                 s.work();
             }
         });
+        let (weak, inner) = (Arc::downgrade(&s), Arc::downgrade(&s));
+        let _ = std::thread::Builder::new()
+            .name("openvids-coulisses".into())
+            .spawn(move || Worker::run(&weak, || inner.upgrade().map(|s| s.worker.clone())));
         let dir = s.dirs.cache.clone();
         std::thread::spawn(move || trim_cache(&dir.join("ondes"), 256 << 20));
         s.sync();
@@ -210,16 +217,39 @@ impl Studio {
 
     // ─── Projet ─────────────────────────────────────────────────────────
 
-    fn files(&self, p: &Project) -> Files {
-        files(p, &|_| None)
+    /// Ce que l'aperçu lit : les copies légères et les morceaux rendus prennent la place de ce qu'ils remplacent.
+    fn seen(&self, p: &Arc<Project>) -> Files {
+        let mut f = files(p, &|m| self.worker.light_of(m));
+        f.extend(self.worker.render_files(p, p.active));
+        f
+    }
+
+    /// Copies légères : s'en servir ou non.
+    pub fn set_lights(&self, on: bool) {
+        self.worker.on.store(on, Ordering::Release);
+        self.sync();
+        self.told();
+    }
+
+    pub fn backstage(&self) -> crate::engine::backstage::Backstage {
+        let p = self.session().project().clone();
+        self.worker.status(&p, p.active)
+    }
+
+    /// Prépare l'image entre deux points de la séquence ouverte.
+    pub fn render(&self, a: Time, b: Time, all: bool) -> u32 {
+        let p = self.session().committed().clone();
+        let n = self.worker.render(&p, p.active, a, b, all);
+        self.told();
+        n
     }
 
     /// Le projet a changé : la lecture et l'affichage suivent.
     pub fn sync(&self) {
         let project = self.session().project().clone();
-        let files = self.files(&project);
-        self.bank.set_files(&files);
-        self.sounds.set_files(&files);
+        self.worker.want_lights(&project, None);
+        self.bank.set_files(&self.seen(&project));
+        self.sounds.set_files(&files(&project, &|_| None));
         let mut m = self.monitors();
         let Monitors { list: [program, source], active, source: open, places } = &mut *m;
         let sequence = project.active;
@@ -467,6 +497,22 @@ impl Studio {
         Ok(w)
     }
 
+    /// Cale des médias par leur son : début de chacun par rapport au premier.
+    pub fn align(&self, ids: &[Id]) -> Result<Vec<Option<Time>>, ApiError> {
+        let project = self.session().committed().clone();
+        let list: Vec<&Arc<Media>> = ids.iter().filter_map(|i| project.media(*i)).collect();
+        let takes: Vec<(&Path, Time)> = list.iter().map(|m| (Path::new(&m.path), m.duration)).collect();
+        let last = Mutex::new(std::time::Instant::now());
+        Ok(crate::engine::sync::align(&takes, &|p| {
+            let mut last = lock(&last);
+            if last.elapsed() > Duration::from_millis(150) {
+                *last = std::time::Instant::now();
+                self.emit("import:progress", serde_json::json!({ "done": (p * 100.0) as u32, "total": 100 }));
+            }
+            true
+        })?)
+    }
+
     /// Recopie le projet dans le dossier de secours s'il a changé.
     pub fn copy_for_recovery(&self) {
         let job = self.session().to_copy();
@@ -683,6 +729,25 @@ impl Studio {
             Err(ExportError::Cancelled) => j.state = JobState::Cancelled,
             Err(e) => (j.state, j.error) = (JobState::Failed, Some(e.to_string())),
         });
+    }
+}
+
+impl Stage for Studio {
+    fn busy(&self) -> bool {
+        self.player.playing().is_some() || lock(&self.jobs).iter().any(|j| j.dto.state == JobState::Running)
+    }
+    fn files(&self, p: &Project) -> Files {
+        files(p, &|_| None)
+    }
+    fn ready(&self) {
+        let project = self.session().project().clone();
+        self.bank.set_files(&self.seen(&project));
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.redraw();
+        self.told();
+    }
+    fn told(&self) {
+        self.emit("backstage:changed", json(&self.backstage()));
     }
 }
 

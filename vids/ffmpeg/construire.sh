@@ -18,6 +18,9 @@ TRAVAIL="${TRAVAIL:-$ICI/travail}"
 SRC="$TRAVAIL/sources"; OBJ="$TRAVAIL/$CIBLE"; P="$OBJ/prefixe"; SORTIE="$ICI/sortie-$CIBLE"
 J="${J:-$(nproc)}"
 mkdir -p "$SRC" "$OBJ" "$P/lib/pkgconfig"
+JOURNAL="$OBJ/journal.log"; : > "$JOURNAL"
+trap 'tail -40 "$JOURNAL" >&2' ERR
+set -E
 
 archive() { # nom url sha256
   local f="$SRC/$1.${2##*.}"
@@ -86,29 +89,31 @@ depot vpx https://github.com/webmproject/libvpx 1024874c5919305883187e2953de8fcb
 depot nvcodec https://github.com/FFmpeg/nv-codec-headers c69278340ab1d5559c7d7bf0edf615dc33ddbba7
 
 fait zlib || (cd "$OBJ/zlib"
-  if [[ $CIBLE == windows ]]; then make -f win32/Makefile.gcc -j"$J" PREFIX=$T- CC=$CC libz.a >/dev/null; cp libz.a "$P/lib/"; mkdir -p "$P/include"; cp zlib.h zconf.h "$P/include/"
+  if [[ $CIBLE == windows ]]; then make -f win32/Makefile.gcc -j"$J" PREFIX=$T- CC=$CC libz.a >>"$JOURNAL"; cp libz.a "$P/lib/"; mkdir -p "$P/include"; cp zlib.h zconf.h "$P/include/"
     printf 'prefix=%s\nName: zlib\nDescription: zlib\nVersion: 1.3.1\nLibs: -L%s/lib -lz\nCflags: -I%s/include\n' "$P" "$P" "$P" > "$P/lib/pkgconfig/zlib.pc"
-  else ./configure --prefix="$P" --static >/dev/null; make -j"$J" install >/dev/null; fi; ok zlib)
-fait opus || (cd "$OBJ/opus"; ./configure --prefix="$P" "${HOTE[@]}" --disable-shared --enable-static --with-pic --disable-doc --disable-extra-programs CFLAGS="$CFLAGS -U_FORTIFY_SOURCE" >/dev/null; make -j"$J" install >/dev/null; ok opus)
-fait lame || (cd "$OBJ/lame"; ./configure --prefix="$P" "${HOTE[@]}" --disable-shared --enable-static --with-pic --disable-frontend --disable-decoder --enable-nasm CFLAGS="$CFLAGS -std=gnu17 -Wno-error" >/dev/null 2>&1; make -j"$J" install >/dev/null 2>&1; ok lame)
-fait dav1d || (cd "$OBJ/dav1d"; meson setup b "${MESON[@]}" --prefix="$P" --libdir=lib --buildtype=release --default-library=static -Denable_tools=false -Denable_tests=false >/dev/null; ninja -C b -j"$J" install >/dev/null; ok dav1d)
+  else ./configure --prefix="$P" --static >>"$JOURNAL"; make -j"$J" install >>"$JOURNAL"; fi; ok zlib)
+fait opus || (cd "$OBJ/opus"; ./configure --prefix="$P" "${HOTE[@]}" --disable-shared --enable-static --with-pic --disable-doc --disable-extra-programs CFLAGS="$CFLAGS -U_FORTIFY_SOURCE" >>"$JOURNAL"; make -j"$J" install >>"$JOURNAL"; ok opus)
+fait lame || (cd "$OBJ/lame"; ./configure --prefix="$P" "${HOTE[@]}" --disable-shared --enable-static --with-pic --disable-frontend --disable-decoder --enable-nasm CFLAGS="$CFLAGS -std=gnu17 -Wno-error" >>"$JOURNAL" 2>&1; make -j"$J" install >>"$JOURNAL" 2>&1; ok lame)
+fait dav1d || (cd "$OBJ/dav1d"; meson setup b "${MESON[@]}" --prefix="$P" --libdir=lib --buildtype=release --default-library=static -Denable_tools=false -Denable_tests=false >>"$JOURNAL"; ninja -C b -j"$J" install >>"$JOURNAL"; ok dav1d)
 fait x264 || (cd "$OBJ/x264"; O=(); [[ $CIBLE == windows ]] && O=(--host=x86_64-w64-mingw32 --cross-prefix=x86_64-w64-mingw32-)
-  ./configure --prefix="$P" "${O[@]}" --enable-static --enable-pic --disable-cli --disable-opencl --bit-depth=8 >/dev/null; make -j"$J" install >/dev/null 2>&1; ok x264)
+  ./configure --prefix="$P" "${O[@]}" --enable-static --enable-pic --disable-cli --disable-opencl --bit-depth=8 >>"$JOURNAL"; make -j"$J" install >>"$JOURNAL" 2>&1; ok x264)
 fait x265 || (cd "$OBJ/x265"
   # x265 lit sa version dans les étiquettes du dépôt, qu'un clone d'un seul commit n'a pas.
   rm -rf .git; printf 'repositorychangeset: 1d117be\nreleasetagdistance: 0\nreleasetag: 4.1\n' > x265Version.txt
-  cmake -S source -B b "${CMAKE[@]}" -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON -DENABLE_LIBNUMA=OFF >/dev/null 2>&1; ninja -C b -j"$J" install >/dev/null
+  # CMake 4 refuse ces deux réglages d'un autre âge ; ils ne concernent que macOS et de vieux scripts.
+  sed -i -E 's/cmake_policy\(SET (CMP0025|CMP0054) OLD\)/cmake_policy(SET \1 NEW)/' source/CMakeLists.txt
+  cmake -S source -B b "${CMAKE[@]}" -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON -DENABLE_LIBNUMA=OFF >>"$JOURNAL" 2>&1; ninja -C b -j"$J" install >>"$JOURNAL"
   printf 'prefix=%s\nName: x265\nDescription: x265\nVersion: 4.1\nLibs: -L%s/lib -lx265\nLibs.private: -lstdc++ -lm\nCflags: -I%s/include\n' "$P" "$P" "$P" > "$P/lib/pkgconfig/x265.pc"; ok x265)
-fait svtav1 || (cd "$OBJ/svtav1"; cmake -S . -B b "${CMAKE[@]}" -DBUILD_APPS=OFF -DBUILD_DEC=OFF -DBUILD_TESTING=OFF -DSVT_AV1_LTO=OFF >/dev/null; ninja -C b -j"$J" install >/dev/null; ok svtav1)
+fait svtav1 || (cd "$OBJ/svtav1"; cmake -S . -B b "${CMAKE[@]}" -DBUILD_APPS=OFF -DBUILD_DEC=OFF -DBUILD_TESTING=OFF -DSVT_AV1_LTO=OFF >>"$JOURNAL"; ninja -C b -j"$J" install >>"$JOURNAL"; ok svtav1)
 fait vpx || (cd "$OBJ/vpx"; O=(--target=x86_64-linux-gcc); [[ $CIBLE == windows ]] && { export CROSS=x86_64-w64-mingw32-; O=(--target=x86_64-win64-gcc); }
-  ./configure --prefix="$P" "${O[@]}" --as=nasm --enable-pic --disable-shared --enable-static --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-decoder --disable-vp9-decoder --enable-vp9-highbitdepth >/dev/null; make -j"$J" install >/dev/null; ok vpx)
-fait nvcodec || (cd "$OBJ/nvcodec"; make PREFIX="$P" install >/dev/null; ok nvcodec)
+  ./configure --prefix="$P" "${O[@]}" --as=nasm --enable-pic --disable-shared --enable-static --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-decoder --disable-vp9-decoder --enable-vp9-highbitdepth >>"$JOURNAL"; make -j"$J" install >>"$JOURNAL"; ok vpx)
+fait nvcodec || (cd "$OBJ/nvcodec"; make PREFIX="$P" install >>"$JOURNAL"; ok nvcodec)
 MATERIEL=(--enable-ffnvcodec --enable-nvenc)
 if [[ $CIBLE == windows ]]; then
   depot amf https://github.com/GPUOpen-LibrariesAndSDKs/AMF 57ee0cfb0e1a08d9041f77435653794c1b012be0 amf/public/include
   depot vpl https://github.com/intel/libvpl 2274efcd3672b43297ef774f332e1fed6781381c
   fait amf || { mkdir -p "$P/include/AMF"; cp -a "$OBJ/amf/amf/public/include/." "$P/include/AMF/"; ok amf; }
-  fait vpl || (cd "$OBJ/vpl"; cmake -S . -B b "${CMAKE[@]}" -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TOOLS=OFF -DINSTALL_EXAMPLE_CODE=OFF -DMINGW_LIBS="-lole32" >/dev/null; ninja -C b -j"$J" install >/dev/null
+  fait vpl || (cd "$OBJ/vpl"; cmake -S . -B b "${CMAKE[@]}" -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TOOLS=OFF -DINSTALL_EXAMPLE_CODE=OFF -DMINGW_LIBS="-lole32" >>"$JOURNAL"; ninja -C b -j"$J" install >>"$JOURNAL"
     grep -q stdc++ "$P/lib/pkgconfig/vpl.pc" || sed -i 's/^Libs:.*/& -lstdc++ -lole32 -lgdi32 -luuid/' "$P/lib/pkgconfig/vpl.pc"; ok vpl)
   MATERIEL+=(--enable-amf --enable-libvpl --enable-mediafoundation --enable-d3d11va --enable-dxva2 --disable-d3d12va)
 fi
@@ -128,7 +133,7 @@ if ! fait ffmpeg; then
     --disable-muxers --enable-muxer=mp4,mov,matroska,webm,gif,image2,wav,flac,mp3,ipod,ogg,opus,null \
     "${MATERIEL[@]}" > "$OBJ/ffmpeg-configure.log" || { tail -30 ffbuild/config.log; exit 1; }
   make -j"$J" > "$OBJ/ffmpeg-make.log" 2>&1 || { tail -30 "$OBJ/ffmpeg-make.log"; exit 1; }
-  rm -rf "$SORTIE"; make install >/dev/null 2>&1
+  rm -rf "$SORTIE"; make install >>"$JOURNAL" 2>&1
   ok ffmpeg
 fi
 

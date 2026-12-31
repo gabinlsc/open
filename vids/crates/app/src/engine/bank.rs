@@ -43,8 +43,9 @@ impl Lane {
     fn at(&self, t: Time) -> Option<(&Time, &Held)> {
         self.frames.range(..=t).next_back().filter(|(_, h)| t < h.until)
     }
-    fn next(&self) -> Option<Time> {
-        self.wants.iter().copied().find(|&t| self.at(t).is_none() && !self.bad.contains(&t))
+    /// La prochaine à décoder. Réserve pleine : seulement ce qui presse, rien d'avance.
+    fn next(&self, full: bool) -> Option<Time> {
+        self.wants.iter().take(if full { 2 } else { usize::MAX }).copied().find(|&t| self.at(t).is_none() && !self.bad.contains(&t))
     }
 }
 
@@ -237,6 +238,7 @@ fn decode(inner: &Inner, id: Id) {
         let since = Instant::now();
         let (file, t) = loop {
             let stop = inner.closing.load(Ordering::Acquire);
+            let full = s.bytes >= inner.budget;
             let Some(lane) = s.lanes.get_mut(&id) else { return };
             if stop || lane.failed.is_some() || lane.file.is_none() || since.elapsed() > IDLE {
                 lane.running = false;
@@ -246,7 +248,7 @@ fn decode(inner: &Inner, id: Id) {
                 age = lane.age;
                 readers.clear();
             }
-            if let (Some(t), Some(f)) = (lane.next(), lane.file.clone()) {
+            if let (Some(t), Some(f)) = (lane.next(full), lane.file.clone()) {
                 break (f, t);
             }
             s = inner.change.wait_timeout(s, Duration::from_secs(5)).unwrap_or_else(|e| e.into_inner()).0;
@@ -353,6 +355,10 @@ fn put(s: &mut State, inner: &Inner, id: Id, age: u64, (from, until): (Time, Tim
 
 /// Une image de média telle que le moteur graphique la veut.
 pub fn source(p: &Project, id: Id, pixels: Pixels) -> Option<Source> {
+    if super::renders::is_render(id) {
+        let Pixels::Frame(f) = &pixels else { return None };
+        return Some(Source { width: f.width, height: f.height, pixels, turns: 0, color: None });
+    }
     let m = p.media(id)?;
     let v = m.video.as_ref()?;
     Some(Source { pixels, width: v.width.max(1), height: v.height.max(1), turns: v.turns, color: m.color })

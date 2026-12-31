@@ -27,7 +27,8 @@ jobs:
   # FFmpeg se construit depuis ses sources, dont chaque empreinte est contrôlée, puis se garde tant que le script ne change pas.
   ffmpeg:
     name: "FFmpeg (${{ matrix.cible }})"
-    runs-on: ubuntu-latest
+    # Version figée : les mêmes compilateurs donnent les mêmes bibliothèques.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         cible: [linux, windows]

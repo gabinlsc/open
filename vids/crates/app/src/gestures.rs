@@ -80,6 +80,18 @@ impl Gestures {
         if self.which == Which::Source {
             return;
         }
+        // On change de caméra sans arrêter la lecture : c'est ainsi qu'on monte un direct.
+        if self.studio.handles().overlay.tool == HandleTool::Angles {
+            let at = self.scene(|s| {
+                let (u, v) = ((p.x - s.view.x) / s.view.width, (p.y - s.view.y) / s.view.height);
+                let a = openvids_core::plan::angles(s.project, s.sequence.id, s.t)?;
+                a.cells.iter().position(|c| u >= c[0] && u < c[0] + c[2] && v >= c[1] && v < c[1] + c[3])
+            });
+            if let Some(angle) = at.flatten() {
+                self.emit(CanvasEvent::Angle { angle: angle as u32 });
+                return;
+            }
+        }
         // On règle une image arrêtée : pendant la lecture, elle filerait sous la main.
         if self.studio.player.playing().is_some() {
             self.studio.pause();

@@ -207,13 +207,37 @@ pub fn run(
     }
     let hardware =
         if set.hardware { set.format.parts().1.and_then(|c| hardware_encoders(c).first().copied()) } else { None };
-    match attempt(project, sequence, files, set, hardware, go) {
+    let gpu = &mut None;
+    match attempt(project, sequence, files, set, hardware, gpu, go) {
         // L'encodeur de la carte a lâché en route : on recommence en logiciel plutôt que d'échouer.
         Err(ExportError::Media(e)) if hardware.is_some() && !matches!(e, MediaError::DiskFull) => {
-            attempt(project, sequence, files, set, None, go)
+            attempt(project, sequence, files, set, None, gpu, go)
         }
         other => other,
     }
+}
+
+/// Compose un morceau pour le cache de rendu. `gpu` sert d'un morceau à l'autre.
+pub fn piece(
+    project: &Arc<Project>,
+    sequence: Id,
+    files: &Files,
+    path: &Path,
+    (a, b): (Time, Time),
+    gpu: &mut Option<Compositor>,
+    go: &mut dyn FnMut(Progress) -> bool,
+) -> Result<(), ExportError> {
+    let s = project.sequence(sequence).ok_or(ExportError::Empty)?;
+    let set = ExportSettings {
+        path: path.display().to_string(),
+        format: Format::Dnxhr,
+        width: s.width,
+        height: s.height,
+        rate: s.rate,
+        range: Some((a, b)),
+        ..ExportSettings::default()
+    };
+    attempt(project, sequence, files, &set, None, gpu, go).map(|_| ())
 }
 
 fn attempt(
@@ -222,6 +246,7 @@ fn attempt(
     files: &Files,
     set: &ExportSettings,
     hardware: Option<&'static str>,
+    gpu: &mut Option<Compositor>,
     go: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<PathBuf, ExportError> {
     let s = project.sequence(sequence).ok_or(ExportError::Empty)?;
@@ -274,7 +299,10 @@ fn attempt(
     let (half, deep) = codec.layout();
     let bank = Bank::new(super::bank::default_budget() / 2, set.hardware, || {});
     bank.set_files(files);
-    let mut gpu = Compositor::headless()?;
+    if gpu.is_none() {
+        *gpu = Some(Compositor::headless()?);
+    }
+    let gpu = gpu.as_mut().ok_or(ExportError::Empty)?;
     let plan = |n: i64| {
         let p = picture(project, sequence, a + rate.time_of(n))?;
         Some(reframe(p, width, height, set.reframe))

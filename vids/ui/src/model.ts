@@ -180,11 +180,11 @@ export function sourceTime(c: Clip, into: number): number {
   return c.speed.reversed ? c.sourceIn + (c.duration - into) * v : c.sourceIn + into * v;
 }
 
-/** Avance dans le média sous une rampe de vitesse (en pour cent), par petits pas : assez juste pour une vignette. */
+/** Avance dans le média sous une vitesse variable (1 : normale), par petits pas : assez juste pour une vignette. */
 function rampAdvance(c: Clip, into: number): number {
   const steps = 32;
   let sum = 0;
-  for (let i = 0; i < steps; i++) sum += valueAt({ v: 100, keys: c.speed.ramp }, c.lead + ((i + 0.5) / steps) * into) / 100;
+  for (let i = 0; i < steps; i++) sum += valueAt({ v: 1, keys: c.speed.ramp }, c.lead + ((i + 0.5) / steps) * into);
   return (sum / steps) * into;
 }
 

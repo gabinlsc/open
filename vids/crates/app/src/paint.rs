@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use openvids_core::plan::{needs, picture};
-use openvids_core::{Id, Time};
+use openvids_core::plan::{Picture, angles, needs, picture};
+use openvids_core::{Id, Project, Time};
 use openvids_gpu::{Compositor, GpuError, Stroke, Tex, View};
 
 use crate::dto::{ResolvedTheme, Which};
 use crate::engine::bank::Ready;
-use crate::handles::Scene;
+use crate::handles::{HandleTool, Scene};
 use crate::studio::{Monitors, Screens, Studio};
 
 /// Images préparées d'avance pendant la lecture, en secondes de montage.
@@ -16,7 +16,7 @@ const AHEAD: f64 = 0.5;
 
 #[derive(Default)]
 struct Shown {
-    key: Option<(u64, Id, i64, u32, u32)>,
+    key: Option<(u64, Id, i64, u32, u32, bool)>,
     complete: bool,
     tex: Option<Arc<Tex>>,
 }
@@ -68,7 +68,7 @@ impl Painter {
     }
 
     /// Image de rang `n` à montrer à cet instant. Au bout du montage, la dernière image reste.
-    fn frame(studio: &Studio, which: Which) -> Option<(Arc<openvids_core::Project>, Id, i64, Time)> {
+    fn frame(studio: &Studio, which: Which) -> Option<(Arc<Project>, Id, i64, Time)> {
         let m = studio.monitors();
         let t = studio.time_in(&m, which);
         let x = m.list.get(which.index())?;
@@ -77,6 +77,23 @@ impl Painter {
         let n = s.rate.frame_at(t);
         let n = if t == end && n > 0 { n - 1 } else { n };
         Some((x.project.clone(), x.sequence, n, s.rate.time_of(n)))
+    }
+
+    /// Ce qu'on compose : l'image du montage, sa version toute prête pendant la lecture, ou les caméras côte à côte.
+    fn plan(studio: &Studio, which: Which, p: &Arc<Project>, id: Id, t: Time) -> Option<Picture> {
+        if which == Which::Program {
+            if studio.handles().overlay.tool == HandleTool::Angles {
+                if let Some(a) = angles(p, id, t) {
+                    return Some(a.picture);
+                }
+            }
+            if studio.player.playing().is_some() {
+                if let Some(pic) = studio.worker.picture(p, id, t) {
+                    return Some(pic);
+                }
+            }
+        }
+        picture(p, id, t)
     }
 
     /// Annonce les images dont on aura besoin.
@@ -98,7 +115,7 @@ impl Painter {
             };
             for k in steps {
                 if n + k >= 0 {
-                    if let Some(pic) = picture(&p, id, rate.time_of(n + k)) {
+                    if let Some(pic) = Painter::plan(studio, w, &p, id, rate.time_of(n + k)) {
                         needs(&pic, &mut list);
                     }
                 }
@@ -130,9 +147,10 @@ impl Painter {
         let k = (view.width / f64::from(seq.width) / q).clamp(0.01, 1.0);
         let dim = |v: u32| ((f64::from(v) * k).round() as u32).max(1);
         let (w, h) = (dim(seq.width), dim(seq.height));
-        let key = (generation, id, n, w, h);
+        let side = which == Which::Program && studio.handles().overlay.tool == HandleTool::Angles;
+        let key = (generation, id, n, w, h, side);
         if shown.key != Some(key) || !shown.complete {
-            if let Some(pic) = picture(&project, id, t) {
+            if let Some(pic) = Painter::plan(studio, which, &project, id, t) {
                 let ready = Ready::new(&studio.bank, &project);
                 let tex = self.gpu.picture(&pic, w, h, &ready)?;
                 let complete = ready.complete.get();
@@ -144,7 +162,7 @@ impl Painter {
             }
         }
         let (tex, complete) = (shown.tex.clone(), shown.complete);
-        let strokes = if which == Which::Program && studio.player.playing().is_none() {
+        let strokes = if which == Which::Program && (side || studio.player.playing().is_none()) {
             let scene = Scene { project: &project, sequence: seq, t, view, dpr: screens.dpr };
             studio.handles().strokes(&scene)
         } else {

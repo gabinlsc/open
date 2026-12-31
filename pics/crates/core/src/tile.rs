@@ -134,6 +134,12 @@ impl TileGrid {
         self.tiles.get(&key)
     }
 
+    /// Vrai si les deux grilles partagent exactement les mêmes tuiles (comparaison d'adresses, sans lire les pixels).
+    pub fn shares_tiles(&self, other: &TileGrid) -> bool {
+        (self.width, self.height, self.tiles.len()) == (other.width, other.height, other.tiles.len())
+            && self.tiles.iter().all(|(k, t)| other.tiles.get(k).is_some_and(|o| Arc::ptr_eq(t, o)))
+    }
+
     pub fn tile_count(&self) -> usize {
         self.tiles.len()
     }

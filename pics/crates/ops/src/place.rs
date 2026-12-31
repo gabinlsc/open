@@ -94,7 +94,12 @@ impl<'a> Flat<'a> {
     }
 }
 
-fn collect(w: u32, h: u32, keys: &[TileKey], f: impl Fn(TileKey) -> Option<Tile> + Sync) -> Result<TileGrid, CoreError> {
+fn collect(
+    w: u32,
+    h: u32,
+    keys: &[TileKey],
+    f: impl Fn(TileKey) -> Option<Tile> + Sync,
+) -> Result<TileGrid, CoreError> {
     let built: Vec<(TileKey, Option<Tile>)> = keys.par_iter().map(|&k| (k, f(k))).collect();
     let mut out = TileGrid::new(w, h)?;
     for (k, t) in built {
@@ -239,19 +244,12 @@ fn render(src: &TileGrid, m: &Affine, w: u32, h: u32, mask: bool) -> Result<Tile
     let inv = invert(m).ok_or_else(|| CoreError::InvalidTransform("la transformation n'est pas inversible".into()))?;
     let (sw, sh) = (f64::from(src.width()), f64::from(src.height()));
     let unit = (m[0][0], m[0][1], m[1][0], m[1][1]) == (1.0, 0.0, 0.0, 1.0);
-    let inside = m[0][2] <= 0.0
-        && m[1][2] <= 0.0
-        && m[0][2] + sw >= f64::from(w)
-        && m[1][2] + sh >= f64::from(h);
+    let inside = m[0][2] <= 0.0 && m[1][2] <= 0.0 && m[0][2] + sw >= f64::from(w) && m[1][2] + sh >= f64::from(h);
     if unit && is_int(m[0][2]) && is_int(m[1][2]) && (!mask || inside) {
         return shift(src, m[0][2].round() as i64, m[1][2].round() as i64, w, h);
     }
     let flat = Flat::new(src);
-    let keys = if mask {
-        touched(&IDENTITY, f64::from(w), f64::from(h), w, h)
-    } else {
-        touched(m, sw, sh, w, h)
-    };
+    let keys = if mask { touched(&IDENTITY, f64::from(w), f64::from(h), w, h) } else { touched(m, sw, sh, w, h) };
     // Pixels de destination par pixel source, perpendiculairement à chaque bord : sert à lisser le contour sur
     // exactement un pixel, quelle que soit l'échelle.
     let gx = 1.0 / inv[0][0].hypot(inv[0][1]);
@@ -262,9 +260,8 @@ fn render(src: &TileGrid, m: &Affine, w: u32, h: u32, mask: bool) -> Result<Tile
         for ly in 0..TILE_SIZE.min(h - y0) {
             for lx in 0..TILE_SIZE.min(w - x0) {
                 let (sx, sy) = apply(&inv, (f64::from(x0 + lx) + 0.5, f64::from(y0 + ly) + 0.5));
-                let edge = |v: f64, max: f64, g: f64| {
-                    (v * g + 0.5).clamp(0.0, 1.0) * ((max - v) * g + 0.5).clamp(0.0, 1.0)
-                };
+                let edge =
+                    |v: f64, max: f64, g: f64| (v * g + 0.5).clamp(0.0, 1.0) * ((max - v) * g + 0.5).clamp(0.0, 1.0);
                 let cover = if mask { 1.0 } else { edge(sx, sw, gx) * edge(sy, sh, gy) } as f32;
                 if cover <= 0.0 {
                     continue;
@@ -322,8 +319,62 @@ pub fn place_mask(src: &TileGrid, m: &Affine, w: u32, h: u32) -> Result<TileGrid
     render(src, m, w, h, true)
 }
 
+/// Quart de tour, miroir ou translation d'un nombre entier de pixels : le résultat est une copie exacte.
+pub fn is_exact(m: &Affine) -> bool {
+    let unit = |v: f64| v == 0.0 || v.abs() == 1.0;
+    m[..2].iter().all(|r| unit(r[0]) && unit(r[1]) && is_int(r[2])) && det(m).abs() == 1.0
+}
+
 /// Rectangle `(x0, y0, x1, y1)` (fin exclue) qui contient tout ce qui se voit ; `None` si tout est transparent.
 pub fn visible_bounds(g: &TileGrid) -> Option<(u32, u32, u32, u32)> {
+    bounds_of(g, 3)
+}
+
+/// Idem pour un masque, dont la valeur est le canal rouge.
+pub fn mask_bounds(g: &TileGrid) -> Option<(u32, u32, u32, u32)> {
+    bounds_of(g, 0)
+}
+
+/// Image réduite pour une vignette : `side` pixels au plus. Quelques points lus par pixel suffisent à cette taille, et
+/// le coût ne dépend pas de celle de l'image.
+pub fn thumbnail(g: &TileGrid, rect: (u32, u32, u32, u32), side: u32, mask: bool) -> Result<TileGrid, CoreError> {
+    let (rw, rh) = (rect.2.saturating_sub(rect.0).max(1), rect.3.saturating_sub(rect.1).max(1));
+    let k = (f64::from(side) / f64::from(rw.max(rh))).min(1.0);
+    let size = |v: u32| ((f64::from(v) * k).round() as u32).max(1);
+    let (w, h) = (size(rw), size(rh));
+    let flat = Flat::new(g);
+    let (fx, fy) = (f64::from(rw) / f64::from(w), f64::from(rh) / f64::from(h));
+    let n = (fx.max(fy).ceil() as u32).clamp(1, 4);
+    let rows: Vec<Vec<u8>> = (0..h)
+        .into_par_iter()
+        .map(|y| {
+            let mut row = Vec::with_capacity(w as usize * 4);
+            for x in 0..w {
+                let (mut acc, mut sum) = ([0u32; 4], 0u32);
+                for j in 0..n {
+                    for i in 0..n {
+                        let at =
+                            |v: u32, s: u32, f: f64| ((f64::from(v) + (f64::from(s) + 0.5) / f64::from(n)) * f) as i64;
+                        let p = flat.clamped(i64::from(rect.0) + at(x, i, fx), i64::from(rect.1) + at(y, j, fy));
+                        let a = if mask { 255 } else { u32::from(p[3]) };
+                        for c in 0..3 {
+                            acc[c] += u32::from(p[c]) * a;
+                        }
+                        acc[3] += a;
+                        sum += 1;
+                    }
+                }
+                let a = acc[3].max(1);
+                let c = [acc[0], acc[1], acc[2]].map(|c| ((c + a / 2) / a) as u8);
+                row.extend(if mask { [c[0]; 4] } else { [c[0], c[1], c[2], ((acc[3] + sum / 2) / sum) as u8] });
+            }
+            row
+        })
+        .collect();
+    TileGrid::from_rgba8(w, h, &rows.concat())
+}
+
+fn bounds_of(g: &TileGrid, channel: usize) -> Option<(u32, u32, u32, u32)> {
     let tiles: Vec<(&TileKey, &Arc<Tile>)> = g.iter().collect();
     tiles
         .par_iter()
@@ -331,12 +382,13 @@ pub fn visible_bounds(g: &TileGrid) -> Option<(u32, u32, u32, u32)> {
             let (ox, oy) = (k.tx * TILE_SIZE, k.ty * TILE_SIZE);
             let (cols, rows) = (TILE_SIZE.min(g.width() - ox), TILE_SIZE.min(g.height() - oy));
             match t.as_ref() {
-                Tile::Uniform(c) => (c[3] > 0).then_some((ox, oy, ox + cols, oy + rows)),
+                Tile::Uniform(c) => (c[channel] > 0).then_some((ox, oy, ox + cols, oy + rows)),
                 Tile::Pixels(d) => {
                     let mut b: Option<(u32, u32, u32, u32)> = None;
                     for y in 0..rows {
                         let row = &d[y as usize * TS * 4..(y as usize * TS + cols as usize) * 4];
-                        let mut xs = row.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0).map(|(x, _)| x as u32);
+                        let mut xs =
+                            row.chunks_exact(4).enumerate().filter(|(_, p)| p[channel] > 0).map(|(x, _)| x as u32);
                         let Some(first) = xs.next() else { continue };
                         let last = xs.next_back().unwrap_or(first);
                         let r = (ox + first, oy + y, ox + last + 1, oy + y + 1);
@@ -480,10 +532,33 @@ mod tests {
 
     #[test]
     fn bounds_cover_exactly_what_is_visible() {
-        let g = grid(700, 600, |x, y| if (300..=520).contains(&x) && (12..80).contains(&y) { [1, 2, 3, 9] } else { [0; 4] });
+        let g = grid(
+            700,
+            600,
+            |x, y| if (300..=520).contains(&x) && (12..80).contains(&y) { [1, 2, 3, 9] } else { [0; 4] },
+        );
         assert_eq!(visible_bounds(&g), Some((300, 12, 521, 80)));
         assert_eq!(visible_bounds(&TileGrid::new(9, 9).unwrap()), None);
         assert_eq!(visible_bounds(&grid(300, 10, |_, _| [255; 4])), Some((0, 0, 300, 10)));
+    }
+
+    #[test]
+    fn thumbnails_keep_proportions_and_colours() {
+        let g = photo(1200, 600);
+        let t = thumbnail(&g, (0, 0, 1200, 600), 100, false).unwrap();
+        assert_eq!((t.width(), t.height()), (100, 50));
+        assert_eq!(t.get_pixel(50, 25)[3], 255);
+        let dot = grid(10, 10, |x, y| if (x, y) == (5, 5) { [9, 8, 7, 255] } else { [0; 4] });
+        assert_eq!(thumbnail(&dot, (5, 5, 6, 6), 100, false).unwrap().get_pixel(0, 0), [9, 8, 7, 255]);
+        let half = grid(8, 8, |x, _| if x < 4 { [255; 4] } else { [0; 4] });
+        let m = thumbnail(&half, (0, 0, 8, 8), 1, true).unwrap().get_pixel(0, 0)[0];
+        assert!(m.abs_diff(127) <= 1, "un masque se moyenne : {m}");
+    }
+
+    #[test]
+    fn exact_matrices_are_recognised() {
+        assert!(is_exact(&mul(&translation(4.0, -3.0), &rotation(270.0))) && is_exact(&scaling(-1.0, 1.0)));
+        assert!(!is_exact(&translation(0.5, 0.0)) && !is_exact(&rotation(10.0)) && !is_exact(&scaling(2.0, 2.0)));
     }
 
     #[test]

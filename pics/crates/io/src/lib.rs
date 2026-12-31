@@ -11,7 +11,7 @@ mod raster;
 
 pub use error::IoError;
 pub use format::Format;
-pub use raster::{ExportOptions, PngCompression};
+pub use raster::{ExportOptions, PngCompression, decode_image, encode, read_image};
 
 use std::path::Path;
 
@@ -67,6 +67,11 @@ pub fn export(doc: &Document, path: &Path, options: &ExportOptions) -> Result<()
         Format::Ocv => Err(IoError::UnsupportedFormat("utilisez « Enregistrer » pour le format .ocv".into())),
         format => raster::write(doc, path, format, options),
     }
+}
+
+/// Écrit un fichier déjà encodé, sans jamais laisser une moitié de fichier derrière soi.
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), IoError> {
+    atomic_write(path, bytes)
 }
 
 /// Écrit dans un fichier voisin puis renomme : un crash ou un disque plein ne détruit pas

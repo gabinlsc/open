@@ -90,6 +90,31 @@ impl Locks {
 pub struct Mask {
     pub pixels: TileGrid,
     pub enabled: bool,
+    /// Origine du masque s'il a été déplacé avec son calque ; voir `Mask::source`.
+    pub placed: Option<std::sync::Arc<PlacedMask>>,
+}
+
+/// Masque d'origine et matrice qui a produit `rendered`. Il ne vaut que tant que le masque affiché est ce rendu :
+/// dès qu'on peint dessus, les tuiles diffèrent et l'origine est ignorée. Annuler la peinture la rend valable.
+#[derive(Debug, Clone)]
+pub struct PlacedMask {
+    pub source: TileGrid,
+    pub matrix: crate::placed::Affine,
+    pub rendered: TileGrid,
+}
+
+impl Mask {
+    pub fn new(pixels: TileGrid) -> Mask {
+        Mask { pixels, enabled: true, placed: None }
+    }
+
+    /// Le masque avant tout déplacement, et sa position actuelle : on repart toujours de là, sans perte.
+    pub fn source(&self) -> (&TileGrid, crate::placed::Affine) {
+        match &self.placed {
+            Some(p) if p.rendered.shares_tiles(&self.pixels) => (&p.source, p.matrix),
+            _ => (&self.pixels, crate::placed::IDENTITY),
+        }
+    }
 }
 
 /// Propriétés d'un calque hors pixels : c'est ce qu'enregistre `SetLayerProps` pour l'historique.
@@ -304,6 +329,12 @@ impl Document {
     }
 
     /// Taille du canevas, indépendante des calques : supprimer tous les calques ne la change pas.
+    /// Donne à une copie d'affichage la taille de ses calques réduits. À ne jamais employer sur un document ouvert :
+    /// rien n'y est transformé, et l'historique n'en saurait rien.
+    pub fn shrink_view(&mut self, size: Size) {
+        self.size = size;
+    }
+
     pub(crate) fn set_size(&mut self, size: Size) {
         self.size = size;
     }

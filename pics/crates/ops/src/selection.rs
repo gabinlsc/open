@@ -222,35 +222,45 @@ pub fn grow(mask: &TileGrid, radius: f32, grow: bool) -> Result<TileGrid, CoreEr
 /// Les tuiles dont le masque est vide gardent exactement celles de `old` (partage d'`Arc`, donc rien à stocker
 /// dans l'historique pour elles).
 pub fn through_selection(old: &TileGrid, new: &TileGrid, selection: &TileGrid) -> Result<TileGrid, CoreError> {
+    use rayon::prelude::*;
     let mut out = old.clone();
-    for ty in 0..old.tiles_y() {
-        for tx in 0..old.tiles_x() {
-            let key = TileKey { tx, ty };
-            let Some(sel) = selection.tile(key) else { continue };
-            let full = matches!(sel.as_ref(), Tile::Uniform(c) if c[0] == 255);
-            if full {
-                out.set_tile(key, new.tile(key).cloned());
-                continue;
+    let sel: Vec<(TileKey, &Arc<Tile>)> = selection.iter().map(|(k, t)| (*k, t)).collect();
+    let mixed: Vec<(TileKey, Option<Arc<Tile>>)> = sel
+        .into_par_iter()
+        .filter(|(k, _)| k.tx < old.tiles_x() && k.ty < old.tiles_y())
+        .map(|(key, sel)| {
+            let (o, n) = (old.tile(key), new.tile(key));
+            if matches!(sel.as_ref(), Tile::Uniform(c) if c[0] == 255) {
+                return Ok((key, n.cloned()));
             }
+            let read = |t: Option<&Arc<Tile>>, x, y| t.map_or([0; 4], |t| t.pixel(x, y));
             let mut buf = vec![0u8; (TILE_SIZE * TILE_SIZE * 4) as usize];
-            for ly in 0..TILE_SIZE {
-                for lx in 0..TILE_SIZE {
-                    let (x, y) = (tx * TILE_SIZE + lx, ty * TILE_SIZE + ly);
-                    if x >= old.width() || y >= old.height() {
-                        continue;
-                    }
-                    let (o, n, m) = (old.get_pixel(x, y), new.get_pixel(x, y), u32::from(sel.pixel(lx, ly)[0]));
+            for ly in 0..TILE_SIZE.min(old.height() - key.ty * TILE_SIZE) {
+                for lx in 0..TILE_SIZE.min(old.width() - key.tx * TILE_SIZE) {
+                    let (o, n, m) = (read(o, lx, ly), read(n, lx, ly), u32::from(sel.pixel(lx, ly)[0]));
                     let i = ((ly * TILE_SIZE + lx) * 4) as usize;
-                    for c in 0..4 {
-                        buf[i + c] = ((u32::from(o[c]) * (255 - m) + u32::from(n[c]) * m + 127) / 255) as u8;
-                    }
+                    buf[i..i + 4].copy_from_slice(&mix(o, n, m));
                 }
             }
             let tile = Tile::from_pixels(buf)?;
-            out.set_tile(key, (tile != Tile::Uniform([0; 4])).then(|| Arc::new(tile)));
-        }
+            Ok((key, (tile != Tile::Uniform([0; 4])).then(|| Arc::new(tile))))
+        })
+        .collect::<Result<_, CoreError>>()?;
+    for (key, tile) in mixed {
+        out.set_tile(key, tile);
     }
     Ok(out)
+}
+
+/// `m` / 255 de `n`, le reste de `o`. Les couleurs pèsent selon leur alpha : un bord fondu vers le vide ne noircit pas.
+fn mix(o: [u8; 4], n: [u8; 4], m: u32) -> [u8; 4] {
+    let (wo, wn) = (u32::from(o[3]) * (255 - m), u32::from(n[3]) * m);
+    let sum = wo + wn;
+    if sum == 0 {
+        return [0; 4];
+    }
+    let c = |i: usize| ((u32::from(o[i]) * wo + u32::from(n[i]) * wn + sum / 2) / sum) as u8;
+    [c(0), c(1), c(2), ((sum + 127) / 255) as u8]
 }
 
 #[cfg(test)]
@@ -385,5 +395,13 @@ mod tests {
         assert!((148..=152).contains(&half), "{half}");
         // Les tuiles hors sélection sont les mêmes `Arc` qu'avant : rien à retenir dans l'historique.
         assert!(Arc::ptr_eq(out.tile(TileKey { tx: 1, ty: 1 }).unwrap(), old.tile(TileKey { tx: 1, ty: 1 }).unwrap()));
+    }
+
+    #[test]
+    fn a_soft_edge_towards_nothing_keeps_its_colour() {
+        let sel = TileGrid::from_rgba8(1, 1, &[128; 4]).unwrap();
+        let red = TileGrid::from_rgba8(1, 1, &[200, 10, 10, 255]).unwrap();
+        let out = through_selection(&TileGrid::new(1, 1).unwrap(), &red, &sel).unwrap();
+        assert_eq!(out.get_pixel(0, 0), [200, 10, 10, 128]);
     }
 }

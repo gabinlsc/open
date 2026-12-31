@@ -39,8 +39,8 @@ fn limits() -> Limits {
     l
 }
 
-pub(crate) fn read(path: &Path, id: DocId) -> Result<Document, IoError> {
-    let mut reader = ImageReader::open(path)?.with_guessed_format()?;
+fn decode<R: std::io::BufRead + std::io::Seek>(reader: ImageReader<R>) -> Result<TileGrid, IoError> {
+    let mut reader = reader.with_guessed_format()?;
     reader.limits(limits());
     let mut decoder = reader.into_decoder()?;
     // L'orientation EXIF est appliquée à l'ouverture : sinon les photos de téléphone s'ouvrent couchées.
@@ -49,13 +49,34 @@ pub(crate) fn read(path: &Path, id: DocId) -> Result<Document, IoError> {
     img.apply_orientation(orientation);
     let rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
+    Ok(TileGrid::from_rgba8(w, h, rgba.as_raw())?)
+}
+
+/// Pixels d'un fichier image, orientation de l'appareil photo appliquée.
+pub fn read_image(path: &Path) -> Result<TileGrid, IoError> {
+    decode(ImageReader::open(path)?)
+}
+
+/// Pixels d'une image déjà en mémoire (collée ou glissée depuis un navigateur).
+pub fn decode_image(bytes: &[u8]) -> Result<TileGrid, IoError> {
+    decode(ImageReader::new(Cursor::new(bytes)))
+}
+
+pub(crate) fn read(path: &Path, id: DocId) -> Result<Document, IoError> {
+    let pixels = read_image(path)?;
+    let (w, h) = (pixels.width(), pixels.height());
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Sans titre");
     let mut doc = Document::new(id, name, Size::new(w, h))?;
-    doc.layers[0].pixels = TileGrid::from_rgba8(w, h, rgba.as_raw())?;
+    doc.layers[0].pixels = pixels;
     Ok(doc)
 }
 
 pub(crate) fn write(doc: &Document, path: &Path, format: Format, options: &ExportOptions) -> Result<(), IoError> {
+    crate::atomic_write(path, &encode(doc, format, options)?)
+}
+
+/// Le fichier exporté, en mémoire : sert aussi à annoncer son poids avant de l'écrire.
+pub fn encode(doc: &Document, format: Format, options: &ExportOptions) -> Result<Vec<u8>, IoError> {
     let size = doc.size();
     let flat = doc.flatten_rgba8();
     let rgba = RgbaImage::from_raw(size.width, size.height, flat)
@@ -87,7 +108,7 @@ pub(crate) fn write(doc: &Document, path: &Path, format: Format, options: &Expor
         Format::Gif => DynamicImage::ImageRgba8(rgba).write_to(&mut out, ImageFormat::Gif)?,
         Format::Ocv => return Err(IoError::UnsupportedFormat("ocv".into())),
     }
-    crate::atomic_write(path, out.get_ref())
+    Ok(out.into_inner())
 }
 
 fn over_white(mut img: RgbaImage) -> RgbaImage {

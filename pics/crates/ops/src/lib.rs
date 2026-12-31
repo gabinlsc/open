@@ -6,6 +6,7 @@ pub mod brush;
 pub mod fill;
 pub mod filters;
 pub mod liquify;
+pub mod looks;
 pub mod place;
 pub mod resize;
 pub mod retouch;

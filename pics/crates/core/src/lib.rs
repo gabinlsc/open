@@ -11,6 +11,7 @@ pub mod document;
 pub mod error;
 pub mod geom;
 pub mod history;
+pub mod mip;
 pub mod placed;
 pub mod selection;
 pub mod shortcuts;
@@ -22,7 +23,9 @@ pub mod vector;
 pub mod view;
 
 pub use blend::BlendMode;
-pub use document::{Artboard, Axis, DocId, Document, Guide, Layer, LayerId, LayerKind, LayerProps, Locks, Mask};
+pub use document::{
+    Artboard, Axis, DocId, Document, Guide, Layer, LayerId, LayerKind, LayerProps, Locks, Mask, PlacedMask,
+};
 pub use error::CoreError;
 pub use geom::{IRect, Size, Vec2};
 pub use styles::LayerStyle;

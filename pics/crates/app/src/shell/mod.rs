@@ -243,6 +243,8 @@ fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>
         session.set_models_dir(models_dir_for_session);
     }
     spawn_autosave(shared.clone());
+    // Lire les polices de Windows prend du temps : c'est fait avant que le premier texte en ait besoin.
+    std::thread::spawn(openpics_ops::text::warm_up);
     app.manage(shared.clone());
     match native::Canvas::attach(app.handle(), &shared) {
         Ok(canvas) => {

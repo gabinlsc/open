@@ -1196,10 +1196,33 @@ mod tests {
         assert_eq!(build_lines(&frame, None, (800, 600)).len(), 8);
     }
 
+    /// Le moteur est rendu avant son tour (ordre des champs).
+    struct Alone {
+        renderer: Renderer,
+        _turn: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl std::ops::Deref for Alone {
+        type Target = Renderer;
+        fn deref(&self) -> &Renderer {
+            &self.renderer
+        }
+    }
+
+    impl std::ops::DerefMut for Alone {
+        fn deref_mut(&mut self) -> &mut Renderer {
+            &mut self.renderer
+        }
+    }
+
     /// Rendu réel hors écran ; ignoré (avec message) si la machine n'a aucun adaptateur.
-    fn headless() -> Option<Renderer> {
+    ///
+    /// Un seul à la fois : ouvrir plusieurs GPU en même temps fait parfois tomber le pilote logiciel de la CI.
+    fn headless() -> Option<Alone> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match Renderer::new_headless() {
-            Ok(r) => Some(r),
+            Ok(renderer) => Some(Alone { renderer, _turn: turn }),
             // En CI on veut un échec franc plutôt qu'un test « vert » qui n'a rien rendu.
             Err(e) if std::env::var_os("OPENPICS_REQUIRE_GPU").is_some() => {
                 panic!("GPU requis : {e}")

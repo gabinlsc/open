@@ -76,6 +76,10 @@ jobs:
           }
           @{ version = $version; files = @($files) } | ConvertTo-Json -Depth 4 | Set-Content dist/releases.json -Encoding utf8
           ($files | ForEach-Object { "$($_.sha256)  $($_.name)" }) | Set-Content dist/SHA256SUMS.txt -Encoding utf8
+      # Rien n'est publié si Defender signale un fichier.
+      - name: Microsoft Defender ne trouve rien
+        shell: pwsh
+        run: pics/tools/windows/defender.ps1 dist
       - name: Publier la release
         shell: pwsh
         env:

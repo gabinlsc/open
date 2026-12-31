@@ -16,6 +16,11 @@ fn engine() -> &'static Mutex<(FontSystem, SwashCache)> {
     ENGINE.get_or_init(|| Mutex::new((FontSystem::new(), SwashCache::new())))
 }
 
+/// Charge les polices du système, et met en page une première ligne pour ouvrir celle par défaut.
+pub fn warm_up() {
+    let _ = measure(&TextModel { text: "Pics".into(), ..TextModel::default() });
+}
+
 /// Familles de polices installées, triées et sans doublon.
 pub fn families() -> Vec<String> {
     let Ok(guard) = engine().lock() else { return Vec::new() };

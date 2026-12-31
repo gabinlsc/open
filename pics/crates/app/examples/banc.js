@@ -84,7 +84,7 @@
   setInterval(tick, 30);
   // Vrai quand tout ce qui a été demandé est à l'écran.
   window.__calme = async () => {
-    const end = Date.now() + 15000;
+    const end = Date.now() + 45000;
     while (queue.length || sending) await new Promise((r) => setTimeout(r, 10));
     for (;;) {
       const before = shown;

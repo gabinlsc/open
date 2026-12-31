@@ -442,7 +442,7 @@ mod tests {
         let mut new = ZipWriter::new(std::fs::File::create(dir.path().join("sans.ocv")).unwrap());
         for i in 0..old.len() {
             let f = old.by_index_raw(i).unwrap();
-            if !f.name().starts_with("sources/") {
+            if !f.name().unwrap().starts_with("sources/") {
                 new.raw_copy_file(f).unwrap();
             }
         }

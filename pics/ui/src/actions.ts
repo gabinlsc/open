@@ -72,6 +72,8 @@ export function toggleTool(tool: Tool): void {
 export function goTo(space: Space): void {
   const s = st();
   s.setSpace(space);
+  // Une erreur d'un autre espace n'a plus rien à dire ici.
+  if (s.notice?.kind === "error") s.notify(null);
   if (!hasDoc()) return;
   if (s.filter) void cancelFilter();
   const tool = restTool(space);

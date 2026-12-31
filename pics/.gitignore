@@ -7,3 +7,7 @@ crates/app/gen/
 *.openpics-tmp
 tools/showcase/out/
 tools/promo/assets/
+tools/*/node_modules/
+sortie/
+captures/
+portable/

@@ -21,8 +21,9 @@ pub(super) enum Step {
     SelectAll,
     Deselect,
     InvertSelection,
-    Subject(f32),
-    RemoveBackground(f32),
+    /// Tolérance de la méthode par couleur du fond ; `None` : le réseau livré avec Pics.
+    Subject(Option<f32>),
+    RemoveBackground(Option<f32>),
     Inpaint,
     Resize(u32, u32),
     NewLayer,
@@ -103,11 +104,17 @@ pub(super) fn parse(src: &str, size: (u32, u32)) -> Result<Vec<Step>, String> {
     }
     {
         let s = steps.clone();
-        engine.register_fn("select_subject", move |tol: Dynamic| push(&s, Step::Subject(number(&tol)?)));
+        engine.register_fn("select_subject", move |tol: Dynamic| push(&s, Step::Subject(Some(number(&tol)?))));
+        let s = steps.clone();
+        engine.register_fn("select_subject", move || push(&s, Step::Subject(None)));
     }
     {
         let s = steps.clone();
-        engine.register_fn("remove_background", move |tol: Dynamic| push(&s, Step::RemoveBackground(number(&tol)?)));
+        engine.register_fn("remove_background", move |tol: Dynamic| {
+            push(&s, Step::RemoveBackground(Some(number(&tol)?)))
+        });
+        let s = steps.clone();
+        engine.register_fn("remove_background", move || push(&s, Step::RemoveBackground(None)));
     }
     {
         let s = steps.clone();
@@ -134,8 +141,8 @@ pub(super) fn line(step: &Step) -> String {
         Step::SelectAll => "select_all();".into(),
         Step::Deselect => "deselect();".into(),
         Step::InvertSelection => "invert_selection();".into(),
-        Step::Subject(t) => format!("select_subject({t:?});"),
-        Step::RemoveBackground(t) => format!("remove_background({t:?});"),
+        Step::Subject(t) => format!("select_subject({});", t.map(|t| format!("{t:?}")).unwrap_or_default()),
+        Step::RemoveBackground(t) => format!("remove_background({});", t.map(|t| format!("{t:?}")).unwrap_or_default()),
         Step::Inpaint => "inpaint();".into(),
         Step::Resize(w, h) => format!("resize({w}, {h});"),
         Step::NewLayer => "new_layer();".into(),
@@ -190,8 +197,10 @@ impl Session {
                 Step::SelectAll => self.select_all(),
                 Step::Deselect => self.deselect(),
                 Step::InvertSelection => self.select_invert(),
-                Step::Subject(t) => self.ai_select_subject(*t),
-                Step::RemoveBackground(t) => self.ai_remove_background(*t),
+                Step::Subject(t) => self.ai_select_subject_with(t.unwrap_or(0.15), t.map(|_| super::ai::BY_COLOR)),
+                Step::RemoveBackground(t) => {
+                    self.ai_remove_background_with(t.unwrap_or(0.15), t.map(|_| super::ai::BY_COLOR))
+                }
                 Step::Inpaint => self.ai_inpaint(),
                 Step::Resize(w, h) => self.image_resize(*w, *h),
                 Step::NewLayer => self.layer_add().map(|_| ()),

@@ -7,6 +7,9 @@ use openpics_ops::selection::through_selection;
 
 use super::{Session, SessionError};
 
+/// Méthode qui efface ce qui a la couleur des bords : exacte sur un fond uni, inutile sur une vraie scène.
+pub const BY_COLOR: &str = "color";
+
 impl Session {
     fn ai_source(&self) -> Result<(LayerId, TileGrid), SessionError> {
         let e = self.entry()?;
@@ -22,9 +25,19 @@ impl Session {
         self.models_dir = Some(dir);
     }
 
-    /// Masque du sujet : par un modèle ONNX installé si `model` est donné, sinon par la méthode classique.
+    /// Masque du sujet. Sans `model`, le réseau livré avec Pics, et la couleur du fond s'il ne voit rien de net ;
+    /// [`BY_COLOR`] force cette seconde méthode ; sinon, un modèle ONNX installé.
     fn subject_mask(&self, pixels: &TileGrid, tolerance: f32, model: Option<&str>) -> Result<TileGrid, SessionError> {
-        let Some(id) = model else { return Ok(classic::subject_mask(pixels, tolerance)?) };
+        let id = match model {
+            Some(BY_COLOR) => return Ok(classic::subject_mask(pixels, tolerance)?),
+            Some(id) => id,
+            None => {
+                return Ok(match openpics_ai::subject::find(pixels)? {
+                    Some(mask) => mask,
+                    None => classic::subject_mask(pixels, tolerance)?,
+                });
+            }
+        };
         let dir = self
             .models_dir
             .clone()
@@ -44,26 +57,28 @@ impl Session {
         run_model(&dir, id, pixels)
     }
 
-    /// Sélectionne le sujet du calque actif en estimant le fond depuis les bords.
+    /// Sélectionne le sujet du calque actif d'après la couleur des bords.
+    #[cfg(test)]
     pub fn ai_select_subject(&mut self, tolerance: f32) -> Result<(), SessionError> {
-        self.ai_select_subject_with(tolerance, None)
+        self.ai_select_subject_with(tolerance, Some(BY_COLOR))
     }
 
     pub fn ai_select_subject_with(&mut self, tolerance: f32, model: Option<&str>) -> Result<(), SessionError> {
         let (_, pixels) = self.ai_source()?;
         let mask = self.subject_mask(&pixels, tolerance, model)?;
         self.commit_selection("Sélectionner le sujet", mask)?;
-        if model.is_none() {
-            self.record(super::script::Step::Subject(tolerance));
+        if matches!(model, None | Some(BY_COLOR)) {
+            self.record(super::script::Step::Subject(model.map(|_| tolerance)));
         }
         Ok(())
     }
 
-    /// Masque le fond du calque actif : un masque est ajouté (le fond reste récupérable en le retirant).
+    #[cfg(test)]
     pub fn ai_remove_background(&mut self, tolerance: f32) -> Result<(), SessionError> {
-        self.ai_remove_background_with(tolerance, None)
+        self.ai_remove_background_with(tolerance, Some(BY_COLOR))
     }
 
+    /// Masque le fond du calque actif : un masque est ajouté (le fond reste récupérable en le retirant).
     pub fn ai_remove_background_with(&mut self, tolerance: f32, model: Option<&str>) -> Result<(), SessionError> {
         let (id, pixels) = self.ai_source()?;
         let mask = self.subject_mask(&pixels, tolerance, model)?;
@@ -78,8 +93,8 @@ impl Session {
             }
             None => doc.execute(Box::new(openpics_core::commands::AddMask::with(NAME, id, mask)))?,
         }
-        if model.is_none() {
-            self.record(super::script::Step::RemoveBackground(tolerance));
+        if matches!(model, None | Some(BY_COLOR)) {
+            self.record(super::script::Step::RemoveBackground(model.map(|_| tolerance)));
         }
         Ok(())
     }
@@ -163,6 +178,14 @@ mod tests {
         assert_eq!(s.snapshot().history.names.len(), n, "refaire le même détourage n'empile rien");
         s.undo().unwrap();
         assert!(s.entry().unwrap().doc.layer(id).unwrap().mask.is_none());
+    }
+
+    #[test]
+    fn without_a_method_the_bundled_network_cuts_the_subject() {
+        let mut s = session_with_square();
+        s.ai_remove_background_with(0.15, None).unwrap();
+        let mask = s.entry().unwrap().doc.layers[0].mask.clone().unwrap();
+        assert!(mask.pixels.get_pixel(20, 20)[0] > 200 && mask.pixels.get_pixel(2, 2)[0] < 20);
     }
 
     #[test]

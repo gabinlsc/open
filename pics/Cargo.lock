@@ -2848,6 +2848,7 @@ dependencies = [
  "openpics-io",
  "openpics-ops",
  "ort",
+ "rayon",
  "serde",
  "serde_json",
  "sha2",

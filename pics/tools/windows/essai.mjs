@@ -24,23 +24,29 @@ const verifier = (quoi, vrai, detail = "") => {
 async function connecter() {
   for (let i = 0; i < 40; i++) {
     try {
-      return await chromium.connectOverCDP("http://127.0.0.1:9222");
+      // WebView2 répond parfois avant d'avoir créé la page : on repart alors d'une connexion neuve.
+      const vue = await chromium.connectOverCDP("http://127.0.0.1:9222");
+      const page = vue.contexts()[0]?.pages()[0];
+      if (page) return page;
+      await vue.close();
     } catch {
-      await attendre(1000);
+      // Pas encore prêt.
     }
+    await attendre(1000);
   }
   throw new Error("WebView2 injoignable");
 }
 
-const p = (await connecter().catch(async (e) => {
+const p = await connecter().catch(async (e) => {
   await capture("injoignable");
   throw e;
-})).contexts()[0].pages()[0];
+});
 p.setDefaultTimeout(8000);
 p.on("pageerror", (e) => verifier("erreur de page", false, e.message));
 
 const moteur = (nom, args) => p.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a ?? {}), [nom, args]);
 const etat = () => moteur("app_snapshot");
+const calqueActif = (e) => e.layers.find((l) => l.id === e.activeLayerId);
 /** Geste de souris sur l'image, en fractions de sa zone. */
 const glisser = async (points) => {
   const r = await p.locator(".canvas-host").boundingBox();
@@ -99,7 +105,7 @@ await etape("texte", async () => {
   await attendre(400);
   await p.keyboard.press("Escape");
   await attendre(300);
-  verifier("texte écrit", (await etat()).layers[0].text?.text === "Bonjour Windows");
+  verifier("texte écrit", calqueActif(await etat())?.text?.text === "Bonjour Windows", (await etat()).layers.map((l) => l.name));
   const { y } = (await etat()).frame;
   await glisser([[0.5, 0.5], [0.5, 0.55], [0.5, 0.7]]);
   verifier("texte déplacé", (await etat()).frame.y > y + 20);
@@ -139,17 +145,33 @@ await etape("expert", async () => {
   for (const outil of await p.locator(".tool").all()) await outil.click();
   verifier("aucun outil en erreur", (await p.locator(".toast.error").count()) === 0);
 });
-await etape("croix", async () => {
-  execFileSync("powershell", ["-NoProfile", "-Command", "(Get-Process openpics | Where-Object MainWindowHandle).CloseMainWindow()"]);
+/** La croix de la fenêtre. */
+const croix = () => execFileSync("powershell", ["-NoProfile", "-Command", "(Get-Process openpics | Where-Object MainWindowHandle).CloseMainWindow()"]);
+await etape("fermer", async () => {
+  await p.click(".tab-close");
+  // Le projet vient d'être enregistré, mais l'interface peut encore proposer de le faire.
+  const refus = p.locator('.modal >> text="Ne pas enregistrer"');
+  await refus.or(p.locator(".recent").first()).first().waitFor();
+  if (await refus.isVisible()) await refus.click();
+  await p.waitForSelector(".recent");
+  verifier("fichiers récents", (await p.locator(".recent").count()) >= 1);
+  await capture("7-accueil");
+});
+await etape("quitter", async () => {
+  await p.click(".recent");
+  await p.click("text=Expert");
+  await p.click(".rail >> text=Texte");
+  await p.click("text=Ajouter un texte");
+  await p.waitForFunction(() => document.activeElement.tagName === "TEXTAREA");
+  croix();
   await p.waitForSelector(".modal >> text=Quitter sans enregistrer");
-  await capture("7-quitter");
+  await capture("8-quitter");
   await p.click(".modal >> text=Annuler");
   verifier("la croix demande avant de perdre le travail", (await etat()).docs.length === 1);
-});
-await etape("fermer", async () => {
-  for (const d of (await etat()).docs) await moteur("doc_close", { id: d.id });
-  await p.waitForSelector(".recent");
-  await capture("8-accueil");
+  croix();
+  const parti = p.waitForEvent("close").then(() => true, () => false);
+  await p.click('.modal >> text="Ne pas enregistrer"', { noWaitAfter: true }).catch(() => undefined);
+  verifier("quitté pour de bon", await parti);
 });
 console.log(ratés ? `${ratés} problème(s)` : "tout est bon");
 process.exit(ratés ? 1 : 0);

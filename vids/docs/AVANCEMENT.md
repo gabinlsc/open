@@ -26,7 +26,7 @@ Tout passe par la vraie interface et le vrai moteur, puis le fichier exporté es
 - **Étape 5** : `texte` (titre, forme, générique, sous-titres à la main, SRT et VTT dans les deux sens, incrustés ou à côté), `parole` (transcription en français et en anglais : mots, dates, arrêt, film muet).
 - **Étape 6** : `cherche` (plans, silences), `retouche` (aller-retour avec OpenPics, joué par un faux programme qui récrit le vrai `.ocv`), `echange` (XML, OTIO, EDL : le montage repart, revient, et donne le même film), `images` (GIF, suite de PNG), `confort` (raccourcis à soi, palette, espaces de travail), `file` (neuf formats d'un coup, codecs, durée et couleurs relus).
 - **Windows (GitHub)** : installeurs NSIS et MSI, version portable, sur Windows Server 2022 et 2025. Image composée, lecture, montage, export, désinstallation. Defender ne signale rien.
-- **Site** : `/vids/`, `/en/vids/` et les deux accueils, regardés sur ordinateur et téléphone, clair et sombre, avant et après publication (avec un faux `releases.json`).
+- **Site** : `/vids/`, `/en/vids/` et les deux accueils, regardés sur ordinateur et téléphone, clair et sombre, avant et après publication (avec un faux `releases.json`). Le film anglais a été refait après un « RVB » oublié dans l'interface anglaise ; un essai cherche maintenant ces oublis.
 
 ## Pas essayé
 

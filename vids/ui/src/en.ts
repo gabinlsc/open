@@ -685,6 +685,7 @@ export const UI: Record<string, string> = {
   "Que voulez-vous faire ?": "What would you like to do?",
   "Quitter quand même": "Quit anyway",
   "RVB": "RGB",
+  "voie:V": "G",
   "Raccourcis clavier": "Keyboard shortcuts",
   "Raccourcis clavier…": "Keyboard shortcuts…",
   "Ranger dans": "Move to",

@@ -36,6 +36,12 @@ describe("traduction", () => {
     expect(r.seen).toBeGreaterThan(100);
     expect(r.list.filter((s) => !/^(shapeArrow|KB|[a-z0-9_.]+)$/.test(s))).toEqual([]);
   });
+  it("traduit les choix écrits sur place", () => {
+    const bruts = Object.values(sources).flatMap((src) =>
+      [...src.matchAll(/options=\{\[([\s\S]*?)\]\}/g)].flatMap((m) => [...(m[1] ?? "").matchAll(/label: "([^"]*[A-Za-zÀ-ÿ]{2,}[^"]*)"/g)].map((x) => x[1])),
+    );
+    expect(bruts).toEqual([]);
+  });
   it("distingue les sens, et traduit le moteur", () => {
     setLang("en");
     expect(t("Annuler")).toBe("Cancel");

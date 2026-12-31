@@ -62,7 +62,7 @@ export function Scopes() {
         value={kind}
         options={[
           { id: "wave", label: t("Onde") },
-          { id: "parade", label: "RVB" },
+          { id: "parade", label: t("RVB") },
           { id: "vector", label: t("Couleurs") },
           { id: "histogram", label: t("Histogramme") },
         ]}

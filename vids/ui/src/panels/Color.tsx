@@ -171,7 +171,7 @@ export function Curves({ owner }: { owner: Owner }) {
   const color = CHANNELS.find((c) => c.id === channel)!.color;
   return (
     <div className="curve">
-      <Segments label={t("Courbes")} value={channel} options={CHANNELS.map((c) => ({ id: c.id, label: t(c.label) }))} onChange={setChannel} />
+      <Segments label={t("Courbes")} value={channel} options={CHANNELS.map((c) => ({ id: c.id, label: t(c.label, "voie") }))} onChange={setChannel} />
       <svg
         ref={box}
         viewBox="0 0 100 100"

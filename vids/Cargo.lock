@@ -3040,6 +3040,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "openvids-core",
+ "openvids-exchange",
  "openvids-gpu",
  "openvids-media",
  "openvids-sound",
@@ -3068,6 +3069,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "openvids-exchange"
+version = "0.1.0"
+dependencies = [
+ "openvids-core",
+ "roxmltree",
+ "serde_json",
+ "thiserror 2.0.28",
+]
+
+[[package]]
 name = "openvids-gpu"
 version = "0.1.0"
 dependencies = [
@@ -3088,7 +3099,9 @@ dependencies = [
 name = "openvids-media"
 version = "0.1.0"
 dependencies = [
+ "color_quant",
  "ffmpeg-sys-next",
+ "gif",
  "image",
  "libc",
  "openpics-core",

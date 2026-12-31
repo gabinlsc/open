@@ -228,7 +228,7 @@ impl Worker {
         let s = self.lock();
         list.iter()
             .filter_map(|x| {
-                let file = super::File { path: self.render_file(x.hash), kind: MediaKind::Video, sound: false };
+                let file = super::File { path: self.render_file(x.hash), kind: MediaKind::Video, sound: false, age: 0 };
                 Some((*s.ready.get(&x.hash)?, file))
             })
             .collect()

@@ -75,7 +75,12 @@ fn hdr_stays_hdr_and_full_range_stays_full() {
         "-colorspace",
         "bt2020nc",
     ];
-    film(&a, "color=0x808080:s=1920x1080:r=30:d=1,format=yuv420p10le", &tags);
+    // Dit deux fois : selon sa version, ffmpeg croit les options ou les images.
+    film(
+        &a,
+        "color=0x808080:s=1920x1080:r=30:d=1,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc",
+        &tags,
+    );
     light(&a, &b, FrameRate::new(30, 1), Time::secs(1), false, &mut |_| true).unwrap();
     let f = VideoReader::open(&b, false).unwrap().frame_at(Time::ZERO, &mut |_, _| {}).unwrap();
     assert_eq!((f.color, f.matrix), (openvids_core::ColorSpace::Hlg, Matrix::Bt2020));

@@ -21,6 +21,8 @@ const seq = () => sequence(S());
 export const VIDEO = ["mp4", "mov", "mkv", "webm", "m4v", "avi", "mts", "m2ts", "mpg", "mpeg", "3gp", "wmv", "flv", "mxf", "gif"];
 export const AUDIO = ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma", "aif", "aiff"];
 export const IMAGE = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"];
+/** Montages d'autres logiciels. */
+export const MONTAGE = ["otio", "xml", "edl"];
 export const extOf = (p: string) => /\.([^.\\/]+)$/.exec(p)?.[1]?.toLowerCase() ?? "";
 export const nameOf = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
@@ -74,6 +76,8 @@ export async function save(as = false): Promise<boolean> {
 export async function takePaths(paths: string[], where?: { mode: Mode; at: number }): Promise<void> {
   const project = paths.find((p) => extOf(p) === "ovid");
   if (project) return leaving(() => void openProject(project));
+  const montage = paths.find((p) => MONTAGE.includes(extOf(p)));
+  if (montage) return void importMontage(montage);
   const captions = paths.filter((p) => ["srt", "vtt"].includes(extOf(p)));
   const files = paths.filter((p) => !captions.includes(p));
   if (captions[0]) await importCaptions(captions[0]);
@@ -285,6 +289,22 @@ async function pickCaptions(): Promise<void> {
   if (typeof r === "string") await importCaptions(r);
 }
 
+/** Un montage fait ailleurs s'ouvre dans une séquence de plus : ce qui était là reste là. */
+async function importMontage(path: string): Promise<void> {
+  const snap = await S().run(() => api.montageImport(path));
+  if (!snap) return;
+  S().set({ started: true });
+  S().apply(snap);
+  setHead("program", 0);
+  if (snap.missing.length) S().set({ dialog: { kind: "missing" } });
+  fitSoon();
+}
+
+async function pickMontage(): Promise<void> {
+  const r = await openDialog({ multiple: false, filters: [{ name: t("Montage d'un autre logiciel"), extensions: MONTAGE }] });
+  if (typeof r === "string") await importMontage(r);
+}
+
 async function saveCaptions(): Promise<void> {
   const name = (S().snapshot?.name || t("Mon film")).replace(/[<>:"/\\|?*]/g, "-");
   const path = await saveDialog({
@@ -301,10 +321,22 @@ async function saveCaptions(): Promise<void> {
 export async function transcribe(lang = S().speech): Promise<void> {
   if (S().task !== null) return;
   const had = !!seq()?.captions.items.length;
-  S().set({ task: 0 });
+  S().set({ task: { what: "speech", done: 0 } });
   const n = await S().run(() => api.transcribe(lang || null));
   S().set({ task: null });
   if (n) newCaptions(n, had);
+}
+
+/** L'image à retoucher : la photo choisie, sinon celle du film sous la tête de lecture. */
+export async function retouch(): Promise<void> {
+  const s = S();
+  const q = seq();
+  const c = current(s);
+  const photo = c?.content.kind === "media" && s.snapshot?.project.media.find((m) => c.content.kind === "media" && m.id === c.content.media)?.kind === "image" ? c.id : null;
+  if (!q) return;
+  const file = await s.run(() => api.picsEdit(photo, timeOf(frameAt(head(), q.rate), q.rate)));
+  if (!file || (await api.picsOpen(file))) return;
+  s.set({ dialog: { kind: "pics", file } });
 }
 
 /** Compose d'avance ce qui se lit mal : entre l'entrée et la sortie, ou partout. */
@@ -539,6 +571,8 @@ export const ACTIONS: Record<string, Action> = {
       }),
   },
   "file.import": { label: "Ajouter des fichiers…", keys: ["Ctrl+I"], run: () => void pickFiles() },
+  "file.montage": { label: "Ouvrir le montage d'un autre logiciel…", run: () => void pickMontage() },
+  "file.handoff": { label: "Envoyer à un autre logiciel…", run: () => S().set({ dialog: { kind: "handoff" } }), on: has },
   "file.save": { label: "Enregistrer", keys: ["Ctrl+S"], run: () => void save(), on: has },
   "file.save_as": { label: "Enregistrer sous…", keys: ["Ctrl+Shift+S"], run: () => void save(true), on: has },
   "file.export": { label: "Exporter…", keys: ["Ctrl+M"], run: () => (S().expert ? S().set({ dialog: { kind: "export" } }) : goTo("export")), on: has },
@@ -621,6 +655,9 @@ export const ACTIONS: Record<string, Action> = {
   "clip.level": { label: "Mettre au même volume", run: () => void levelClips(), on: has },
   "sequence.level": { label: "Régler le volume pour Internet", run: () => void levelOutput(-14), on: has },
   "clip.sync": { label: "Caler par le son", run: () => void syncClips(), on: (s) => s.selection.length > 1 },
+  "clip.scenes": { label: "Séparer les plans…", run: () => S().set({ dialog: { kind: "scenes" } }), on: (s) => some(s) && s.task === null },
+  "clip.retouch": { label: "Retoucher dans OpenPics", keys: ["Ctrl+Alt+P"], run: () => void retouch(), on: has },
+  "sequence.silences": { label: "Retirer les silences…", run: () => S().set({ dialog: { kind: "silences" } }), on: (s) => has(s) && s.task === null },
   "clip.cameras": { label: "Voir toutes les caméras", keys: ["Shift+0"], run: () => S().set({ cameras: !S().cameras }), on: (s) => hasAngles(sequence(s)) },
   ...Object.fromEntries(
     Array.from({ length: 9 }, (_, i): [string, Action] => [

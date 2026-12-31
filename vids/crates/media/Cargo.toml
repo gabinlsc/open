@@ -16,7 +16,10 @@ openpics-io = { path = "../../../pics/crates/io" }
 # Déclarations C seulement : tout ce qui est `unsafe` reste dans ce crate.
 ffmpeg-sys-next = { version = "=8.1.0", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"] }
 libc = "0.2"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# GIF animé : couleurs choisies pour tout le film, et seulement ce qui bouge.
+gif = "0.14"
+color_quant = "1.1"
 thiserror.workspace = true
 rayon.workspace = true
 

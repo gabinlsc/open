@@ -12,6 +12,8 @@ import { short } from "../time";
 import { ColorInput } from "./Bits";
 import { Num, Pick, RatePick, Secs } from "./Fields";
 import { Modal } from "./Modal";
+import { FindPics, Scenes, Silences } from "./Analysis";
+import { Handoff } from "./Handoff";
 
 const close = () => useStore.getState().set({ dialog: null });
 const edit = (op: Parameters<typeof api.apply>[0]) => useStore.getState().edit(op);
@@ -49,6 +51,14 @@ export function Dialogs() {
       return <MarkerForm id={d.id} />;
     case "multicam":
       return <Multicam ids={d.ids} />;
+    case "silences":
+      return <Silences />;
+    case "handoff":
+      return <Handoff />;
+    case "scenes":
+      return <Scenes />;
+    case "pics":
+      return <FindPics file={d.file} />;
     case "cache":
       return <Cache />;
     case "pasteLook":

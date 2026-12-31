@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { S, agite, banc, blancs, lufs, niveau, bips, couleur, fabriquer, finir, media, page, proche, sonde, suite } from "./banc.mjs";
+import { S, agite, banc, blancs, lufs, niveau, bips, couleur, fabrique, fabriquer, finir, media, page, proche, sonde, suite, vertir } from "./banc.mjs";
 
 const ROUGE = [187, 44, 43];
 const VERT = [45, 157, 75];
@@ -958,6 +958,164 @@ const parcours = {
     await p.moteur("project_new", { name: "" });
     await p.deposer("photo.png");
     c.vrai("personne ne parle : un message clair", /Personne ne parle/.test(await p.refus("transcribe", { language: null })));
+  },
+
+  // ─── Étape 6 : le confort des pros ────────────────────────────────────────
+
+  /** Un film déjà monté se redécoupe, et les silences s'en vont sans la musique. */
+  async cherche(p, c, dossier) {
+    // Un seul fichier fait de plans rouge, vert, bleu et rouge, avec un flash blanc au milieu du vert.
+    const film = path.join(dossier, "monte.mp4");
+    fabrique(film, "-f", "lavfi", "-i", "color=0xC03030:s=640x360:r=25:d=2", "-f", "lavfi", "-i", "color=0x30A050:s=640x360:r=25:d=3", "-f", "lavfi", "-i", "color=0x3050C0:s=640x360:r=25:d=1", "-f", "lavfi", "-i", "color=0xC03030:s=640x360:r=25:d=2", "-f", "lavfi", "-i", "aevalsrc='0.3*sin(2*PI*400*t)*(between(t,1,3)+between(t,5,6.5))':s=48000:d=8", "-filter_complex", "[0][1][2][3]concat=n=4,drawbox=c=white:t=fill:enable='eq(n,80)'", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+    await p.deposer(film, "musique.wav");
+    let s = await p.seq();
+    await p.cliquer(`[data-clip="${s.video[0].clips[0].id}"]`);
+    await p.menu("Édition", "Séparer les plans…");
+    await p.waitForSelector(".found");
+    c.egal("quatre plans, le flash n'en est pas un", await p.textContent(".found strong"), "4");
+    await p.cliquer(".modal >> text=Appliquer");
+    s = await p.seq();
+    c.egal("coupé pile à chaque plan", places(s.video[0]), [[0, 2], [2, 3], [5, 1], [6, 2]]);
+    c.egal("le son lié est coupé avec", places(s.audio.find((t) => t.role !== "music" && t.clips.length)).length, 4);
+    await p.touche("Control+z");
+    c.egal("une seule étape à annuler", (await p.seq()).video[0].clips.length, 1);
+    // Les silences : 0 à 1, 3 à 5, 6,5 à 8 s.
+    const avant = (await p.seq()).audio.find((t) => t.role === "music").clips[0];
+    await p.cliquer(".side >> text=Retirer les silences…");
+    await p.waitForSelector(".quiet-bars");
+    await p.waitForTimeout(300);
+    const { ranges } = await p.moteur("silences", { settings: { threshold: null, least: S / 2, margin: Math.round(0.12 * S) } });
+    c.egal("trois silences trouvés", ranges.map((r) => r.map((t) => Math.round((t / S) * 10) / 10)), [[0, 0.9], [3.1, 4.9], [6.6, 8]]);
+    await p.cliquer('.modal .actions >> text="Retirer"');
+    s = await p.seq();
+    const fin = Math.max(...s.video[0].clips.map((k) => k.start + k.duration)) / S;
+    c.vrai("le film a raccourci d'autant", Math.abs(fin - (8 - 0.88 - 1.76 - 1.38)) < 0.13, fin);
+    c.egal("la musique n'a pas bougé", (({ start, duration }) => [start, duration])(s.audio.find((t) => t.role === "music").clips[0]), [avant.start, avant.duration]);
+    await p.cliquer(".strip").catch(() => undefined);
+    const sortie = path.join(dossier, "sans-silence.mp4");
+    await p.moteur("edit_apply", { op: { op: "patch_track", id: s.audio.find((t) => t.role === "music").id, patch: { muted: true } } });
+    await p.moteur("export_start", { settings: { ...(await reglages(p)), captions: "none", path: sortie }, sequence: null });
+    await p.fini(sortie);
+    const debuts = bips(sortie, 0.05);
+    c.vrai("dans le fichier, on parle presque sans pause", debuts.length === 2 && debuts[0] < 0.2 && debuts[1] > 2 && debuts[1] < 2.4, debuts.join());
+    c.egal("image et son finissent ensemble", Math.abs(sonde(sortie).duree - fin) < 0.06, true);
+  },
+
+  /** Une image du film part dans OpenPics, revient, et le film change. */
+  async retouche(p, c, dossier) {
+    await p.deposer("rouge.mp4", "photo.png");
+    await p.expert();
+    await p.touche("Escape");
+    await p.aller_a(2);
+    // OpenPics n'est pas installé ici : Vids le dit et demande où il est.
+    await p.touche("Control+Alt+p");
+    await p.waitForSelector("text=OpenPics est introuvable");
+    let s = await p.seq();
+    const image = s.video.flatMap((t) => t.clips).find((k) => /ocv$/.test(k.name) || /^Image/.test(k.name));
+    c.vrai("l'image est posée au-dessus, à la tête de lecture", image && secs(image.start) === 2 && secs(image.duration) === 2, JSON.stringify(image && [image.name, secs(image.start), secs(image.duration)]));
+    // Un faux OpenPics : il note ce qu'on lui demande d'ouvrir.
+    const trace = path.join(dossier, "ouvert.txt");
+    const faux = path.join(dossier, "openpics.exe");
+    writeFileSync(faux, `#!/bin/sh\nprintf %s "$1" > "${trace}"\n`, { mode: 0o755 });
+    await p.reponse(faux);
+    await p.cliquer("text=Montrer OpenPics…");
+    for (let i = 0; i < 50 && !existsSync(trace); i++) await p.waitForTimeout(100);
+    const ocv = readFileSync(trace, "utf8");
+    c.vrai("OpenPics reçoit un fichier .ocv", /Image.*\.ocv$/.test(ocv) && existsSync(ocv), ocv);
+    c.vrai("l'image est celle du film", proche(await p.pixel(0.05, 0.1), ROUGE));
+    // On l'enregistre retouchée : verte.
+    const autre = path.join(dossier, "retouche");
+    mkdirSync(autre);
+    vertir(ocv, autre);
+    for (let i = 0; i < 60 && !proche(await p.pixel(0.05, 0.1), VERT, 25); i++) await p.waitForTimeout(100);
+    c.vrai("elle change toute seule dans le montage", proche(await p.pixel(0.05, 0.1), VERT, 25), JSON.stringify(await p.pixel(0.05, 0.1)));
+    const film = path.join(dossier, "retouche.mp4");
+    await p.sortir(film);
+    c.vrai("et dans le film exporté", proche(couleur(film, 1, 0.05, 0.1), ROUGE, 15) && proche(couleur(film, 3, 0.05, 0.1), VERT, 25) && proche(couleur(film, 4.5, 0.05, 0.1), ROUGE, 15), JSON.stringify([1, 3, 4.5].map((x) => couleur(film, x, 0.05, 0.1))));
+    // Une photo du montage : son clip montre la version retouchée, l'original ne bouge pas.
+    rmSync(trace);
+    s = await p.seq();
+    const photo = s.video.flatMap((t) => t.clips).find((k) => k.name.startsWith("photo"));
+    await p.cliquer(`[data-clip="${photo.id}"]`);
+    await p.touche("Control+Alt+p");
+    for (let i = 0; i < 50 && !existsSync(trace); i++) await p.waitForTimeout(100);
+    c.vrai("la photo part en copie .ocv", /photo\.ocv$/.test(readFileSync(trace, "utf8")));
+    const apres = (await p.seq()).video.flatMap((t) => t.clips).find((k) => k.id === photo.id);
+    c.vrai("le clip suit la copie", apres.content.media !== photo.content.media && apres.duration === photo.duration);
+  },
+
+  /** Un montage part vers un autre logiciel et en revient, dans les trois formats. */
+  async echange(p, c, dossier) {
+    await p.deposer("rouge.mp4", "vert.mp4", "bleu.mp4", "musique.wav");
+    await p.expert();
+    let s = await p.seq();
+    const [r, v, b] = s.video[0].clips;
+    await p.moteur("edit_apply", { op: { op: "set_transition", ids: [v.id], edge: "start", transition: { kind: "dissolve", duration: S } } });
+    await p.moteur("edit_apply", { op: { op: "speed", ids: [b.id], num: 2, den: 1, reversed: false, ripple: true } });
+    await p.moteur("edit_apply", { op: { op: "split", t: 2 * S, ids: [r.id] } });
+    await p.moteur("edit_apply", { op: { op: "add_marker", t: 3 * S } });
+    s = await p.seq();
+    const plan = (q) => q.video[0].clips.map((k) => [k.start, k.duration, k.sourceIn, k.speed.num / k.speed.den, k.transitionIn?.duration ?? 0].map((x) => (x > 1000 ? Math.round((x / S) * 100) / 100 : x)));
+    const voulu = plan(s);
+    const avant = path.join(dossier, "avant.mp4");
+    await p.sortir(avant);
+    for (const [ext, nom] of [["xml", "XML"], ["otio", "OpenTimelineIO"], ["edl", "EDL"]]) {
+      await p.menu("Fichier", "Envoyer à un autre logiciel…");
+      await p.waitForSelector(".modal .segments");
+      await p.cliquer(`.modal .segments >> text="${nom}"`);
+      const f = path.join(dossier, `montage.${ext}`);
+      await p.reponse(f);
+      await p.cliquer(".modal >> text=Enregistrer…");
+      await p.waitForSelector(".modal", { state: "detached" });
+      const n = (await p.etat()).project.sequences.length;
+      await p.reponse(f);
+      await p.menu("Fichier", "Ouvrir le montage d'un autre logiciel…");
+      for (let i = 0; i < 80 && (await p.etat()).project.sequences.length === n; i++) await p.waitForTimeout(100);
+      const q = await p.seq();
+      c.egal(`${nom} : le même montage revient`, plan(q), voulu);
+      c.egal(`${nom} : aucun fichier perdu`, (await p.etat()).missing.length, 0);
+      const film = path.join(dossier, `${ext}.mp4`);
+      await p.sortir(film);
+      const ici = [0.5, 1.5, 3, 7, 13].map((t) => [couleur(avant, t, 0.5, 0.3), couleur(film, t, 0.5, 0.3)]);
+      c.vrai(`${nom} : le même film à l'export`, sonde(film).video.images === sonde(avant).video.images && ici.every(([x, y]) => proche(x, y, 6)), JSON.stringify([sonde(film), sonde(avant), ici]));
+    }
+    // Un montage dont les fichiers ont disparu s'ouvre quand même, et propose de les chercher.
+    const loin = path.join(dossier, "loin.edl");
+    writeFileSync(loin, "TITLE: Loin\nFCM: NON-DROP FRAME\n001  AX V C 00:00:00:00 00:00:02:00 01:00:00:00 01:00:02:00\n* FROM CLIP NAME: perdu.mov\n");
+    await p.reponse(loin);
+    await p.menu("Fichier", "Ouvrir le montage d'un autre logiciel…");
+    await p.waitForSelector("text=perdu.mov");
+    c.egal("un fichier absent garde sa place", (await p.seq()).video[0].clips.length, 1);
+    await p.touche("Escape");
+    const faux = path.join(dossier, "faux.xml");
+    writeFileSync(faux, "<html><body>non</body></html>");
+    await p.reponse(faux);
+    await p.menu("Fichier", "Ouvrir le montage d'un autre logiciel…");
+    await p.waitForSelector("text=Ce fichier n'est pas un montage que Vids sache lire.");
+    c.vrai("un fichier étranger est refusé sans casse", (await p.seq()).name === "Loin");
+  },
+
+  /** GIF et suite d'images. */
+  async images(p, c, dossier) {
+    await p.deposer("rouge.mp4", "vert.mp4");
+    await p.expert();
+    await p.touche("Control+m");
+    await p.selectOption(".modal select", "gif");
+    const gif = path.join(dossier, "film.gif");
+    await p.reponse(gif);
+    await p.click(".modal >> text=Ajouter à la file et exporter");
+    await p.fini(gif);
+    const g = sonde(gif);
+    c.egal("GIF : taille et durée", [g.video.codec, g.video.w, g.video.h, Math.round(g.duree * 10) / 10, g.son ?? null], ["gif", 640, 360, 11, null]);
+    c.vrai("GIF : couleurs", proche(couleur(gif, 2, 0.5, 0.3), ROUGE, 12) && proche(couleur(gif, 8, 0.5, 0.3), VERT, 12), JSON.stringify([couleur(gif, 2, 0.5, 0.3), couleur(gif, 8, 0.5, 0.3)]));
+    await p.touche("Escape");
+    const png = path.join(dossier, "film.png");
+    await p.moteur("export_start", { settings: { ...(await reglages(p)), captions: "none", format: "png", range: [5.8 * S, 6.2 * S], path: png }, sequence: null });
+    await p.fini(path.join(dossier, "film"));
+    const liste = readdirSync(path.join(dossier, "film")).sort();
+    c.egal("une image par image du film", [liste.length, liste[0], liste[11]], [12, "film_000001.png", "film_000012.png"]);
+    const point = (n) => couleur(path.join(dossier, "film", liste[n]), 0, 0.5, 0.3);
+    c.vrai("la coupe tombe juste", proche(point(5), ROUGE) && proche(point(6), VERT), JSON.stringify([point(5), point(6)]));
   },
 
   /** Voix off : on parle pendant que le film défile ; la voix se pose où l'on était, sur une piste libre. */

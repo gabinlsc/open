@@ -87,6 +87,17 @@ pub fn probe(path: &Path) -> Result<Media> {
     Ok(m)
 }
 
+/// Code temporel écrit par la caméra dans le fichier, s'il y en a un.
+pub fn timecode(path: &Path) -> Option<String> {
+    let input = Input::open(path).ok()?;
+    let read = |d: *mut sys::AVDictionary| {
+        let e = unsafe { sys::av_dict_get(d, c"timecode".as_ptr(), std::ptr::null(), 0) };
+        (!e.is_null()).then(|| unsafe { CStr::from_ptr((*e).value) }.to_string_lossy().into_owned())
+    };
+    let whole = read(unsafe { (*input.0).metadata });
+    whole.or_else(|| read(unsafe { (*input.best(sys::AVMediaType::AVMEDIA_TYPE_VIDEO)?).metadata }))
+}
+
 fn codec_name(id: sys::AVCodecID) -> String {
     unsafe { CStr::from_ptr(sys::avcodec_get_name(id)) }.to_string_lossy().into_owned()
 }

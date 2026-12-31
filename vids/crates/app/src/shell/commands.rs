@@ -232,9 +232,39 @@ pub async fn transcribe(shared: State<'_, Shared>, language: Option<String>) -> 
     heavy(move || studio.transcribe(language)).await
 }
 
+/// Arrête l'analyse en cours, quelle qu'elle soit.
 #[tauri::command]
-pub fn transcribe_stop(shared: State<'_, Shared>) {
-    shared.studio.transcribe_stop();
+pub fn task_stop(shared: State<'_, Shared>) {
+    shared.studio.task_stop();
+}
+
+/// Rien : arrêté en route.
+#[tauri::command]
+pub async fn silences(shared: State<'_, Shared>, settings: QuietSettings) -> Reply<Option<Quiet>> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.silences(&settings)).await
+}
+
+#[tauri::command]
+pub async fn scenes(shared: State<'_, Shared>, ids: Vec<Id>, keen: f64) -> Reply<Option<Vec<Time>>> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.scenes(&ids, keen)).await
+}
+
+/// Prépare pour OpenPics la photo de ce clip, ou l'image du film à cet instant. Rend le fichier à ouvrir.
+#[tauri::command]
+pub async fn pics_edit(shared: State<'_, Shared>, clip: Option<Id>, t: Time) -> Reply<PathBuf> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.to_pics(clip, t)).await
+}
+
+/// Rend faux si OpenPics est introuvable. `program` : où il est, si l'utilisateur vient de le montrer.
+#[tauri::command]
+pub fn pics_open(shared: State<'_, Shared>, file: PathBuf, program: Option<PathBuf>) -> bool {
+    if program.is_some() {
+        shared.update_prefs(|p| p.pics = program);
+    }
+    super::pics::open(&file, shared.prefs().pics.as_deref())
 }
 
 #[tauri::command]
@@ -247,6 +277,22 @@ pub async fn captions_import(shared: State<'_, Shared>, path: String) -> Reply<u
 pub async fn captions_export(shared: State<'_, Shared>, path: String) -> Reply<()> {
     let studio = shared.studio.clone();
     heavy(move || studio.captions_export(&PathBuf::from(path))).await
+}
+
+#[tauri::command]
+pub async fn montage_import(shared: State<'_, Shared>, path: String) -> Reply<Snapshot> {
+    let studio = shared.studio.clone();
+    heavy(move || {
+        studio.montage_import(&PathBuf::from(path))?;
+        Ok(studio.session().snapshot())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn montage_export(shared: State<'_, Shared>, format: String, path: Option<String>) -> Reply<Vec<Left>> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.montage_export(&format, path.map(PathBuf::from).as_deref())).await
 }
 
 // ─── Voix off et volume ─────────────────────────────────────────────────────

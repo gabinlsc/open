@@ -93,6 +93,16 @@ export function wave(id: number): Int8Array | null {
   return null;
 }
 
+/** Ces fichiers ont changé sur le disque : leurs vignettes se redemandent. */
+export function refreshMedia(ids: number[]): void {
+  for (const [k, b] of thumbs) {
+    if (!ids.includes(Number(k.split(":")[0]))) continue;
+    b?.close();
+    thumbs.delete(k);
+  }
+  ids.forEach(tell);
+}
+
 /** Un fichier a été remplacé, ou un autre projet est ouvert. */
 export function forgetMedia(): void {
   thumbs.forEach((b) => b?.close());

@@ -4,6 +4,7 @@
 pub mod bench;
 mod commands;
 mod native;
+mod pics;
 mod render;
 
 use std::path::{Path, PathBuf};
@@ -139,10 +140,13 @@ impl AppShared {
 /// Copie de secours toutes les 15 s, et contrôle des fichiers du montage.
 fn spawn_autosave(studio: Arc<Studio>) {
     std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(15));
-            studio.copy_for_recovery();
-            studio.check_files();
+        for n in 1u32.. {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            studio.check_images();
+            if n % 15 == 0 {
+                studio.copy_for_recovery();
+                studio.check_files();
+            }
         }
     });
 }
@@ -166,8 +170,7 @@ fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>
     let prefs = Prefs::load(&prefs_path);
     let render = Arc::new(Mutex::new(None));
     let bridge = Arc::new(Bridge { app: app.handle().clone(), render: render.clone() });
-    let dirs =
-        Dirs { cache, recovery: base.join("secours"), voices: base.join("voix"), models: models(exe_dir.as_deref()) };
+    let dirs = Dirs { cache, recovery: base.join("secours"), own: base.clone(), models: models(exe_dir.as_deref()) };
     let studio = Studio::new(dirs, prefs.hardware, cfg!(not(feature = "bench")), bridge);
     studio.player.set_volume(prefs.volume);
     studio.set_lights(prefs.proxies);
@@ -263,9 +266,15 @@ fn commands(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
         commands::cache_size,
         commands::cache_clear,
         commands::transcribe,
-        commands::transcribe_stop,
+        commands::task_stop,
+        commands::silences,
+        commands::scenes,
+        commands::pics_edit,
+        commands::pics_open,
         commands::captions_import,
         commands::captions_export,
+        commands::montage_import,
+        commands::montage_export,
         commands::mic_list,
         commands::voice_start,
         commands::voice_state,

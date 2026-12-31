@@ -24,6 +24,9 @@ pub struct Prefs {
     /// Projets récents, du plus récent au plus ancien. Ils ne quittent jamais la machine.
     #[ts(type = "string[]")]
     pub recent: Vec<PathBuf>,
+    /// OpenPics, quand il n'est pas là où on l'attend.
+    #[ts(type = "string | null")]
+    pub pics: Option<PathBuf>,
     /// Ce que l'interface veut retrouver : raccourcis, espaces de travail, préréglages. Elle seule sait le lire.
     #[ts(type = "Record<string, unknown>")]
     pub ui: serde_json::Map<String, serde_json::Value>,
@@ -39,6 +42,7 @@ impl Default for Prefs {
             proxies: false,
             volume: 1.0,
             recent: Vec::new(),
+            pics: None,
             ui: serde_json::Map::new(),
         }
     }

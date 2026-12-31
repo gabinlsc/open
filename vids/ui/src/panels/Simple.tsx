@@ -78,6 +78,7 @@ function Cut() {
           <Tile icon={<Icon name="trash" />} label={t("Supprimer")} disabled={!c} onClick={() => runAction("edit.delete")} />
           <Tile icon={<Icon name="duplicate" />} label={t("Dupliquer")} disabled={!c} onClick={() => runAction("edit.duplicate")} />
         </div>
+        <button className="btn secondary wide" disabled={!cuts} onClick={() => runAction("sequence.silences")}>{t("Retirer les silences…")}</button>
         <p className="hint">{t("Pour raccourcir un plan, tirez son bord. Pour le déplacer, faites-le glisser.")}</p>
       </Block>
       {film && film.content.kind === "media" && (

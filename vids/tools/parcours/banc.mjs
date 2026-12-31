@@ -1,6 +1,6 @@
 // Ouvre la vraie interface branchée sur le vrai moteur (exemple `banc` de l'appli), et la pilote comme une personne.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -219,6 +219,20 @@ const lire = (outil, args) => {
   if (r.status !== 0) throw new Error(`${outil} : ${r.stderr}`);
   return r.stdout;
 };
+/** Fabrique un média d'essai propre à un parcours. */
+export const fabrique = (fichier, ...args) => void lire("ffmpeg", ["-v", "error", "-y", ...args, fichier]);
+/** Fait ce que ferait OpenPics en enregistrant : même document, repeint en vert, écrit d'un coup. `ailleurs` : dossier vide où travailler. */
+export function vertir(ocv, ailleurs) {
+  const doc = path.join(ailleurs, "doc.ocv");
+  copyFileSync(ocv, doc);
+  mkdirSync(path.join(ailleurs, "layers"));
+  const calque = spawnSync("unzip", ["-Z1", doc]).stdout.toString().split("\n").find((n) => n.startsWith("layers/"));
+  const { width, height } = JSON.parse(spawnSync("unzip", ["-p", doc, "document.json"]).stdout.toString());
+  fabrique(path.join(ailleurs, calque), "-f", "lavfi", "-i", `color=0x2D9D4B:s=${width}x${height}`, "-frames:v", "1", "-pix_fmt", "rgba");
+  const r = spawnSync("zip", ["-q", doc, calque], { cwd: ailleurs });
+  if (r.status !== 0) throw new Error(`zip : ${r.stderr}`);
+  renameSync(doc, ocv);
+}
 /** Flux, durée, nombre d'images, cadence. */
 export function sonde(fichier) {
   const j = JSON.parse(lire("ffprobe", ["-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", fichier]));

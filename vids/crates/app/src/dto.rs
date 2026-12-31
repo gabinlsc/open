@@ -179,6 +179,33 @@ pub enum JobState {
     Cancelled,
 }
 
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QuietSettings {
+    /// En décibels ; rien : celui que Vids conseille.
+    pub threshold: Option<f32>,
+    /// Les pauses plus courtes restent.
+    pub least: Time,
+    /// Ce qu'on garde de chaque côté des mots.
+    pub margin: Time,
+}
+
+/// Les silences du montage, et de quoi les dessiner.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Quiet {
+    pub advised: f32,
+    pub ranges: Vec<(Time, Time)>,
+    pub removed: Time,
+    pub length: Time,
+    /// Durée d'une barre.
+    pub span: Time,
+    /// De 0 (rien) à 255 (0 dB) : 72 dB en tout.
+    pub bars: Vec<u8>,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -216,4 +243,12 @@ pub struct Catalog {
     pub blends: Vec<(Blend, &'static str)>,
     /// Encodeurs de la carte graphique, par format.
     pub hardware: Vec<(String, String)>,
+}
+
+/// Une chose qui ne passe pas dans un autre logiciel, et combien de fois.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct Left {
+    pub what: &'static str,
+    pub count: u32,
 }

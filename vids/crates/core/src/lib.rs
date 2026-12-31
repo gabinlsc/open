@@ -9,6 +9,7 @@ pub mod model;
 pub mod param;
 pub mod place;
 pub mod plan;
+pub mod quiet;
 pub mod subtitles;
 pub mod time;
 

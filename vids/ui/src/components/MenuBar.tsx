@@ -50,17 +50,17 @@ export function MenuBar() {
     { action: "view.expert", checked: expert },
     ...go("app.cache", null, "app.shortcuts", "app.about"),
   ];
-  const file = go("file.new", "file.open", "file.import", null, "file.save", "file.save_as", null, "file.export", "file.missing");
+  const file = go("file.new", "file.open", "file.import", null, "file.save", "file.save_as", null, "file.export", "file.handoff", "file.montage", null, "file.missing");
   const simple: Menu[] = [
     { label: "Fichier", items: file },
-    { label: "Édition", items: go("edit.undo", "edit.redo", null, "edit.cut", "edit.copy", "edit.paste", "edit.duplicate", "edit.delete", null, "edit.select_all") },
+    { label: "Édition", items: go("edit.undo", "edit.redo", null, "edit.cut", "edit.copy", "edit.paste", "edit.duplicate", "edit.delete", null, "sequence.silences", "clip.scenes", "clip.retouch", null, "edit.select_all") },
     { label: "Préférences", items: prefs },
   ];
   const full: Menu[] = [
     { label: "Fichier", items: file },
     { label: "Édition", items: go("edit.undo", "edit.redo", null, "edit.cut", "edit.copy", "edit.paste", "edit.paste_insert", "edit.paste_look", "edit.duplicate", null, "edit.delete", "edit.ripple_delete", null, "edit.select_all", "edit.select_none", "edit.select_track", null, "app.palette") },
-    { label: "Clip", items: go("clip.split", "clip.split_all", "clip.trim_start", "clip.trim_end", null, "clip.speed", "clip.reverse", "clip.freeze", null, "clip.link", "clip.group", "clip.ungroup", "clip.enable", "clip.nest", null, "clip.sync", "clip.level", "media.multicam", null, "clip.match", "clip.rename", "clip.reset") },
-    { label: "Séquence", items: go("sequence.new", "sequence.settings", "sequence.render", null, "sequence.title", "sequence.adjust", "sequence.solid", null, "caption.add", "caption.transcribe", "caption.import", "caption.export", null, "track.add_video", "track.add_audio", null, "transition.video", "transition.sound", "transition.everywhere", null, "mark.lift", "mark.extract") },
+    { label: "Clip", items: go("clip.split", "clip.split_all", "clip.trim_start", "clip.trim_end", null, "clip.speed", "clip.reverse", "clip.freeze", "clip.retouch", null, "clip.link", "clip.group", "clip.ungroup", "clip.enable", "clip.nest", null, "clip.scenes", "clip.sync", "clip.level", "media.multicam", null, "clip.match", "clip.rename", "clip.reset") },
+    { label: "Séquence", items: go("sequence.new", "sequence.settings", "sequence.render", "sequence.silences", null, "sequence.title", "sequence.adjust", "sequence.solid", null, "caption.add", "caption.transcribe", "caption.import", "caption.export", null, "track.add_video", "track.add_audio", null, "transition.video", "transition.sound", "transition.everywhere", null, "mark.lift", "mark.extract") },
     { label: "Marques", items: go("mark.in", "mark.out", "mark.clip", "mark.clear", "mark.go_in", "mark.go_out", null, "marker.add", "marker.next", "marker.prev") },
     {
       label: "Affichage",

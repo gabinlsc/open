@@ -218,22 +218,50 @@ fn solve(mut h: [[f64; 4]; 4], mut g: [f64; 4]) -> Option<[f64; 4]> {
     out.iter().all(|v| v.is_finite()).then_some(out)
 }
 
+/// Passe toutes les images entre `from` et `to`, dans l'ordre et une seule fois. Rend faux si `go` a arrêté.
+pub(crate) fn each_frame(
+    path: &Path,
+    (from, to): (Time, Time),
+    hardware: bool,
+    go: &mut dyn FnMut(f64) -> bool,
+    take: &mut dyn FnMut(&Arc<Frame>),
+) -> Result<bool> {
+    let mut reader = VideoReader::open(path, hardware)?;
+    let first = reader.frame_at(from, &mut |_, _| {})?;
+    take(&first);
+    let mut last = first.t;
+    let span = (to - from).as_secs().max(0.001);
+    let mut t = from;
+    while t < to {
+        if !go(((t - from).as_secs() / span).clamp(0.0, 1.0)) {
+            return Ok(false);
+        }
+        t = (t + Time::millis(200)).min(to);
+        let mut list: Vec<Arc<Frame>> = vec![];
+        let shown = reader.frame_at(t, &mut |f, _| list.push(f.clone()))?;
+        list.push(shown);
+        for f in &list {
+            if f.t > last {
+                last = f.t;
+                take(f);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// Mouvement image par image entre `from` et `to`. `turns` : quarts de tour à l'affichage. `go` reçoit l'avancement et
 /// répond faux pour arrêter ; on rend alors `None`.
 pub fn motion(
     path: &Path,
-    (from, to): (Time, Time),
+    range: (Time, Time),
     turns: u8,
     hardware: bool,
     go: &mut dyn FnMut(f64) -> bool,
 ) -> Result<Option<Vec<Step>>> {
-    let mut reader = VideoReader::open(path, hardware)?;
     let mut out: Vec<Step> = vec![];
     let mut before: Option<Vec<Map>> = None;
-    let mut take = |f: &Arc<Frame>, out: &mut Vec<Step>| {
-        if out.last().is_some_and(|s| s.t >= f.t) {
-            return;
-        }
+    let mut take = |f: &Arc<Frame>| {
         let Some(now) = pyramid(f) else { return };
         let mut step = Step { t: f.t, x: 0.0, y: 0.0, angle: 0.0, cut: out.is_empty() };
         if let Some(old) = &before {
@@ -258,23 +286,8 @@ pub fn motion(
         out.push(step);
         before = Some(now);
     };
-    let first = reader.frame_at(from, &mut |_, _| {})?;
-    take(&first, &mut out);
-    let span = (to - from).as_secs().max(0.001);
-    let mut t = from;
-    while t < to {
-        if !go(((t - from).as_secs() / span).clamp(0.0, 1.0)) {
-            return Ok(None);
-        }
-        t = (t + Time::millis(200)).min(to);
-        let mut list: Vec<Arc<Frame>> = vec![];
-        let shown = reader.frame_at(t, &mut |f, _| list.push(f.clone()))?;
-        list.push(shown);
-        for f in list.iter().filter(|f| f.t >= first.t) {
-            take(f, &mut out);
-        }
-    }
-    Ok(Some(out))
+    let whole = each_frame(path, range, hardware, go, &mut take)?;
+    Ok(whole.then_some(out))
 }
 
 #[cfg(test)]

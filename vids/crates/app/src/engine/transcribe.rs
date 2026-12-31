@@ -83,6 +83,18 @@ pub fn transcribe(
     if again { pass(project, sequence, files, models, language, go, true) } else { Ok(first) }
 }
 
+/// Le montage sans sa musique, sauf si `music`, et sans traitement de sortie.
+pub fn voices(project: &Project, sequence: Id, music: bool) -> Arc<Project> {
+    let mut p = Project::clone(project);
+    if let Some(s) = p.sequence_mut(sequence) {
+        for t in s.audio.iter_mut().filter(|t| t.role == Role::Music && !music) {
+            Arc::make_mut(t).muted = true;
+        }
+        s.master = Default::default();
+    }
+    Arc::new(p)
+}
+
 fn pass(
     project: &Arc<Project>,
     sequence: Id,
@@ -92,15 +104,7 @@ fn pass(
     go: Arc<dyn Fn(f64) -> bool + Send + Sync>,
     music: bool,
 ) -> Result<Option<Heard>, SpeechError> {
-    let mut p = Project::clone(project);
-    if let Some(s) = p.sequence_mut(sequence) {
-        for t in s.audio.iter_mut().filter(|t| t.role == Role::Music && !music) {
-            Arc::make_mut(t).muted = true;
-        }
-        // Le limiteur final ne sert à rien ici.
-        s.master = Default::default();
-    }
-    let p = Arc::new(p);
+    let p = voices(project, sequence, music);
     let sounds = SoundBank::default();
     sounds.set_files(files);
     let total = p.sequence(sequence).map(|s| s.duration()).unwrap_or_default().samples(HIGH);

@@ -45,7 +45,7 @@ export function sizeFor(use: Use, s: { width: number; height: number }): [number
 
 const DEFAULT_USE = (s: Sequence): Use => (s.width === s.height ? "square" : s.width < s.height ? "tiktok" : Math.abs(s.width / s.height - 16 / 9) < 0.02 ? "youtube" : "same");
 
-export const EXT: Record<Format, string> = { h264: "mp4", h265: "mp4", av1: "mp4", webm: "webm", prores: "mov", dnxhr: "mov", m4a: "m4a", mp3: "mp3", wav: "wav", flac: "flac" };
+export const EXT: Record<Format, string> = { h264: "mp4", h265: "mp4", av1: "mp4", webm: "webm", prores: "mov", dnxhr: "mov", m4a: "m4a", mp3: "mp3", wav: "wav", flac: "flac", gif: "gif", png: "png" };
 const FORMATS: { id: Format; label: string }[] = [
   { id: "h264", label: "MP4 (H.264)" },
   { id: "h265", label: "MP4 (H.265)" },
@@ -53,6 +53,8 @@ const FORMATS: { id: Format; label: string }[] = [
   { id: "webm", label: "WebM (VP9)" },
   { id: "prores", label: "MOV (ProRes)" },
   { id: "dnxhr", label: "MOV (DNxHR)" },
+  { id: "gif", label: "GIF animé" },
+  { id: "png", label: "Suite d'images PNG" },
   { id: "m4a", label: "Son seul, M4A" },
   { id: "mp3", label: "Son seul, MP3" },
   { id: "wav", label: "Son seul, WAV" },
@@ -260,7 +262,20 @@ export function ExportFull() {
   const marked = seq.markIn !== null || seq.markOut !== null;
   return (
     <div className="form export-full">
-      <Pick label={t("Format")} value={format} options={FORMATS.map((f) => ({ id: f.id, label: t(f.label) }))} onChange={setFormat} />
+      <Pick label={t("Format")} value={format} options={FORMATS.map((f) => ({ id: f.id, label: t(f.label) }))} onChange={(f) => {
+        setFormat(f);
+        // Un GIF en pleine taille pèserait des centaines de mégaoctets.
+        if (f === "gif" && seq && !size) {
+          const k = Math.min(1, 640 / Math.max(seq.width, seq.height));
+          setSize([even(seq.width * k), even(seq.height * k)]);
+          setRate({ num: 15, den: 1 });
+        } else if (format === "gif") {
+          setSize(null);
+          setRate(null);
+        }
+      }} />
+      {format === "png" && <p className="hint">{t("Un dossier, et dedans une image par image du film. Sans le son.")}</p>}
+      {format === "gif" && <p className="hint">{t("Pour quelques secondes : au-delà, une vidéo pèse bien moins lourd.")}</p>}
       {!soundOnly(format) && (
         <>
           <div className="grid4">
@@ -284,7 +299,7 @@ export function ExportFull() {
           {Math.abs(w / h - seq.width / seq.height) > 0.02 && <Segments label={t("Cadrage")} value={reframe} options={REFRAME.map((x) => ({ id: x.id, label: t(x.label) }))} onChange={setReframe} />}
         </>
       )}
-      {!["wav", "flac", "prores", "dnxhr"].includes(format) && <Num label={t("Débit son (kbit/s)")} value={audio} min={64} max={512} onChange={setAudio} />}
+      {!["wav", "flac", "prores", "dnxhr", "gif", "png"].includes(format) && <Num label={t("Débit son (kbit/s)")} value={audio} min={64} max={512} onChange={setAudio} />}
       {captioned(seq) && (
         <div className="row between">
           {t("Sous-titres")}

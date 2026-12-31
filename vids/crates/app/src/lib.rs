@@ -3,6 +3,7 @@
 pub mod dto;
 pub mod engine;
 pub mod error;
+pub mod exchange;
 pub mod gestures;
 pub mod handles;
 pub mod paint;

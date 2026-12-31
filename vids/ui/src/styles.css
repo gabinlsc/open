@@ -757,3 +757,24 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
 @container (max-width: 520px) { .transport-side.right { display: none; } }
 .listen { display: grid; gap: 10px; }
 .listen p { margin: 4px 0; }
+
+/* Silences et plans trouvés */
+.quiet-bars { width: 100%; height: 96px; border-radius: 12px; background: var(--soft); color: var(--muted); }
+.found { display: flex; align-items: baseline; gap: 12px; margin: 0; }
+.found strong { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
+.found span { color: var(--muted); }
+.seeking { display: grid; gap: 10px; padding: 18px 0 8px; }
+
+.stays ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--sunk, var(--surface-2));
+}
+.stays li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+}

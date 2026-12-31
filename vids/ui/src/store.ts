@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, CommandError, type AppStatus, type Backstage, type Catalog, type JobDto, type Op, type Snapshot, type ThemeChoice } from "./api";
+import { api, CommandError, type AppStatus, type Backstage, type Catalog, type JobDto, type Op, type Snapshot, type Task, type ThemeChoice } from "./api";
 import type { Copied } from "./gen/Copied";
 import type { Done } from "./gen/Done";
 import type { HandleTool } from "./gen/HandleTool";
@@ -32,6 +32,8 @@ export type Dialog =
   | { kind: "cache" }
   | { kind: "silences" }
   | { kind: "scenes" }
+  | { kind: "handoff" }
+  | { kind: "pics"; file: string }
   | null;
 
 export interface Notice {
@@ -73,7 +75,7 @@ export interface UiState {
   busy: number;
   importing: { done: number; total: number } | null;
   /** Transcription en cours : de 0 à 1. */
-  task: number | null;
+  task: Task | null;
   /** Langue parlée dans le film ; vide : la reconnaître. */
   speech: string;
   jobs: JobDto[];

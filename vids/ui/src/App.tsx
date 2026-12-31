@@ -20,6 +20,7 @@ import { pickColor } from "./panels/Color";
 import { SimplePanel } from "./panels/Simple";
 import { complain, current, errorText, isEmpty, sequence, useStore } from "./store";
 import { applyTheme } from "./theme";
+import { refreshMedia } from "./timeline/media";
 import { Timeline } from "./timeline/Timeline";
 
 /** On écrit dans un champ : les raccourcis d'une touche lui appartiennent. Un curseur ou une case ne sont pas des champs. */
@@ -145,7 +146,8 @@ function useEngine() {
         }
         get().set({ jobs });
       }),
-      events.task((task) => get().set({ task: task?.done ?? null })),
+      events.task((task) => get().set({ task })),
+      events.touched(refreshMedia),
       events.backstage((backstage) => get().set({ backstage })),
       events.gpuError((gpuError) => get().set({ gpuError })),
       events.quit(() => {
@@ -280,17 +282,20 @@ function Importing() {
 
 /** La transcription dure : on la suit et on l'arrête d'où qu'on soit. */
 function Listening() {
-  const done = useStore((s) => s.task);
-  if (done === null) return null;
+  const task = useStore((s) => s.task);
+  // Une fenêtre ouverte pour cette analyse la montre déjà.
+  const shown = useStore((s) => s.dialog?.kind);
+  if (!task || shown === task.what) return null;
+  const { done } = task;
   return (
     <div className="toast" role="status">
       <div className="toast-text">
-        {`${t("Vids écoute votre film")} ${Math.floor(done * 100)} %`}
+        {`${t(task.what === "scenes" ? "Vids regarde votre vidéo" : "Vids écoute votre film")} ${Math.floor(done * 100)} %`}
         <div className="bar">
           <i style={{ width: `${done * 100}%` }} />
         </div>
       </div>
-      <button className="toast-action" onClick={() => void api.transcribeStop()}>{t("Arrêter")}</button>
+      <button className="toast-action" onClick={() => void api.taskStop()}>{t("Arrêter")}</button>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 /** Les commandes du moteur, avec leurs types. Une erreur arrive toujours sous la forme `CommandError`. */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Quiet } from "./gen/Quiet";
+import type { QuietSettings } from "./gen/QuietSettings";
 import type { ApiError } from "./gen/ApiError";
 import type { AppStatus } from "./gen/AppStatus";
 import type { Backstage } from "./gen/Backstage";
@@ -12,6 +14,7 @@ import type { ExportSettings } from "./gen/ExportSettings";
 import type { Imported } from "./gen/Imported";
 import type { JobDto } from "./gen/JobDto";
 import type { Mode } from "./gen/Mode";
+import type { Left } from "./gen/Left";
 import type { Op } from "./gen/Op";
 import type { Overlay } from "./gen/Overlay";
 import type { RecentDto } from "./gen/RecentDto";
@@ -55,8 +58,16 @@ export const api = {
 
   mics: () => call<string[]>("mic_list"),
   transcribe: (language: string | null) => call<number | null>("transcribe", { language }),
-  transcribeStop: () => call<void>("transcribe_stop"),
+  taskStop: () => call<void>("task_stop"),
+  /** Rien : arrêté en route. */
+  silences: (settings: QuietSettings) => call<Quiet | null>("silences", { settings }),
+  scenes: (ids: number[], keen: number) => call<number[] | null>("scenes", { ids, keen }),
+  picsEdit: (clip: number | null, t: number) => call<string>("pics_edit", { clip, t }),
+  picsOpen: (file: string, program: string | null = null) => call<boolean>("pics_open", { file, program }),
   captionsImport: (path: string) => call<number>("captions_import", { path }),
+  montageImport: (path: string) => call<Snapshot>("montage_import", { path }),
+  /** Sans chemin : dit seulement ce qui ne passera pas. */
+  montageExport: (format: string, path: string | null) => call<Left[]>("montage_export", { format, path }),
   captionsExport: (path: string) => call<void>("captions_export", { path }),
   voiceStart: (mic: string | null, at: number, heard: boolean) => call<void>("voice_start", { mic, at: Math.round(at), heard }),
   voiceState: () => call<VoiceState>("voice_state"),
@@ -123,12 +134,19 @@ const on =
   (f: (payload: T) => void): Promise<UnlistenFn> =>
     listen<T>(name, (e) => f(e.payload));
 
+/** Analyse en cours : ce qu'elle cherche, et où elle en est. */
+export interface Task {
+  what: "speech" | "silences" | "scenes";
+  done: number;
+}
+
 export const events = {
   state: on<Snapshot>("state:changed"),
   tick: on<Tick>("play:tick"),
   importing: on<{ done: number; total: number }>("import:progress"),
   exports: on<JobDto[]>("export:changed"),
-  task: on<{ done: number } | null>("task:changed"),
+  task: on<Task | null>("task:changed"),
+  touched: on<number[]>("media:touched"),
   backstage: on<Backstage>("backstage:changed"),
   gpuError: on<string>("gpu:error"),
   dropped: on<string[]>("files:dropped"),

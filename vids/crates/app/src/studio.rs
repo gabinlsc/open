@@ -8,10 +8,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use openvids_core::edit::{Done, Mode, Op, Source};
+use openvids_core::quiet::Levels;
 use openvids_core::{
     Caption, Clip, Content, EditError, Id, Media, MediaKind, Project, Sequence, Time, Track, subtitles,
 };
-use openvids_media::{MediaError, probe};
+use openvids_exchange::{ExchangeError, Kind};
+use openvids_media::{Cuts, MediaError, cuts, probe, to_ocv, write_ocv};
 
 use crate::dto::*;
 use crate::engine::backstage::{Stage, Worker};
@@ -22,11 +24,11 @@ use crate::engine::sounds::SoundBank;
 use crate::engine::thumbs::{Thumbs, trim_cache, wave};
 use crate::engine::transcribe::transcribe;
 use crate::engine::voice::{self, Voice, VoiceState};
-use crate::engine::{Files, files, level};
+use crate::engine::{Files, files, level, quiet};
 use crate::error::ApiError;
 use crate::handles::Handles;
 use crate::session::Session;
-use crate::{recovery, session};
+use crate::{exchange, recovery, session};
 
 /// Ce que le studio dit à l'extérieur.
 pub trait Out: Send + Sync {
@@ -92,8 +94,8 @@ pub struct Dirs {
     /// Formes d'onde, copies légères, rendus : tout peut être effacé sans rien perdre.
     pub cache: PathBuf,
     pub recovery: PathBuf,
-    /// Voix enregistrées tant que le projet n'a pas encore son propre dossier.
-    pub voices: PathBuf,
+    /// Voix enregistrées et images retouchées, tant que le projet n'a pas encore son propre dossier.
+    pub own: PathBuf,
     /// Dossier des modèles de transcription livrés avec l'appli.
     pub models: PathBuf,
 }
@@ -107,6 +109,25 @@ struct Take {
     played: bool,
     volume: f32,
 }
+
+type Stamp = Option<(u64, std::time::SystemTime)>;
+
+#[derive(Default)]
+struct Watched {
+    path: String,
+    seen: Stamp,
+    /// Vue une fois ainsi : on attend qu'elle ne bouge plus, elle est peut-être en train de s'écrire.
+    fresh: Stamp,
+    age: u32,
+}
+
+fn stamp(path: &str) -> Stamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+/// Dit l'avancement, de 0 à 1, et répond faux quand il faut s'arrêter.
+type Go = Arc<dyn Fn(f64) -> bool + Send + Sync>;
 
 /// Fenêtres des moniteurs, en pixels physiques.
 #[derive(Debug, Clone, Copy)]
@@ -139,7 +160,12 @@ pub struct Studio {
     next_job: AtomicU32,
     take: Mutex<Option<Take>>,
     /// Demande d'arrêt de la transcription en cours.
-    listening: Mutex<Option<Arc<AtomicBool>>>,
+    /// Analyse en cours (transcription, silences, plans) : une à la fois, qu'on peut arrêter.
+    analysing: Mutex<Option<Arc<AtomicBool>>>,
+    quiet: Mutex<Option<(Arc<Project>, Id, Levels)>>,
+    scenes: Mutex<HashMap<(PathBuf, Time, Time), Cuts>>,
+    /// Images fixes surveillées : ce qu'on en a vu, et combien de fois elles ont changé.
+    images: Mutex<HashMap<Id, Watched>>,
     out: Arc<dyn Out>,
 }
 
@@ -186,7 +212,10 @@ impl Studio {
             jobs_change: Condvar::new(),
             next_job: AtomicU32::new(1),
             take: Mutex::default(),
-            listening: Mutex::default(),
+            analysing: Mutex::default(),
+            quiet: Mutex::default(),
+            scenes: Mutex::default(),
+            images: Mutex::default(),
             out,
         });
         let weak = Arc::downgrade(&s);
@@ -243,6 +272,9 @@ impl Studio {
     /// Ce que l'aperçu lit : les copies légères et les morceaux rendus prennent la place de ce qu'ils remplacent.
     fn seen(&self, p: &Arc<Project>) -> Files {
         let mut f = files(p, &|m| self.worker.light_of(m));
+        let known = lock(&self.images);
+        f.iter_mut().for_each(|(id, f)| f.age = known.get(id).map_or(0, |w| w.age));
+        drop(known);
         f.extend(self.worker.render_files(p, p.active));
         f
     }
@@ -545,12 +577,11 @@ impl Studio {
         if take.is_some() {
             return Err(ApiError::new("mic", "Un enregistrement est déjà en cours."));
         }
-        let (dir, end) = {
+        let dir = self.beside("voix");
+        let end = {
             let s = self.session();
-            let dir = s.path().and_then(|p| Some((p.parent()?, p.file_stem()?.to_string_lossy().into_owned())));
             let p = s.project();
-            let end = p.sequence(p.active).map(|s| s.duration()).unwrap_or_default();
-            (dir.map_or_else(|| self.dirs.voices.clone(), |(d, n)| d.join(format!("{n} - voix"))), end)
+            p.sequence(p.active).map(|s| s.duration()).unwrap_or_default()
         };
         self.pause();
         let voice = Voice::start(mic, voice::free_name(&dir))?;
@@ -632,43 +663,252 @@ impl Studio {
 
     /// Écrit les sous-titres à partir de ce qui est dit. Rend leur nombre, ou rien si on l'a arrêté.
     pub fn transcribe(self: &Arc<Self>, language: Option<String>) -> Result<Option<usize>, ApiError> {
-        let stop = Arc::new(AtomicBool::new(false));
-        {
-            let mut now = lock(&self.listening);
-            if now.is_some() {
-                return Err(ApiError::new("speech", "Une transcription est déjà en cours."));
-            }
-            *now = Some(stop.clone());
-        }
-        let (project, id) = {
-            let s = self.session();
-            (s.committed().clone(), s.committed().active)
-        };
-        let (weak, last) = (Arc::downgrade(self), Mutex::new(std::time::Instant::now()));
-        let go = Arc::new(move |p: f64| {
-            let mut last = lock(&last);
-            if last.elapsed() > Duration::from_millis(150) {
-                *last = std::time::Instant::now();
-                if let Some(s) = weak.upgrade() {
-                    s.emit("task:changed", serde_json::json!({ "done": p }));
-                }
-            }
-            !stop.load(Ordering::Acquire)
-        });
-        self.emit("task:changed", serde_json::json!({ "done": 0.0 }));
-        let work = || transcribe(&project, id, &files(&project, &|_| None), &self.dirs.models, language, go);
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
-        *lock(&self.listening) = None;
-        self.emit("task:changed", serde_json::Value::Null);
-        let Some(heard) = r.unwrap_or(Err(openvids_speech::SpeechError::Failed))? else { return Ok(None) };
+        let (project, id) = self.opened();
+        let heard = self.task("speech", |go| {
+            Ok(transcribe(&project, id, &files(&project, &|_| None), &self.dirs.models, language, go)?)
+        })?;
+        let Some(heard) = heard else { return Ok(None) };
         if heard.items.is_empty() {
             return Err(ApiError::new("speech", "Personne ne parle dans ce film, ou pas assez fort."));
         }
         self.set_captions(id, heard.items).map(Some)
     }
 
-    pub fn transcribe_stop(&self) {
-        if let Some(s) = &*lock(&self.listening) {
+    fn opened(&self) -> (Arc<Project>, Id) {
+        let s = self.session();
+        (s.committed().clone(), s.committed().active)
+    }
+
+    /// Une analyse longue, qui dit où elle en est.
+    fn task<T>(
+        self: &Arc<Self>,
+        what: &'static str,
+        work: impl FnOnce(Go) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut now = lock(&self.analysing);
+            if now.is_some() {
+                return Err(ApiError::new("task", "Une analyse est déjà en cours."));
+            }
+            *now = Some(stop.clone());
+        }
+        let (weak, last) = (Arc::downgrade(self), Mutex::new(std::time::Instant::now()));
+        let go = Arc::new(move |p: f64| {
+            let mut last = lock(&last);
+            if last.elapsed() > Duration::from_millis(150) {
+                *last = std::time::Instant::now();
+                if let Some(s) = weak.upgrade() {
+                    s.emit("task:changed", serde_json::json!({ "what": what, "done": p }));
+                }
+            }
+            !stop.load(Ordering::Acquire)
+        });
+        self.emit("task:changed", serde_json::json!({ "what": what, "done": 0.0 }));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(go)));
+        *lock(&self.analysing) = None;
+        self.emit("task:changed", serde_json::Value::Null);
+        r.unwrap_or(Err(ApiError::new("task", "L'analyse s'est arrêtée de façon inattendue.")))
+    }
+
+    // ─── Silences et changements de plan ────────────────────────────────
+
+    /// Silences de la séquence ouverte. Le son n'est écouté qu'une fois : changer les réglages est immédiat.
+    pub fn silences(self: &Arc<Self>, set: &QuietSettings) -> Result<Option<Quiet>, ApiError> {
+        let (project, id) = self.opened();
+        let known = lock(&self.quiet).as_ref().is_some_and(|(p, i, _)| Arc::ptr_eq(p, &project) && *i == id);
+        if !known {
+            let heard = self
+                .task("silences", |go| Ok(quiet::levels(&project, id, &files(&project, &|_| None), &mut |p| go(p))))?;
+            let Some(l) = heard else { return Ok(None) };
+            *lock(&self.quiet) = Some((project.clone(), id, l));
+        }
+        let kept = lock(&self.quiet);
+        let Some((_, _, l)) = &*kept else { return Ok(None) };
+        let advised = l.threshold();
+        let ranges = l.silences(set.threshold.unwrap_or(advised), set.least, set.margin);
+        let length = Time(l.step.0 * l.db.len() as i64);
+        let per = l.db.len().div_ceil(BARS).max(1);
+        let bars =
+            l.db.chunks(per)
+                .map(|c| c.iter().flatten().fold(-90.0f32, |m, d| m.max(*d)))
+                .map(|d| ((d + 72.0) / 72.0 * 255.0).clamp(0.0, 255.0) as u8)
+                .collect();
+        let removed = ranges.iter().fold(Time::ZERO, |s, (a, b)| s + (*b - *a));
+        Ok(Some(Quiet { advised, ranges, removed, length, span: Time(l.step.0 * per as i64), bars }))
+    }
+
+    /// Débuts de plan dans ces clips, en temps de la séquence. `keen` de 0 à 1.
+    pub fn scenes(self: &Arc<Self>, ids: &[Id], keen: f64) -> Result<Option<Vec<Time>>, ApiError> {
+        let (project, id) = self.opened();
+        let seq = project.sequence(id).ok_or(EditError::Missing)?;
+        let list: Vec<(&Clip, &Media, (PathBuf, Time, Time))> = seq
+            .video
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .filter(|c| ids.contains(&c.id) && !c.speed.frozen)
+            .filter_map(|c| {
+                let m = project.media(c.media()?).filter(|m| m.kind == MediaKind::Video)?;
+                Some((&**c, &**m, (PathBuf::from(&m.path), c.source_in, c.source_in + c.source_len())))
+            })
+            .collect();
+        if list.is_empty() {
+            return Err(ApiError::new("scenes", "Choisissez d'abord une vidéo du montage."));
+        }
+        let hardware = self.hardware.load(Ordering::Acquire);
+        let new: Vec<_> = list.iter().filter(|x| !lock(&self.scenes).contains_key(&x.2)).collect();
+        if !new.is_empty() {
+            let whole: f64 = new.iter().map(|x| (x.2.2 - x.2.1).as_secs()).sum::<f64>().max(0.001);
+            let went = self.task("scenes", |go| {
+                let mut done = 0.0;
+                for (_, _, key) in &new {
+                    let len = (key.2 - key.1).as_secs();
+                    let Some(c) = cuts(&key.0, (key.1, key.2), hardware, &mut |p| go((done + p * len) / whole))? else {
+                        return Ok(false);
+                    };
+                    lock(&self.scenes).insert(key.clone(), c);
+                    done += len;
+                }
+                Ok(true)
+            })?;
+            if !went {
+                return Ok(None);
+            }
+        }
+        let known = lock(&self.scenes);
+        let mut out = vec![];
+        for (c, _, key) in &list {
+            let Some(cuts) = known.get(key) else { continue };
+            let frames = seq.rate.frames_in(c.duration);
+            let at = |n: i64| c.start + seq.rate.time_of(n);
+            for t in cuts.at(keen) {
+                // La vitesse peut varier : on cherche la première image du montage qui montre le nouveau plan.
+                let (mut lo, mut hi) = (0, frames);
+                while lo < hi {
+                    let mid = (lo + hi) / 2;
+                    let past = if c.speed.reversed { c.source_at(at(mid)) < t } else { c.source_at(at(mid)) >= t };
+                    if past { hi = mid } else { lo = mid + 1 }
+                }
+                if lo > 0 && lo < frames {
+                    out.push(at(lo));
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        Ok(Some(out))
+    }
+
+    // ─── OpenPics ───────────────────────────────────────────────────────
+
+    /// Dossier à côté du projet, ou dans les données de l'appli tant qu'il n'est pas enregistré.
+    fn beside(&self, what: &str) -> PathBuf {
+        let s = self.session();
+        let own = s.path().and_then(|p| Some((p.parent()?, p.file_stem()?.to_string_lossy().into_owned())));
+        own.map_or_else(|| self.dirs.own.join(what), |(d, n)| d.join(format!("{n} - {what}")))
+    }
+
+    /// Prépare une image à retoucher et rend son fichier `.ocv`. Une photo du montage : son clip montre désormais la
+    /// version retouchée. Sinon : l'image du film à cet instant, posée au-dessus.
+    pub fn to_pics(&self, clip: Option<Id>, t: Time) -> Result<PathBuf, ApiError> {
+        let (project, id) = self.opened();
+        let seq = project.sequence(id).ok_or(EditError::Missing)?;
+        let photo = clip.and_then(|c| {
+            let c = seq.clips().find(|x| x.id == c)?;
+            Some((c.id, project.media(c.media()?).filter(|m| m.kind == MediaKind::Image)?))
+        });
+        if let Some((_, m)) = photo {
+            if Path::new(&m.path).extension().is_some_and(|e| e.eq_ignore_ascii_case("ocv")) {
+                return Ok(PathBuf::from(&m.path));
+            }
+        }
+        let name =
+            photo.and_then(|(_, m)| Path::new(&m.name).file_stem()).map_or("Image".into(), |n| n.to_string_lossy());
+        let dir = self.beside("images");
+        let path = (1..10000)
+            .map(|n| {
+                dir.join(if photo.is_some() && n == 1 { format!("{name}.ocv") } else { format!("{name} {n}.ocv") })
+            })
+            .find(|p| !p.exists())
+            .ok_or(MediaError::Write)?;
+        match photo {
+            Some((_, m)) => to_ocv(Path::new(&m.path), &path)?,
+            None => {
+                let files = files(&project, &|_| None);
+                let (w, h, rgba) = export::single(&project, id, &files, &self.worker.steady, t)
+                    .map_err(|e| ApiError::new("export", e.to_string()))?;
+                write_ocv(&path, &rgba, w, h)?;
+            }
+        }
+        let media = probe(&path)?;
+        self.session().change("Retoucher dans OpenPics", |p| {
+            let new = Session::add_media(p, vec![media]).first().copied().ok_or(EditError::Missing)?;
+            let op = match photo {
+                Some((clip, _)) => Op::Relink { id: clip, media: new },
+                None => {
+                    let source = Source {
+                        content: Content::Media { media: new },
+                        name: None,
+                        from: None,
+                        to: None,
+                        duration: Some(Time::secs(2)),
+                        no_video: false,
+                        no_audio: true,
+                    };
+                    let ends = Default::default();
+                    Op::Place { sources: vec![source], at: t, mode: Mode::Above, video: None, audio: None, ends }
+                }
+            };
+            openvids_core::edit::apply(p, op)
+        })?;
+        self.changed();
+        Ok(path)
+    }
+
+    /// Une image retouchée dans un autre logiciel se met à jour toute seule dans le montage.
+    pub fn check_images(&self) {
+        let project = self.session().committed().clone();
+        let mut touched = vec![];
+        {
+            let mut known = lock(&self.images);
+            known.retain(|id, _| project.media(*id).is_some());
+            for m in project.media.iter().filter(|m| m.kind == MediaKind::Image) {
+                let now = stamp(&m.path);
+                let w = known.entry(m.id).or_default();
+                if w.path != m.path {
+                    *w = Watched { path: m.path.clone(), seen: now, fresh: now, age: w.age };
+                } else if now.is_some() && now != w.seen {
+                    if now == w.fresh {
+                        (w.seen, w.age) = (now, w.age + 1);
+                        touched.push(m.clone());
+                    }
+                    w.fresh = now;
+                }
+            }
+        }
+        if touched.is_empty() {
+            return;
+        }
+        // Un recadrage change aussi la taille.
+        let sized: Vec<(Id, Media)> = touched
+            .iter()
+            .filter_map(|m| Some((m.id, probe(Path::new(&m.path)).ok()?, m)))
+            .filter(|(_, new, m)| {
+                let size = |m: &Media| m.video.as_ref().map(|v| (v.width, v.height));
+                size(new) != size(m)
+            })
+            .map(|(id, new, _)| (id, new))
+            .collect();
+        if !sized.is_empty() {
+            let _ = self.session().relink(sized);
+        }
+        self.bank.retry();
+        self.emit("media:touched", json(&touched.iter().map(|m| m.id).collect::<Vec<_>>()));
+        self.changed();
+    }
+
+    pub fn task_stop(&self) {
+        if let Some(s) = &*lock(&self.analysing) {
             s.store(true, Ordering::Release);
         }
     }
@@ -706,6 +946,32 @@ impl Studio {
         let vtt = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vtt"));
         let text = if vtt { subtitles::vtt(&s.captions.items) } else { subtitles::srt(&s.captions.items) };
         Ok(std::fs::write(path, text)?)
+    }
+
+    /// Ce que l'autre logiciel ne recevra pas. Sans `path`, rien n'est écrit.
+    pub fn montage_export(&self, format: &str, path: Option<&Path>) -> Result<Vec<Left>, ApiError> {
+        let kind = Kind::from_extension(format).ok_or_else(|| ApiError::new("exchange", ExchangeError::Unknown))?;
+        let p = self.session().committed().clone();
+        let Some((text, left)) = exchange::export(&p, kind) else { return Ok(vec![]) };
+        if let Some(path) = path {
+            std::fs::write(path, text)?;
+        }
+        Ok(left.into_iter().map(|(what, count)| Left { what, count: count as u32 }).collect())
+    }
+
+    /// Ouvre un montage fait ailleurs dans une nouvelle séquence.
+    pub fn montage_import(&self, path: &Path) -> Result<(), ApiError> {
+        let p = self.session().committed().clone();
+        let read = exchange::load(path, &p)?;
+        let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        self.session().change("Ouvrir un montage", |p| {
+            exchange::place(p, read, &name);
+            Ok(Done::default())
+        })?;
+        self.session().check_files();
+        self.changed();
+        self.seek(Which::Program, Time::ZERO);
+        Ok(())
     }
 
     fn told_progress(&self) -> impl Fn(f64) -> bool + '_ {
@@ -982,13 +1248,25 @@ impl Studio {
         self.job(id, |j| match run {
             Ok(path) => {
                 (j.state, j.done, j.left) = (JobState::Done, 1.0, None);
-                j.bytes = path.metadata().map_or(0, |m| m.len());
+                j.bytes = weight(&path);
+                j.path = path.display().to_string();
             }
             Err(ExportError::Cancelled) => j.state = JobState::Cancelled,
             Err(e) => (j.state, j.error) = (JobState::Failed, Some(e.to_string())),
         });
     }
 }
+
+/// Poids d'un fichier, ou de tout ce que contient un dossier d'images.
+fn weight(path: &Path) -> u64 {
+    match std::fs::read_dir(path) {
+        Ok(list) => list.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum(),
+        Err(_) => path.metadata().map_or(0, |m| m.len()),
+    }
+}
+
+/// Barres du dessin des silences.
+const BARS: usize = 600;
 
 impl Stage for Studio {
     fn busy(&self) -> bool {

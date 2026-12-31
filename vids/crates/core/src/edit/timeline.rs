@@ -482,6 +482,30 @@ pub(super) fn split_at(b: &mut Bench, t: Time, ids: Option<&[Id]>) -> Result<Don
     }
 }
 
+pub(super) fn split_all(b: &mut Bench, mut times: Vec<Time>, ids: Vec<Id>) -> Result<Done> {
+    let links: Vec<Id> = b.seq.clips().filter(|c| ids.contains(&c.id)).filter_map(|c| c.link).collect();
+    let mut ids: Vec<Id> = b
+        .seq
+        .clips()
+        .filter(|c| ids.contains(&c.id) || c.link.is_some_and(|l| links.contains(&l)))
+        .map(|c| c.id)
+        .collect();
+    times.sort();
+    let mut any = false;
+    for t in times {
+        // Un instant déjà coupé n'empêche pas les suivants.
+        match split_at(b, t, Some(&ids)) {
+            Ok(d) => {
+                any = true;
+                ids.extend(d.select.unwrap_or_default());
+            }
+            Err(EditError::Nothing) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if any { Ok(Done::select(vec![])) } else { Err(EditError::Nothing) }
+}
+
 pub(super) fn delete(b: &mut Bench, ids: &[Id], ripple: bool) -> Result<Done> {
     let ids = b.usable(ids)?;
     let gone = take(b, &ids);

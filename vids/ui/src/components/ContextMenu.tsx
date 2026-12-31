@@ -26,10 +26,10 @@ function entries(at: ContextAt): Item[] {
       const f = findClip(q, at.id);
       const c = f?.clip;
       if (!c) return [];
-      if (!s.expert) return go("clip.split", "edit.duplicate", "edit.delete", null, ...(f.video ? ["clip.freeze", "clip.reverse"] : []), "clip.link", null, "edit.cut", "edit.copy", "edit.paste");
+      if (!s.expert) return go("clip.split", "edit.duplicate", "edit.delete", null, ...(f.video ? ["clip.freeze", "clip.reverse", "clip.retouch"] : []), "clip.link", null, "edit.cut", "edit.copy", "edit.paste");
       const labels: Item[] = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ label: LABELS[n]!, checked: c.label === n, onSelect: () => void edit({ op: "patch", ids: s.selection, patch: { label: c.label === n ? 255 : n } }) }));
       return [
-        ...go("edit.cut", "edit.copy", "edit.paste_look", "edit.duplicate", null, "edit.delete", "edit.ripple_delete", null, "clip.split", "clip.speed", ...(f.video ? ["clip.freeze"] : []), "clip.link", "clip.group", "clip.ungroup", "clip.sync", "clip.nest", null, "clip.enable", "clip.rename", "clip.reset", ...(c.content.kind === "media" ? ["clip.match"] : []), null),
+        ...go("edit.cut", "edit.copy", "edit.paste_look", "edit.duplicate", null, "edit.delete", "edit.ripple_delete", null, "clip.split", "clip.speed", ...(f.video ? ["clip.freeze", "clip.scenes", "clip.retouch"] : []), "clip.link", "clip.group", "clip.ungroup", "clip.sync", "clip.nest", null, "clip.enable", "clip.rename", "clip.reset", ...(c.content.kind === "media" ? ["clip.match"] : []), null),
         ...labels.slice(0, 4),
       ];
     }
@@ -97,7 +97,7 @@ function entries(at: ContextAt): Item[] {
       ];
     }
     case "monitor":
-      return current(s) ? go("clip.split", "edit.copy", "edit.delete", null, "clip.freeze", "clip.reset") : [{ action: "sequence.title" }, { label: "Fond de couleur", onSelect: () => addAbove({ kind: "solid", color: "#1a1a1d" }) }];
+      return current(s) ? go("clip.split", "edit.copy", "edit.delete", null, "clip.freeze", "clip.retouch", "clip.reset") : [{ action: "sequence.title" }, { label: "Fond de couleur", onSelect: () => addAbove({ kind: "solid", color: "#1a1a1d" }) }];
   }
 }
 

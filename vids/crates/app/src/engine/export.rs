@@ -1,5 +1,6 @@
 //! L'export : la même image et le même son que l'aperçu, écrits dans un fichier.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -7,10 +8,10 @@ use std::time::{Duration, Instant};
 
 use openvids_core::plan::{Item, Layer, Picture, What, needs, picture};
 use openvids_core::{Caption, Clip, Fit, FrameRate, Id, Project, Time, subtitles};
-use openvids_gpu::{Compositor, GpuError, Images, PlanesData, Reading, Source};
+use openvids_gpu::{Compositor, GpuError, Images, PlanesData, Reading, Source, Tex};
 use openvids_media::{
-    AudioCodec, AudioSettings, Container, Encoder, MediaError, Planes, Settings, VideoCodec, VideoSettings,
-    hardware_encoders,
+    AudioCodec, AudioSettings, Container, Encoder, Gif, MediaError, Planes, Settings, Stills, VideoCodec,
+    VideoSettings, hardware_encoders,
 };
 use openvids_sound::Mixer;
 use serde::{Deserialize, Serialize};
@@ -55,6 +56,9 @@ pub enum Format {
     Mp3,
     Wav,
     Flac,
+    Gif,
+    /// Un dossier d'images PNG.
+    Png,
 }
 
 impl Format {
@@ -67,7 +71,14 @@ impl Format {
             Format::Mp3 => "mp3",
             Format::Wav => "wav",
             Format::Flac => "flac",
+            Format::Gif => "gif",
+            Format::Png => "png",
         }
+    }
+
+    /// Écrit image par image, sans son ni encodeur vidéo.
+    fn stills(self) -> bool {
+        matches!(self, Format::Gif | Format::Png)
     }
 
     fn parts(self) -> (Container, Option<VideoCodec>, AudioCodec) {
@@ -82,6 +93,7 @@ impl Format {
             Format::Mp3 => (Container::Mp3, None, AudioCodec::Mp3),
             Format::Wav => (Container::Wav, None, AudioCodec::Pcm24),
             Format::Flac => (Container::Flac, None, AudioCodec::Flac),
+            Format::Gif | Format::Png => (Container::Mkv, None, AudioCodec::Pcm16),
         }
     }
 }
@@ -146,11 +158,15 @@ impl ExportSettings {
             // Débits fixés par la norme, rapportés au nombre de pixels.
             Format::Prores => pixels * 3.54,
             Format::Dnxhr => pixels * 3.5,
+            // Très variable d'un film à l'autre : un ordre de grandeur.
+            Format::Gif => pixels * 2.6,
+            Format::Png => pixels * 9.0,
             _ => 0.0,
         };
         let audio = match self.format {
             Format::Prores | Format::Dnxhr | Format::Wav => 48000.0 * 48.0,
             Format::Flac => 48000.0 * 28.0,
+            Format::Gif | Format::Png => 0.0,
             _ => f64::from(self.audio_kbps) * 1000.0,
         };
         ((video + audio) * secs / 8.0 * 1.005) as u64
@@ -311,7 +327,7 @@ fn attempt(
         return Err(ExportError::Empty);
     }
     let (container, codec, sound) = set.format.parts();
-    if codec.is_some() {
+    if codec.is_some() || set.format.stills() {
         // L'aperçu n'a peut-être pas fini d'analyser le mouvement : le film, lui, ne part pas sans.
         for w in steady.missing(project) {
             match steady.learn(&w, set.hardware, &mut |_| go(Progress { done: 0.0, left: None, speed: 0.0 })) {
@@ -324,6 +340,10 @@ fn attempt(
     // Les encodeurs veulent des côtés pairs.
     let (width, height) = ((set.width.clamp(16, 8192)) & !1, (set.height.clamp(16, 8192)) & !1);
     let rate = set.rate.sane();
+    if set.format.stills() {
+        let shape = Shape { project, sequence, files, steady, set, size: (width, height), rate, from: a };
+        return pictures(&shape, b, gpu, go);
+    }
     let video = codec.map(|codec| VideoSettings {
         codec,
         width,
@@ -362,16 +382,11 @@ fn attempt(
     // La dernière image couvre la fin : jamais une image noire en trop, jamais une image en moins.
     let frames = rate.frames_in(b - a).max(1);
     let (half, deep) = codec.layout();
-    let bank = Bank::new(super::bank::default_budget() / 2, set.hardware, || {});
-    bank.set_files(files);
     if gpu.is_none() {
         *gpu = Some(Compositor::headless()?);
     }
     let gpu = gpu.as_mut().ok_or(ExportError::Empty)?;
-    let plan = |n: i64| {
-        let p = picture(project, sequence, a + rate.time_of(n))?;
-        Some(reframe(p, width, height, set.reframe))
-    };
+    let mut film = Film::new(Shape { project, sequence, files, steady, set, size: (width, height), rate, from: a });
 
     // L'encodeur tourne à part : la carte graphique n'attend pas le processeur.
     let (send, receive): (SyncSender<Piece>, Receiver<Piece>) = sync_channel(6);
@@ -387,32 +402,10 @@ fn attempt(
             }
             Ok(encoder)
         });
-        let mut waiting: std::collections::VecDeque<Reading> = std::collections::VecDeque::new();
-        // Images annoncées d'avance au décodage.
-        let mut ahead: std::collections::VecDeque<Vec<(Id, Time)>> = std::collections::VecDeque::new();
-        let mut planned = 0;
+        let mut waiting: VecDeque<Reading> = VecDeque::new();
         let mut compose = || -> Result<(), ExportError> {
             for n in 0..frames {
-                while planned < frames && planned < n + 8 {
-                    let mut list = vec![];
-                    if let Some(p) = plan(planned) {
-                        needs(&p, &mut list);
-                    }
-                    ahead.push_back(list);
-                    planned += 1;
-                }
-                let want: Vec<(Id, Time)> = ahead.iter().flatten().copied().collect();
-                bank.want(&want);
-                let pic = plan(n).ok_or(ExportError::Empty)?;
-                let tex = gpu.picture(&pic, width, height, &Exact { bank: &bank, project, steady })?;
-                for (id, _) in ahead.front().into_iter().flatten() {
-                    if bank.failed(*id).is_some() {
-                        return Err(ExportError::Unreadable(
-                            project.media(*id).map(|m| m.name.clone()).unwrap_or_default(),
-                        ));
-                    }
-                }
-                ahead.pop_front();
+                let tex = film.frame(gpu, n, frames)?;
                 waiting.push_back(gpu.read_planes(&tex, half, deep));
                 drop(tex);
                 if waiting.len() > 2 {
@@ -450,6 +443,153 @@ fn attempt(
         let encoder = written?;
         composed?;
         Ok(encoder.finish()?)
+    })
+}
+
+/// De quoi composer les images d'un film, l'une après l'autre.
+#[derive(Clone, Copy)]
+struct Shape<'a> {
+    project: &'a Arc<Project>,
+    sequence: Id,
+    files: &'a Files,
+    steady: &'a Steady,
+    set: &'a ExportSettings,
+    size: (u32, u32),
+    rate: FrameRate,
+    from: Time,
+}
+
+struct Film<'a> {
+    shape: Shape<'a>,
+    bank: Bank,
+    /// Images annoncées d'avance au décodage.
+    ahead: VecDeque<Vec<(Id, Time)>>,
+    planned: i64,
+}
+
+impl<'a> Film<'a> {
+    fn new(shape: Shape<'a>) -> Film<'a> {
+        let bank = Bank::new(super::bank::default_budget() / 2, shape.set.hardware, || {});
+        bank.set_files(shape.files);
+        Film { shape, bank, ahead: VecDeque::new(), planned: 0 }
+    }
+
+    fn plan(&self, n: i64) -> Option<Picture> {
+        let s = &self.shape;
+        let p = picture(s.project, s.sequence, s.from + s.rate.time_of(n))?;
+        Some(reframe(p, s.size.0, s.size.1, s.set.reframe))
+    }
+
+    /// L'image `n`, demandées dans l'ordre. `end` : combien il y en aura.
+    fn frame(&mut self, gpu: &mut Compositor, n: i64, end: i64) -> Result<Arc<Tex>, ExportError> {
+        while self.planned < end && self.planned < n + 8 {
+            let mut list = vec![];
+            if let Some(p) = self.plan(self.planned) {
+                needs(&p, &mut list);
+            }
+            self.ahead.push_back(list);
+            self.planned += 1;
+        }
+        let want: Vec<(Id, Time)> = self.ahead.iter().flatten().copied().collect();
+        self.bank.want(&want);
+        let Shape { project, steady, size, .. } = self.shape;
+        let pic = self.plan(n).ok_or(ExportError::Empty)?;
+        let tex = gpu.picture(&pic, size.0, size.1, &Exact { bank: &self.bank, project, steady })?;
+        for (id, _) in self.ahead.pop_front().unwrap_or_default() {
+            if self.bank.failed(id).is_some() {
+                return Err(ExportError::Unreadable(project.media(id).map(|m| m.name.clone()).unwrap_or_default()));
+            }
+        }
+        Ok(tex)
+    }
+
+    /// Une image prise au hasard du film, sans rien annoncer.
+    fn alone(&self, gpu: &mut Compositor, n: i64) -> Result<Vec<u8>, ExportError> {
+        let mut list = vec![];
+        let pic = self.plan(n).ok_or(ExportError::Empty)?;
+        needs(&pic, &mut list);
+        self.bank.want(&list);
+        let Shape { project, steady, size, .. } = self.shape;
+        let tex = gpu.picture(&pic, size.0, size.1, &Exact { bank: &self.bank, project, steady })?;
+        Ok(gpu.rgba(&tex)?)
+    }
+}
+
+/// Une image du montage à la taille de la séquence, en RVBA.
+pub fn single(
+    project: &Arc<Project>,
+    sequence: Id,
+    files: &Files,
+    steady: &Steady,
+    t: Time,
+) -> Result<(u32, u32, Vec<u8>), ExportError> {
+    let s = project.sequence(sequence).ok_or(ExportError::Empty)?;
+    let size = (s.width, s.height);
+    let set = ExportSettings { hardware: false, ..ExportSettings::default() };
+    let film =
+        Film::new(Shape { project, sequence, files, steady, set: &set, size, rate: s.rate, from: s.rate.snap(t) });
+    let rgba = film.alone(&mut Compositor::headless()?, 0)?;
+    Ok((size.0, size.1, rgba))
+}
+
+enum Album {
+    Gif(Box<Gif>),
+    Stills(Stills),
+}
+
+/// GIF ou suite d'images.
+fn pictures(
+    shape: &Shape<'_>,
+    end: Time,
+    gpu: &mut Option<Compositor>,
+    go: &mut dyn FnMut(Progress) -> bool,
+) -> Result<PathBuf, ExportError> {
+    if gpu.is_none() {
+        *gpu = Some(Compositor::headless()?);
+    }
+    let gpu = gpu.as_mut().ok_or(ExportError::Empty)?;
+    let Shape { set, size, rate, .. } = *shape;
+    let frames = rate.frames_in(end - shape.from).max(1);
+    let path = Path::new(&set.path);
+    let mut out = if set.format == Format::Gif {
+        // Les couleurs se choisissent sur tout le film, sinon elles sautent d'une image à l'autre.
+        let look = Film::new(*shape);
+        let n = frames.min(16);
+        let samples = (0..n)
+            .map(|i| {
+                if !go(Progress { done: 0.0, left: None, speed: 0.0 }) {
+                    return Err(ExportError::Cancelled);
+                }
+                look.alone(gpu, (2 * i + 1) * frames / (2 * n))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Album::Gif(Box::new(Gif::open(path, size, rate, &samples)?))
+    } else {
+        Album::Stills(Stills::open(path, size)?)
+    };
+    let mut film = Film::new(*shape);
+    let mut clock = Pace::new();
+    let mut batch = vec![];
+    for n in 0..frames {
+        let tex = film.frame(gpu, n, frames)?;
+        let rgba = gpu.rgba(&tex)?;
+        match &mut out {
+            Album::Gif(gif) => gif.frame(&rgba)?,
+            Album::Stills(stills) => {
+                batch.push(rgba);
+                if batch.len() == 8 || n + 1 == frames {
+                    stills.frames(&batch)?;
+                    batch.clear();
+                }
+            }
+        }
+        if !go(clock.at((n + 1) as f64 / frames as f64, n + 1)) {
+            return Err(ExportError::Cancelled);
+        }
+    }
+    Ok(match out {
+        Album::Gif(gif) => gif.finish()?,
+        Album::Stills(stills) => stills.finish(),
     })
 }
 

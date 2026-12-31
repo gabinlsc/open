@@ -46,6 +46,7 @@ impl Bench {
             "canvas:pick",
             "app:quit",
             "task:changed",
+            "media:touched",
         ] {
             let events = events.clone();
             app.listen_any(name, move |e| {

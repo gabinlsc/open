@@ -85,6 +85,10 @@ const etape = async (nom, faire) => {
 };
 
 await p.waitForSelector(".appbar");
+// Les machines de GitHub sont en anglais : l'essai lit les boutons en français.
+await p.evaluate(() => localStorage.setItem("openvids.lang", "fr"));
+await p.reload();
+await p.waitForSelector(".appbar");
 await attendre(1500);
 const appli = await moteur("app_status");
 console.log(JSON.stringify(appli));

@@ -5,6 +5,7 @@ pub mod bank;
 pub mod export;
 pub mod level;
 pub mod player;
+pub mod quiet;
 pub mod renders;
 pub mod sounds;
 pub mod steady;
@@ -24,6 +25,8 @@ pub struct File {
     pub path: PathBuf,
     pub kind: MediaKind,
     pub sound: bool,
+    /// Compte les modifications du fichier par un autre logiciel.
+    pub age: u32,
 }
 
 pub type Files = HashMap<Id, File>;
@@ -34,7 +37,7 @@ pub fn files(p: &Project, proxy: &dyn Fn(&Media) -> Option<PathBuf>) -> Files {
         .iter()
         .map(|m| {
             let path = proxy(m).unwrap_or_else(|| PathBuf::from(&m.path));
-            (m.id, File { path, kind: m.kind, sound: m.audio.is_some() })
+            (m.id, File { path, kind: m.kind, sound: m.audio.is_some(), age: 0 })
         })
         .collect()
 }

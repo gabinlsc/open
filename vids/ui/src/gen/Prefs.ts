@@ -23,6 +23,10 @@ proxies: boolean, volume: number,
  */
 recent: string[], 
 /**
+ * OpenPics, quand il n'est pas là où on l'attend.
+ */
+pics: string | null, 
+/**
  * Ce que l'interface veut retrouver : raccourcis, espaces de travail, préréglages. Elle seule sait le lire.
  */
 ui: Record<string, unknown>, };

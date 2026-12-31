@@ -156,6 +156,11 @@ pub enum Op {
         #[serde(default)]
         ids: Option<Vec<Id>>,
     },
+    /// Coupe ces clips, et ce qui leur est lié, à chacun de ces instants : changements de plan.
+    Splits {
+        times: Vec<Time>,
+        ids: Vec<Id>,
+    },
     Delete {
         ids: Vec<Id>,
         ripple: bool,
@@ -368,6 +373,10 @@ pub enum Op {
         #[serde(default)]
         color: String,
     },
+    /// Un marqueur à chacun de ces instants.
+    AddMarkers {
+        times: Vec<Time>,
+    },
     PatchMarker {
         id: Id,
         t: Time,
@@ -450,6 +459,7 @@ impl Op {
             Op::Slide { .. } => "Déplacer dessous",
             Op::Stretch { .. } | Op::Speed { .. } | Op::Ramp { .. } => "Vitesse",
             Op::Split { .. } => "Couper",
+            Op::Splits { .. } => "Séparer les plans",
             Op::Delete { .. } | Op::Range { .. } => "Supprimer",
             Op::CloseGap { .. } => "Fermer l'espace",
             Op::Ranges { .. } => "Retirer les silences",
@@ -477,7 +487,9 @@ impl Op {
             Op::Nest { .. } => "Imbriquer",
             Op::AddMulticam { .. } => "Multicaméra",
             Op::CutAngle { .. } | Op::SetAngle { .. } => "Changer d'angle",
-            Op::AddMarker { .. } | Op::PatchMarker { .. } | Op::RemoveMarkers { .. } => "Marqueur",
+            Op::AddMarker { .. } | Op::AddMarkers { .. } | Op::PatchMarker { .. } | Op::RemoveMarkers { .. } => {
+                "Marqueur"
+            }
             Op::SetCaptions { .. }
             | Op::AddCaption { .. }
             | Op::PatchCaption { .. }
@@ -663,6 +675,7 @@ fn on_sequence(b: &mut Bench, op: Op) -> Result<Done> {
         Op::Slide { ids, dt } => timeline::slide(b, &ids, dt),
         Op::Stretch { ids, edge, dt } => timeline::stretch(b, &ids, edge, dt),
         Op::Split { t, ids } => timeline::split_at(b, t, ids.as_deref()),
+        Op::Splits { times, ids } => timeline::split_all(b, times, ids),
         Op::Delete { ids, ripple } => timeline::delete(b, &ids, ripple),
         Op::CloseGap { track, t } => timeline::close_gap(b, track, t),
         Op::Range { a, b: end, ripple } => timeline::remove_range(b, a, end, ripple),
@@ -713,6 +726,14 @@ fn on_sequence(b: &mut Bench, op: Op) -> Result<Done> {
         Op::AddMarker { t, name, color } => {
             let id = b.new_id();
             b.seq.markers.push(Marker { id, t, name, color });
+            b.seq.markers.sort_by_key(|m| m.t);
+            Ok(Done::default())
+        }
+        Op::AddMarkers { times } => {
+            for t in times {
+                let id = b.new_id();
+                b.seq.markers.push(Marker { id, t, name: String::new(), color: String::new() });
+            }
             b.seq.markers.sort_by_key(|m| m.t);
             Ok(Done::default())
         }

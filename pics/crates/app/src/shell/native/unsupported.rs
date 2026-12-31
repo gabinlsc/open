@@ -1,7 +1,5 @@
-use tauri::AppHandle;
-
 use crate::dto::CanvasRect;
-use crate::shell::Shared;
+use crate::shell::{AppHandle, Shared};
 
 pub struct Canvas;
 

@@ -104,6 +104,7 @@ pub struct Session {
     crop: Option<crop::Crop>,
     clip: Option<compose::Clip>,
     adjust_preview: Option<quick::AdjustPreview>,
+    layer_draft: Option<quick::LayerDraft>,
     seen: RefCell<HashMap<(u64, u64), quick::Seen>>,
     preview_guide: Option<(Axis, f64)>,
     untitled: u32,
@@ -167,6 +168,7 @@ impl Session {
             crop: None,
             clip: None,
             adjust_preview: None,
+            layer_draft: None,
             seen: RefCell::new(HashMap::new()),
             preview_guide: None,
             untitled: 0,
@@ -677,6 +679,18 @@ impl Session {
         }
         e.doc.execute(Box::new(SetLayerProps::new(describe_change(&current, &next), LayerId(id), next)))?;
         Ok(())
+    }
+
+    /// Même chose en direct, pendant qu'on glisse un curseur.
+    pub fn layer_preview_props(&mut self, id: u64, props: &LayerPropsDto) -> Result<(), SessionError> {
+        let current = self.entry()?.doc.layer(LayerId(id))?.props();
+        let next = props
+            .apply_to(&current)
+            .ok_or_else(|| SessionError::InvalidArgument(format!("mode de fusion inconnu : {}", props.blend)))?;
+        if next == current || next.name.is_empty() {
+            return Ok(());
+        }
+        self.draft(LayerId(id), describe_change(&current, &next), |l| l.set_props(&next))
     }
 
     pub fn layer_set_styles(&mut self, id: u64, styles: &[StyleDto]) -> Result<(), SessionError> {

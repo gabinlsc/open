@@ -360,6 +360,8 @@ pub struct CursorEvent {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export)]
 pub enum CanvasEvent {
+    /// Un bouton vient d'être enfoncé sur l'image : ce qu'on écrivait dans un champ est fini.
+    Press,
     /// Clic droit, en pixels physiques depuis le coin du canvas.
     Menu { x: i32, y: i32 },
     /// Double-clic sur un texte, ou texte à peine posé : on veut l'écrire.

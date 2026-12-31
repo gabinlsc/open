@@ -322,6 +322,16 @@ pub async fn text_set(shared: State<'_, Shared>, id: u64, text: TextDto) -> ApiR
 }
 
 #[tauri::command]
+pub async fn text_preview(shared: State<'_, Shared>, id: u64, text: TextDto) -> ApiResult<Snapshot> {
+    preview(&shared, |s| s.text_preview(id, &text))
+}
+
+#[tauri::command]
+pub fn layer_preview_props(shared: State<'_, Shared>, id: u64, props: LayerPropsDto) -> ApiResult<Snapshot> {
+    preview(&shared, |s| s.layer_preview_props(id, &props))
+}
+
+#[tauri::command]
 pub async fn text_set_path(shared: State<'_, Shared>, id: u64, shape: Option<u64>) -> ApiResult<Snapshot> {
     mutate(&shared, |s| s.text_set_path(id, shape))
 }
@@ -747,6 +757,16 @@ pub async fn layer_set_frame(shared: State<'_, Shared>, frame: FrameDto) -> ApiR
 #[tauri::command]
 pub async fn layer_align(shared: State<'_, Shared>, to: AlignTo) -> ApiResult<Snapshot> {
     mutate(&shared, |s| s.layer_align(to))
+}
+
+#[tauri::command]
+pub async fn text_insert(shared: State<'_, Shared>, text: String) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.text_insert(&text))
+}
+
+#[tauri::command]
+pub async fn shape_insert(shared: State<'_, Shared>, shape: Tool) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.shape_insert(shape))
 }
 
 #[tauri::command]

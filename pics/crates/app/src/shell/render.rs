@@ -11,6 +11,7 @@ use openpics_gpu::{FrameParams, Renderer, Theme, WindowTarget};
 
 use super::Shared;
 use crate::dto::ResolvedTheme;
+use crate::session::RenderState;
 
 /// Image lue : largeur, hauteur, pixels RGBA.
 pub type Frame = (u32, u32, Vec<u8>);
@@ -21,6 +22,23 @@ pub enum RenderMsg {
     /// Rendu de l'image courante lu en RGBA (largeur, hauteur, pixels), pour l'image figée sous les menus.
     Snapshot(Sender<Result<Frame, String>>),
     Stop,
+}
+
+/// Ce que le moteur de rendu doit dessiner pour cet état.
+pub fn params(state: &RenderState) -> FrameParams<'_> {
+    FrameParams {
+        document: state.document.as_ref(),
+        viewport: state.viewport,
+        settings: state.settings,
+        theme: match state.theme {
+            ResolvedTheme::Light => Theme::Light,
+            ResolvedTheme::Dark => Theme::Dark,
+        },
+        preview_guide: state.preview_guide,
+        selection: state.selection.as_ref(),
+        overlay: state.overlay.as_ref(),
+        scale: state.scale,
+    }
 }
 
 /// Les poignées natives ne sont pas `Send` par construction (certaines plateformes y mettent des
@@ -108,19 +126,7 @@ fn run_loop(mut renderer: Renderer, rx: Receiver<RenderMsg>, shared: &Shared) {
             Ok(session) => session.render_state(),
             Err(_) => continue,
         };
-        let frame = FrameParams {
-            document: state.document.as_ref(),
-            viewport: state.viewport,
-            settings: state.settings,
-            theme: match state.theme {
-                ResolvedTheme::Light => Theme::Light,
-                ResolvedTheme::Dark => Theme::Dark,
-            },
-            preview_guide: state.preview_guide,
-            selection: state.selection.as_ref(),
-            overlay: state.overlay.as_ref(),
-            scale: state.scale,
-        };
+        let frame = params(&state);
         if redraw {
             match renderer.render(&frame) {
                 // Une même erreur à chaque image ne doit pas inonder l'interface : on ne signale que les nouvelles.

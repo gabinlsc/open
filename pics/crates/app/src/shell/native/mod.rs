@@ -6,7 +6,12 @@ mod windows;
 #[cfg(windows)]
 pub use windows::Canvas;
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), feature = "bench"))]
+mod headless;
+#[cfg(all(not(windows), feature = "bench"))]
+pub use headless::Canvas;
+
+#[cfg(all(not(windows), not(feature = "bench")))]
 mod unsupported;
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(feature = "bench")))]
 pub use unsupported::Canvas;

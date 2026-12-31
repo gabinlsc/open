@@ -11,7 +11,7 @@ use openpics_ops::vector::{BooleanOp, boolean, import_svg, render, to_selection}
 
 use super::tools::Pointer;
 use super::{Session, SessionError};
-use crate::dto::{ShapeDto, TextAlignDto, TextDto, Tool, parse_hex};
+use crate::dto::{PaintOptionsDto, ShapeDto, TextAlignDto, TextDto, Tool, parse_hex};
 
 /// En-dessous de cette taille de glissé (px d'écran), une forme n'est pas créée : c'était un simple clic.
 const MIN_DRAG_PX: f64 = 3.0;
@@ -88,16 +88,15 @@ impl Session {
     }
 
     pub fn text_add(&mut self, x: f64, y: f64) -> Result<u64, SessionError> {
-        self.text_add_with(x, y, &TextModel::default().text)
+        self.text_add_with(x, y, &TextModel::default().text, self.paint_options().fg())
     }
 
     /// Nouveau texte centré en (x, y). Trop long pour l'image, il passe à la ligne.
-    pub(super) fn text_add_with(&mut self, x: f64, y: f64, text: &str) -> Result<u64, SessionError> {
-        let fg = self.paint_options().fg();
+    fn text_add_with(&mut self, x: f64, y: f64, text: &str, color: [u8; 3]) -> Result<u64, SessionError> {
         let doc = self.entry()?.doc.size();
         // Lisible d'emblée, quelle que soit la taille de l'image, et centré sur l'endroit cliqué.
         let size = (doc.width.min(doc.height) as f32 * 0.09).clamp(12.0, 600.0).round();
-        let mut model = TextModel { text: text.to_owned(), color: fg, size, ..TextModel::default() }.sanitized();
+        let mut model = TextModel { text: text.to_owned(), color, size, ..TextModel::default() }.sanitized();
         let (mut w, mut h) = openpics_ops::text::block(&model);
         if w > doc.width as f32 {
             model.box_width = Some(doc.width as f32 * 0.9);
@@ -108,7 +107,65 @@ impl Session {
         self.insert_layer("Texte".into(), LayerKind::Text(Box::new(model)), pixels)
     }
 
-    pub fn text_set(&mut self, id: u64, dto: &TextDto) -> Result<(), SessionError> {
+    /// Texte prêt à écrire au milieu de l'image. Tant que la couleur n'a pas été choisie, il prend celle, blanche ou
+    /// sombre, qui se lit sur ce qu'il y a dessous.
+    pub fn text_insert(&mut self, text: &str) -> Result<(), SessionError> {
+        self.tool_cancel();
+        let size = self.entry()?.doc.size();
+        let fg = self.paint_options().fg();
+        let untouched = fg == PaintOptionsDto::default().fg();
+        let color = if untouched && self.middle_light()? < 0.45 { [255; 3] } else { fg };
+        self.text_add_with(f64::from(size.width) / 2.0, f64::from(size.height) / 2.0, text, color)?;
+        self.tool = Tool::Move;
+        Ok(())
+    }
+
+    /// Lumière moyenne (0..1) du tiers central de l'image, là où un nouveau texte arrive.
+    fn middle_light(&self) -> Result<f32, SessionError> {
+        let small = self.doc_thumb(48)?;
+        let (w, h) = (small.width(), small.height());
+        let (mut sum, mut n) = (0.0, 0.0f32);
+        for y in h / 3..(2 * h).div_ceil(3) {
+            for x in w / 4..(3 * w).div_ceil(4) {
+                let p = small.get_pixel(x, y);
+                sum += (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.0;
+                n += 1.0;
+            }
+        }
+        Ok(if n > 0.0 { sum / n } else { 1.0 })
+    }
+
+    /// Forme prête à déplacer, au milieu de l'image.
+    pub fn shape_insert(&mut self, tool: Tool) -> Result<(), SessionError> {
+        self.tool_cancel();
+        let size = self.entry()?.doc.size();
+        let (cx, cy) = (f64::from(size.width) / 2.0, f64::from(size.height) / 2.0);
+        let r = f64::from(size.width.min(size.height)) * 0.2;
+        let (name, path) = match tool {
+            Tool::ShapeLine => ("Ligne", Path::line((cx - r * 1.5, cy), (cx + r * 1.5, cy))),
+            Tool::ShapeEllipse => ("Ellipse", Path::ellipse(cx, cy, r, r)),
+            Tool::ShapeRoundedRect => {
+                ("Rectangle arrondi", Path::rounded_rect(cx - r * 1.5, cy - r, r * 3.0, r * 2.0, r * 0.5))
+            }
+            _ => ("Rectangle", Path::rect(cx - r * 1.5, cy - r, r * 3.0, r * 2.0)),
+        };
+        let mut model = self.shape_model(path);
+        if self.paint_options().foreground == PaintOptionsDto::default().foreground {
+            const SUN: [u8; 4] = [255, 201, 60, 255];
+            model.fill = model.fill.map(|_| SUN);
+            model.stroke = model.stroke.map(|s| Stroke { color: SUN, ..s });
+        }
+        // Un trait de trois pixels disparaît sur une grande photo.
+        model.stroke = model.stroke.map(|s| Stroke { width: (r as f32 * 0.06).max(3.0), ..s });
+        let model = model.sanitized();
+        let pixels = self.raster_for(&model)?;
+        self.insert_layer(name.to_owned(), LayerKind::Shape(Box::new(model)), pixels)?;
+        self.tool = Tool::Move;
+        Ok(())
+    }
+
+    /// Texte demandé et son rendu ; `None` si rien ne change.
+    fn text_wanted(&self, id: u64, dto: &TextDto) -> Result<Option<(LayerKind, TileGrid)>, SessionError> {
         let current = self
             .entry()?
             .doc
@@ -140,15 +197,28 @@ impl Session {
         }
         .sanitized();
         if model == current {
-            return Ok(());
+            return Ok(None);
         }
         let pixels = self.render_text(&model)?;
-        self.entry_mut()?.doc.execute(Box::new(SetLayerContent::new(
-            "Texte",
-            LayerId(id),
-            LayerKind::Text(Box::new(model)),
-            pixels,
-        )))?;
+        Ok(Some((LayerKind::Text(Box::new(model)), pixels)))
+    }
+
+    pub fn text_set(&mut self, id: u64, dto: &TextDto) -> Result<(), SessionError> {
+        if let Some((kind, pixels)) = self.text_wanted(id, dto)? {
+            let change = SetLayerContent::new("Texte", LayerId(id), kind, pixels);
+            self.entry_mut()?.doc.execute(Box::new(change))?;
+        }
+        Ok(())
+    }
+
+    /// Texte en train d'être écrit ou réglé : visible tout de suite, une seule étape d'historique à la fin.
+    pub fn text_preview(&mut self, id: u64, dto: &TextDto) -> Result<(), SessionError> {
+        if let Some((kind, pixels)) = self.text_wanted(id, dto)? {
+            self.draft(LayerId(id), "Texte".into(), |l| {
+                l.kind = kind;
+                l.pixels = pixels;
+            })?;
+        }
         Ok(())
     }
 
@@ -860,6 +930,56 @@ mod tests {
         let a = anchors_of(&s, id)[0];
         assert_eq!((a.h_in, a.h_out), ((0.0, 0.0), (0.0, 0.0)), "Alt + clic : point anguleux");
         assert_eq!(s.snapshot().history.names.last().unwrap(), "Point anguleux");
+    }
+
+    #[test]
+    fn typing_shows_at_once_and_counts_as_one_step() {
+        let mut s = session();
+        s.text_insert("Votre texte").unwrap();
+        let id = s.snapshot().active_layer_id.unwrap();
+        let before = s.snapshot().history.position;
+        for word in ["B", "Bo", "Bon"] {
+            let mut dto = s.snapshot().layers[0].text.clone().unwrap();
+            dto.text = word.into();
+            s.text_preview(id, &dto).unwrap();
+            assert_eq!(s.snapshot().layers[0].text.as_ref().unwrap().text, word);
+            assert_eq!(s.snapshot().history.position, before);
+        }
+        s.adjust_commit().unwrap();
+        assert_eq!(s.snapshot().history.position, before + 1);
+        let json = r#"{"name":"Texte","visible":true,"opacity":0.5,"fill":1,"blend":"normal","clipToBelow":false,"isolated":false,"locks":{"pixels":false,"position":false,"all":false}}"#;
+        let props: crate::dto::LayerPropsDto = serde_json::from_str(json).unwrap();
+        s.layer_preview_props(id, &props).unwrap();
+        assert_eq!(s.snapshot().layers[0].opacity, 0.5);
+        s.adjust_cancel();
+        assert_eq!(s.snapshot().layers[0].opacity, 1.0);
+        s.undo().unwrap();
+        assert_eq!(s.snapshot().layers[0].text.as_ref().unwrap().text, "Votre texte");
+    }
+
+    #[test]
+    fn one_click_adds_a_readable_text_and_a_centred_shape() {
+        let mut s = session();
+        s.text_insert("Bonjour").unwrap();
+        let l = &s.snapshot().layers[0];
+        assert_eq!(l.text.as_ref().unwrap().color, "#000000", "sombre sur fond blanc");
+        assert_eq!(s.tool, Tool::Move);
+        let size = s.entry().unwrap().doc.size();
+        s.shape_insert(Tool::ShapeRect).unwrap();
+        let f = s.snapshot().frame.unwrap();
+        assert!((f.x + f.width / 2.0 - f64::from(size.width) / 2.0).abs() < 1.0, "au milieu : {f:?}");
+        for l in s.snapshot().layers.iter().filter(|l| l.text.is_some() || l.shape.is_some()) {
+            s.layer_remove(l.id).unwrap();
+        }
+        let top = s.snapshot().layers[0].id;
+        s.layer_select(top).unwrap();
+        s.select_all().unwrap();
+        s.selection_fill([10, 10, 30, 255]).unwrap();
+        s.text_insert("Nuit").unwrap();
+        assert_eq!(s.snapshot().layers[0].text.as_ref().unwrap().color, "#ffffff", "clair sur fond sombre");
+        let n = s.snapshot().history.position;
+        s.undo().unwrap();
+        assert_eq!(s.snapshot().history.position, n - 1, "une seule étape");
     }
 
     #[test]

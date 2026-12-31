@@ -24,6 +24,12 @@ pub(super) struct AdjustPreview {
     original: Option<Adjustment>,
 }
 
+/// Calque modifié en direct (texte qu'on tape, opacité qu'on glisse), sans historique tant que le geste dure.
+pub(super) struct LayerDraft {
+    name: String,
+    before: Layer,
+}
+
 /// Dernier contenu connu d'un calque, et le numéro de sa vignette.
 pub(super) struct Seen {
     pixels: TileGrid,
@@ -114,8 +120,38 @@ impl Session {
         Ok(())
     }
 
+    /// Change un calque sans l'inscrire dans l'historique : `adjust_commit` en fera une seule étape.
+    pub(super) fn draft(
+        &mut self,
+        id: LayerId,
+        name: String,
+        change: impl FnOnce(&mut Layer),
+    ) -> Result<(), SessionError> {
+        if self.adjust_preview.is_some() || self.layer_draft.as_ref().is_some_and(|d| d.before.id != id) {
+            self.adjust_commit()?;
+        }
+        self.filter_cancel();
+        if self.layer_draft.is_none() {
+            let before = self.entry()?.doc.layer(id)?.clone();
+            self.layer_draft = Some(LayerDraft { name, before });
+        }
+        let doc = &mut self.entry_mut()?.doc;
+        change(doc.layer_mut(id)?);
+        doc.touch();
+        Ok(())
+    }
+
+    fn draft_commit(&mut self) -> Result<(), SessionError> {
+        let Some(d) = self.layer_draft.take() else { return Ok(()) };
+        let doc = &mut self.entry_mut()?.doc;
+        let after = std::mem::replace(doc.layer_mut(d.before.id)?, d.before);
+        doc.execute(Box::new(openpics_core::commands::SetLayers::new(d.name, vec![after])))?;
+        Ok(())
+    }
+
     /// Garde ce qui est essayé, en une étape d'historique.
     pub fn adjust_commit(&mut self) -> Result<(), SessionError> {
+        self.draft_commit()?;
         let Some(p) = self.adjust_preview.take() else { return Ok(()) };
         let doc = &mut self.entry_mut()?.doc;
         match p.original {
@@ -141,6 +177,14 @@ impl Session {
     }
 
     pub fn adjust_cancel(&mut self) {
+        if let Some(d) = self.layer_draft.take() {
+            if let Ok(e) = self.entry_mut() {
+                if let Ok(l) = e.doc.layer_mut(d.before.id) {
+                    *l = d.before;
+                }
+                e.doc.touch();
+            }
+        }
         let Some(p) = self.adjust_preview.take() else { return };
         let Ok(e) = self.entry_mut() else { return };
         match p.original {

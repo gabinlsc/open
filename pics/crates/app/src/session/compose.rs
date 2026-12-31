@@ -323,10 +323,8 @@ impl Session {
     /// Colle un texte venu d'ailleurs comme calque de texte, au centre.
     pub fn text_paste(&mut self, text: &str) -> Result<(), SessionError> {
         const MAX_CHARS: usize = 5_000;
-        let size = self.entry()?.doc.size();
         let text: String = text.trim().replace("\r\n", "\n").chars().take(MAX_CHARS).collect();
-        self.text_add_with(f64::from(size.width) / 2.0, f64::from(size.height) / 2.0, &text)?;
-        Ok(())
+        self.text_insert(&text)
     }
 }
 

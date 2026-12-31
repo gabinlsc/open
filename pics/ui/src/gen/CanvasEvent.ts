@@ -3,4 +3,4 @@
 /**
  * Geste sur l'image auquel l'interface répond.
  */
-export type CanvasEvent = { "kind": "menu", x: number, y: number, } | { "kind": "edit_text" };
+export type CanvasEvent = { "kind": "press" } | { "kind": "menu", x: number, y: number, } | { "kind": "edit_text" };

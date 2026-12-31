@@ -10,5 +10,6 @@ pub mod recovery;
 pub mod saved_actions;
 pub mod session;
 
-#[cfg(feature = "shell")]
+#[cfg(any(feature = "shell", feature = "bench"))]
+#[cfg_attr(feature = "bench", allow(dead_code))]
 pub mod shell;

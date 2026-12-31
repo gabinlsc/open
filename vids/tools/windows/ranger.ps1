@@ -13,7 +13,7 @@ Compress-Archive portable/OpenVids -DestinationPath "$Sortie/OpenVids-portable-x
 Copy-Item target/release/bundle/nsis/*.exe, target/release/bundle/msi/*.msi $Sortie
 Get-ChildItem $Sortie | ForEach-Object { Write-Host "$($_.Name) : $([math]::Round($_.Length / 1MB, 1)) Mo" }
 # Les programmes tels qu'ils seront une fois installés, en plus des installeurs.
-& "$PSScriptRoot/../../../pics/tools/windows/defender.ps1" portable
+& "$PSScriptRoot/defender.ps1" portable
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-& "$PSScriptRoot/../../../pics/tools/windows/defender.ps1" $Sortie
+& "$PSScriptRoot/defender.ps1" $Sortie
 exit $LASTEXITCODE

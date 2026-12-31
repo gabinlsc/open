@@ -53,7 +53,7 @@ jobs:
       # Encore une fois, juste avant : les signatures de Defender changent tous les jours.
       - name: Microsoft Defender ne trouve rien
         shell: pwsh
-        run: pics/tools/windows/defender.ps1 dist
+        run: vids/tools/windows/defender.ps1 dist
       - name: Publier la version
         shell: pwsh
         env:

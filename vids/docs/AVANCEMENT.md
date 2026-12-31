@@ -13,7 +13,7 @@ Tenu à jour à chaque étape. Si la session s'interrompt, tout repart d'ici.
 | 4. Le son | fait |
 | 5. Le texte | fait |
 | 6. Le confort des pros | fait |
-| Site, spot, README, 0.1.0 | à faire |
+| Site, spot, README, 0.1.0 | fait ; rien n'est publié |
 
 ## Essayé
 
@@ -26,6 +26,7 @@ Tout passe par la vraie interface et le vrai moteur, puis le fichier exporté es
 - **Étape 5** : `texte` (titre, forme, générique, sous-titres à la main, SRT et VTT dans les deux sens, incrustés ou à côté), `parole` (transcription en français et en anglais : mots, dates, arrêt, film muet).
 - **Étape 6** : `cherche` (plans, silences), `retouche` (aller-retour avec OpenPics, joué par un faux programme qui récrit le vrai `.ocv`), `echange` (XML, OTIO, EDL : le montage repart, revient, et donne le même film), `images` (GIF, suite de PNG), `confort` (raccourcis à soi, palette, espaces de travail), `file` (neuf formats d'un coup, codecs, durée et couleurs relus).
 - **Windows (GitHub)** : installeurs NSIS et MSI, version portable, sur Windows Server 2022 et 2025. Image composée, lecture, montage, export, désinstallation. Defender ne signale rien.
+- **Site** : `/vids/`, `/en/vids/` et les deux accueils, regardés sur ordinateur et téléphone, clair et sombre, avant et après publication (avec un faux `releases.json`).
 
 ## Pas essayé
 
@@ -62,6 +63,13 @@ Il n'y a ici ni carte graphique, ni haut-parleur, ni Windows autre que celui des
 - Ouvrir nos XML, OTIO et EDL dans d'autres logiciels de montage : ils sont relus ici par Vids seul, et écrits d'après la documentation des formats.
 - OpenPics installé par le Microsoft Store : il devrait s'ouvrir par l'association du `.ocv`, sans l'avoir vu faire.
 
+## Incidents connus
+
+- Le pilote graphique logiciel des machines Linux de GitHub (Mesa 26.2) est tombé une fois pendant les essais de rendu, quand onze moteurs s'ouvraient en même temps. Jamais reproduit ici en 160 passages (Mesa 25.2), et ces essais n'emploient aucun code `unsafe` de Vids. Ils passent maintenant un par un. À surveiller.
+- Defender met parfois du temps à redémarrer sur les machines Windows de GitHub (`0x800106ba`) : l'analyse est relancée. Une menace trouvée, elle, arrête toujours tout.
+
 ## À suivre
 
-- Le site, le spot et les README.
+- Essayer sur un vrai PC avec une carte graphique, et y écouter le son (voir « Pas essayé »).
+- Signature des installeurs, en même temps que ceux de Pics.
+- Export HDR, suivi d'objet, son 5.1, modules d'effets extérieurs.

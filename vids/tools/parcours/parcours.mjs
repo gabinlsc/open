@@ -907,7 +907,7 @@ const parcours = {
     // Un générique défile de bas en haut.
     await p.cliquer('.side >> text="Titres"');
     await p.aller_a(0);
-    await p.moteur("edit_apply", { op: { op: "delete", ids: [titre.id], ripple: false } }).catch(() => undefined);
+    await p.moteur("edit_apply", { op: { op: "delete", ids: [titre.id], ripple: false } });
     await p.touche("Escape");
     await p.cliquer(".model >> text=Générique");
     titre = (await clips()).find((k) => k.content.kind === "title" && k.content.title.roll);
@@ -915,7 +915,7 @@ const parcours = {
     await p.moteur("export_start", { settings: { ...(await reglages(p)), captions: "none", path: gen }, sequence: null });
     await p.fini(gen);
     const [haut, pied] = [[0.2, 0, 0.6, 0.4], [0.2, 0.5, 0.6, 0.25]];
-    const vu = [1.5, 8.5].map((x) => [blancs(gen, x, haut), blancs(gen, x, pied)]);
+    const vu = [3, 6.5].map((x) => [blancs(gen, x, haut), blancs(gen, x, pied)]);
     c.vrai("le générique monte", titre && vu[0][1] > vu[0][0] && vu[1][0] > vu[1][1], JSON.stringify(vu));
   },
 

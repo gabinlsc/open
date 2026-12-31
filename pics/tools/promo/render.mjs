@@ -1,17 +1,20 @@
-// Usage : node render.mjs <dossier de sortie des images> [premier] [dernier] [pas]
-// Rend chaque image de la chronologie (capture d'écran pilotée par seek(frame)), pour assemblage par ffmpeg.
+// Usage : node render.mjs <dossier> <image,image,…>      quelques images, pour regarder
+//         node render.mjs <dossier> <rang> <équipe>      une image sur <équipe>, pour tourner à plusieurs
 import { createRequire } from "node:module";
 import path from "node:path";
 import { mkdirSync } from "node:fs";
 const { chromium } = createRequire(import.meta.url)("playwright");
-const [out, first = "0", last = "1439", step = "1"] = process.argv.slice(2);
+const [out, choix, equipe] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+page.on("pageerror", (e) => { console.error(e.message); process.exitCode = 1; });
 await page.goto("file://" + path.resolve(import.meta.dirname, "index.html"));
 await page.evaluate(() => window.__ready);
-for (let f = Number(first); f <= Number(last); f += Number(step)) {
+const total = await page.evaluate(() => window.IMAGES);
+const images = equipe ? Array.from({ length: total }, (_, i) => i).filter((i) => i % equipe === Number(choix)) : choix.split(",").map(Number);
+for (const f of images) {
   await page.evaluate((f) => window.seek(f), f);
-  await page.screenshot({ path: path.join(out, `f${String(f).padStart(5, "0")}.png`) });
+  await page.screenshot({ path: path.join(out, `f${String(f).padStart(5, "0")}.jpg`), type: "jpeg", quality: 96 });
 }
 await browser.close();

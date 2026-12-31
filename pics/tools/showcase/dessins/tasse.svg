@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1067" width="1600" height="1067">
+  <defs>
+    <linearGradient id="mur" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfd6cf"/><stop offset="1" stop-color="#a9b5ae"/></linearGradient>
+    <linearGradient id="bois" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b98a5e"/><stop offset="1" stop-color="#8d6240"/></linearGradient>
+    <linearGradient id="corps" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff7d63"/><stop offset=".22" stop-color="#ff5a45"/><stop offset=".7" stop-color="#de3a2c"/><stop offset="1" stop-color="#a7231d"/></linearGradient>
+    <linearGradient id="anse" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2402f"/><stop offset="1" stop-color="#94201b"/></linearGradient>
+    <radialGradient id="cafe" cx=".4" cy=".4"><stop offset="0" stop-color="#8a5230"/><stop offset="1" stop-color="#3a1c10"/></radialGradient>
+    <linearGradient id="soucoupe" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#cfc8c6"/></linearGradient>
+    <filter id="b" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="22"/></filter><filter id="b2"><feGaussianBlur stdDeviation="9"/></filter><filter id="b3"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="veines" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".003 .09" numOctaves="4" seed="3"/><feColorMatrix values="0 0 0 0 .25 0 0 0 0 .12 0 0 0 0 .04 0 0 0 1.3 -.55"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .9 -.32"/></filter>
+    <clipPath id="c"><path d="M520 330H1010V640Q1010 800 850 806H680Q520 800 520 640Z"/></clipPath>
+  </defs>
+  <rect width="1600" height="1067" fill="url(#mur)"/>
+  <g filter="url(#b)"><rect x="90" y="-40" width="330" height="560" fill="#eef4ee"/><rect x="246" y="-40" width="16" height="560" fill="#9aa79f"/><rect x="90" y="230" width="330" height="14" fill="#9aa79f"/><path d="M1290 640V430q-90-40-70-170 80 20 90 110 6-130 110-160 10 150-86 190v240Z" fill="#6f8f78"/><rect x="1240" y="560" width="150" height="150" rx="16" fill="#d8b79a"/></g>
+  <rect y="690" width="1600" height="377" fill="url(#bois)"/><rect y="690" width="1600" height="377" filter="url(#veines)"/>
+  <ellipse cx="800" cy="862" rx="420" ry="66" fill="#2f1a0e" opacity=".55" filter="url(#b)"/>
+  <ellipse cx="766" cy="824" rx="380" ry="74" fill="#a69c98"/><ellipse cx="766" cy="812" rx="380" ry="74" fill="url(#soucoupe)"/><ellipse cx="766" cy="808" rx="250" ry="44" fill="#d9d2cf"/><ellipse cx="780" cy="806" rx="200" ry="32" fill="#7d6f6a" opacity=".6" filter="url(#b2)"/>
+  <path d="M990 420q170-20 170 120 0 150-190 160" fill="none" stroke="url(#anse)" stroke-width="50" stroke-linecap="round"/>
+  <path d="M520 330H1010V640Q1010 800 850 806H680Q520 800 520 640Z" fill="url(#corps)"/>
+  <g clip-path="url(#c)"><rect x="566" y="380" width="44" height="330" rx="22" fill="#fff" opacity=".42" filter="url(#b2)"/><path d="M520 700q245 90 490 0v120H520Z" fill="#7d1713" opacity=".35" filter="url(#b3)"/></g>
+  <ellipse cx="765" cy="330" rx="245" ry="54" fill="#ff8d76"/><ellipse cx="765" cy="333" rx="226" ry="45" fill="#8f211a"/><ellipse cx="765" cy="344" rx="212" ry="36" fill="url(#cafe)"/>
+  <path d="M640 340q60-22 120-8 50 12 112-4-20 26-84 26-90 2-148-14Z" fill="#d9a878" opacity=".85" filter="url(#b2)"/>
+  <rect width="1600" height="1067" filter="url(#grain)" opacity=".18"/>
+</svg>

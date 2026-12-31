@@ -2,169 +2,18 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>OpenPics — vidéo promotionnelle</title>
+<title>OpenPics, le film</title>
 <style>
 @font-face{font-family:Onest;font-weight:100 900;src:url(assets/fonts/onest.woff2) format("woff2")}
-:root{--prune:#5E2370;--nuit:#3B1248;--pale:#F1E4F6;--lilas:#D3A6E3;--soleil:#FFC93C;--ink:#220A2B;--grey:#655070;--r1:10px;--r2:16px;--r3:24px}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:1920px;height:1080px;overflow:hidden;background:#000;font-family:Onest,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-#stage{position:relative;width:1920px;height:1080px;overflow:hidden}
-.scene{position:absolute;inset:0;overflow:hidden;display:none}
-.abs{position:absolute;left:0;top:0;will-change:transform,opacity}
-.disp{font-weight:800;letter-spacing:-.045em;line-height:1.04}
-.night{background:var(--nuit);color:#fff}.light{background:#fff;color:var(--ink)}.blue{background:var(--prune);color:#fff}
-.card{background:#fff;border-radius:var(--r3);overflow:hidden}
-.card img{display:block;width:100%;height:100%;object-fit:cover}
-.pill{display:inline-block;background:var(--pale);color:var(--prune);font-weight:700;font-size:26px;padding:8px 22px;border-radius:999px}
-.chip{display:inline-flex;align-items:center;gap:12px;background:var(--soleil);color:var(--ink);font-weight:700;font-size:28px;padding:14px 24px;border-radius:var(--r2);}
-.dot{width:14px;height:14px;border-radius:50%;background:var(--prune)}
-.mask{overflow:hidden;display:block}
-.lh{font-size:84px;line-height:1.08}
-.sub{font-size:36px;line-height:1.45;color:var(--grey);font-weight:400}
-.night .sub{color:#E3CDEB}.blue .sub{color:#EBD8F2}
-.row{display:flex;align-items:center;gap:16px;padding:14px 18px;border-radius:12px;font-size:24px;font-weight:500;color:var(--ink)}
-.feat{position:relative;height:390px;padding:44px 48px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
-.feat h3{font:800 46px/1.05 Onest;letter-spacing:-.04em;margin-bottom:12px;max-width:430px;position:relative}
-.feat p{font-size:29px;line-height:1.35;max-width:430px;position:relative}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#3B1248}
+#scene{position:relative;width:1920px;height:1080px;overflow:hidden;font-family:Onest,sans-serif;-webkit-font-smoothing:antialiased}
+#scene *{position:absolute}
+.plan{inset:0;overflow:hidden;display:none}
+.mot{left:0;top:0;white-space:nowrap;font-weight:900;letter-spacing:-.055em;line-height:1;transform-origin:50% 50%}
+#scene .mot i{position:relative;display:inline-block;font-style:normal;white-space:pre;transform-origin:50% 85%}
+.img{left:0;top:0;transform-origin:0 0}
 </style>
 </head>
-<body>
-<div id="stage">
-
-<!-- 1 · Intro -->
-<section class="scene night" id="s1">
-  <div class="abs" id="s1icon" style="width:240px;height:240px">
-    <svg viewBox="0 0 64 64" width="240" height="240">
-      <rect width="64" height="64" rx="16" fill="#5E2370"/>
-      <path class="q" d="M21.2 15H31.2A16.2 16.2 0 0 1 15 31.2V21.2A6.2 6.2 0 0 0 21.2 15Z" fill="#fff"/>
-      <path class="q" d="M42.8 15H32.8A16.2 16.2 0 0 0 49 31.2V21.2A6.2 6.2 0 0 1 42.8 15Z" fill="#fff"/>
-      <path class="q" d="M25 49H15A16.2 16.2 0 0 1 31.2 32.8V42.8A6.2 6.2 0 0 0 25 49Z" fill="#fff"/>
-      <path class="q" d="M39 49H49A16.2 16.2 0 0 0 32.8 32.8V42.8A6.2 6.2 0 0 1 39 49Z" fill="#fff"/>
-    </svg>
-  </div>
-  <div class="abs disp" id="s1word" style="font-size:150px;color:#fff;white-space:nowrap"></div>
-  <div class="abs" id="s1by" style="font-size:40px;font-weight:500;color:#D3A6E3">un module d’Open</div>
-</section>
-
-<!-- 2 · Message -->
-<section class="scene light" id="s2">
-  <div class="abs" id="s2lines" style="left:170px;top:210px">
-    <span class="mask"><span class="disp abs" style="position:relative;display:block;font-size:176px">Retouchez.</span></span>
-    <span class="mask"><span class="disp abs" style="position:relative;display:block;font-size:176px">Détourez.</span></span>
-    <span class="mask"><span class="disp abs" style="position:relative;display:block;font-size:176px">Composez.</span></span>
-  </div>
-  <div class="abs sub" id="s2sub" style="left:176px;top:800px;width:900px;font-size:44px;color:var(--grey)">Un éditeur d'images complet.<br><span style="color:var(--ink);font-weight:600">Qui reste sur votre ordinateur.</span></div>
-  <div class="abs card" id="s2card" style="width:560px;height:373px;left:1270px;top:250px"><img src="assets/art/orange-original.png"></div>
-  <div class="abs card" id="s2card2" style="width:420px;height:262px;left:1190px;top:600px"><img src="assets/art/affiche-4.png"></div>
-</section>
-
-<!-- 3 · L'éditeur -->
-<section class="scene night" id="s3">
-  <div class="abs disp" id="s3title" style="left:220px;top:52px;font-size:62px;color:#fff;white-space:nowrap">Simple. Et expert quand il faut.</div>
-  <div class="abs card" id="s3win" style="width:1480px;height:832px;left:220px;top:170px;border-radius:24px;transform-origin:88% 30%"><img src="assets/ui/editeur.png"><img id="s3expert" src="assets/ui/expert-sombre.png" style="position:absolute;inset:0"></div>
-  <div class="abs" id="s3chip" style="left:640px;top:560px"><span class="chip">Un bouton, tous les outils</span></div>
-</section>
-
-<!-- 4 · Retouche non destructive -->
-<section class="scene light" id="s4">
-  <div class="abs" style="left:150px;top:230px;width:760px">
-    <div class="disp lh" id="s4h" style="margin-top:28px;font-size:88px">Retouchez sans jamais abîmer l'original.</div>
-    <div class="sub" id="s4p" style="margin-top:30px">Calques de réglage, masques, 27 modes de fusion. Chaque étape reste annulable.</div>
-  </div>
-  <div class="abs card" id="s4card" style="left:1000px;top:210px;width:800px;height:534px">
-    <img src="assets/art/orange-retouche.png" style="position:absolute;inset:0">
-    <div id="s4before" style="position:absolute;inset:0;overflow:hidden"><img src="assets/art/orange-original.png" style="position:absolute;left:0;top:0;width:800px;height:534px"></div>
-    <div id="s4bar" style="position:absolute;top:0;bottom:0;width:6px;margin-left:-3px;background:#fff;box-shadow:0 0 0 2px rgba(94,35,112,.9)"></div>
-    <div id="s4knob" style="position:absolute;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:var(--prune);display:grid;place-items:center;box-shadow:0 8px 24px rgba(11,18,32,.3)"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6-6 6 6 6M15 6l6 6-6 6"/></svg></div>
-    <span class="pill" id="s4lb1" style="position:absolute;left:24px;top:24px;background:#fff;color:var(--ink)">Avant</span>
-    <span class="pill" id="s4lb2" style="position:absolute;right:24px;top:24px;background:var(--prune);color:#fff">Après</span>
-  </div>
-  <div class="abs card" id="s4panel" style="background:var(--pale);left:1360px;top:660px;width:430px;border-radius:var(--r2);padding:12px">
-    <div class="row" id="s4r1">Luminosité / Contraste</div>
-    <div class="row" id="s4r2" style="background:#fff">Teinte / Saturation</div>
-    <div class="row" id="s4r3">Vibrance</div>
-  </div>
-</section>
-
-<!-- 5 · Arrière-plan -->
-<section class="scene blue" id="s5">
-  <div class="abs" style="left:150px;top:260px;width:760px">
-    <div class="disp lh" id="s5h" style="margin-top:28px;font-size:104px">Détourez<br>en un clic.</div>
-    <div class="sub" id="s5p" style="margin-top:30px">Le sujet est isolé sur votre machine. Aucune image n'est envoyée nulle part.</div>
-  </div>
-  <div class="abs card" id="s5card" style="left:1000px;top:200px;width:800px;height:534px">
-    <img src="assets/art/orange-selection.png" style="position:absolute;inset:0">
-    <div id="s5after" style="position:absolute;inset:0"><img src="assets/art/orange-sans-fond.png" style="position:absolute;inset:0"></div>
-  </div>
-  <div class="abs" id="s5chip" style="left:1000px;top:770px"><span class="chip"><span id="s5chiptxt">Sélection du sujet</span></span></div>
-</section>
-
-<!-- 6 · Texte et vectoriel -->
-<section class="scene light" id="s6">
-  <div class="abs" style="left:150px;top:250px;width:760px">
-    <div class="disp lh" id="s6h" style="margin-top:28px;font-size:96px">Composez vos visuels.</div>
-    <div class="sub" id="s6p" style="margin-top:30px">Formes, tracés à la plume, opérations booléennes, texte éditable. Export SVG.</div>
-  </div>
-  <div class="abs card" id="s6card" style="left:1000px;top:210px;width:800px;height:500px">
-    <img id="s6i0" src="assets/art/affiche-0.png" style="position:absolute;inset:0">
-    <img id="s6i1" src="assets/art/affiche-1.png" style="position:absolute;inset:0">
-    <img id="s6i2" src="assets/art/affiche-2.png" style="position:absolute;inset:0">
-    <img id="s6i3" src="assets/art/affiche-3.png" style="position:absolute;inset:0">
-    <img id="s6i4" src="assets/art/affiche-4.png" style="position:absolute;inset:0">
-  </div>
-  <div class="abs" id="s6chip" style="left:1000px;top:760px"><span class="chip"><span id="s6chiptxt">Formes</span></span></div>
-</section>
-
-<!-- 7 · Filtres -->
-<section class="scene night" id="s7">
-  <div class="abs" style="left:150px;top:250px;width:760px">
-    <div class="disp lh" id="s7h" style="margin-top:28px;font-size:104px">22 filtres, en direct.</div>
-    <div class="sub" id="s7p" style="margin-top:30px">L'aperçu se met à jour pendant que vous réglez. Annulable d'un geste.</div>
-  </div>
-  <div class="abs card" id="s7card" style="left:1000px;top:200px;width:800px;height:534px">
-    <img id="s7i0" src="assets/art/cristal-0.png" style="position:absolute;inset:0"><img id="s7i1" src="assets/art/cristal-1.png" style="position:absolute;inset:0"><img id="s7i2" src="assets/art/cristal-2.png" style="position:absolute;inset:0"><img id="s7i3" src="assets/art/cristal-3.png" style="position:absolute;inset:0"><img id="s7i4" src="assets/art/cristal-4.png" style="position:absolute;inset:0"><img id="s7i5" src="assets/art/cristal-5.png" style="position:absolute;inset:0">
-  </div>
-  <div class="abs card" id="s7ui" style="left:1000px;top:770px;width:800px;height:120px;border-radius:var(--r2);padding:22px 30px;background:var(--prune)">
-    <div style="display:flex;justify-content:space-between;color:#fff;font-size:26px;font-weight:600"><span>Pixellisation › Cristallisation</span><span id="s7val" style="color:#FFC93C">3</span></div>
-    <div style="position:relative;height:8px;border-radius:4px;background:#3B1248;margin-top:26px"><div id="s7fill" style="position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--soleil)"></div><div id="s7kn" style="position:absolute;top:-10px;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4)"></div></div>
-  </div>
-</section>
-
-<!-- 8 · Fonctionnalités -->
-<section class="scene light" id="s8">
-  <div class="abs disp" id="s8h" style="left:0;width:1920px;text-align:center;top:92px;font-size:92px">Et tout le reste.</div>
-  <div id="s8grid" class="abs" style="left:0;top:300px;width:1920px;display:grid;grid-template-columns:repeat(3,1fr)">
-    <div class="feat" style="background:#3B1248;color:#fff"><svg viewBox="0 0 100 100" style="position:absolute;right:0;top:0;width:170px;height:170px;transform:rotate(90deg)"><path d="M36 0H100A100 100 0 0 1 0 100V36A36 36 0 0 0 36 0Z" fill="#D3A6E3"/></svg><h3>Palette de commandes</h3><p>Ctrl+K : toute action, tout filtre.</p></div>
-    <div class="feat" style="background:#FFC93C;color:#220A2B"><svg viewBox="0 0 100 100" style="position:absolute;right:0;bottom:0;width:170px;height:170px;transform:rotate(180deg)"><path d="M36 0H100A100 100 0 0 1 0 100V36A36 36 0 0 0 36 0Z" fill="#5E2370"/></svg><h3>Scripts et actions</h3><p>Enregistrez, rejouez.</p></div>
-    <div class="feat" style="background:#F1E4F6;color:#220A2B"><svg viewBox="0 0 100 100" style="position:absolute;right:0;top:0;width:170px;height:170px;transform:rotate(90deg)"><path d="M36 0H100A100 100 0 0 1 0 100V36A36 36 0 0 0 36 0Z" fill="#5E2370"/></svg><h3>Traitement par lot</h3><p>Un filtre sur tout un dossier.</p></div>
-    <div class="feat" style="background:#D3A6E3;color:#220A2B"><svg viewBox="0 0 100 100" style="position:absolute;right:0;bottom:0;width:170px;height:170px;transform:rotate(180deg)"><path d="M36 0H100A100 100 0 0 1 0 100V36A36 36 0 0 0 36 0Z" fill="#3B1248"/></svg><h3>Export en plusieurs tailles</h3><p>Toutes vos résolutions, d'un coup.</p></div>
-    <div class="feat" style="background:#5E2370;color:#fff"><svg viewBox="0 0 100 100" style="position:absolute;right:0;top:0;width:170px;height:170px;transform:rotate(90deg)"><path d="M36 0H100A100 100 0 0 1 0 100V36A36 36 0 0 0 36 0Z" fill="#FFC93C"/></svg><h3>Récupération</h3><p>Votre travail revient après un plantage.</p></div>
-    <div class="feat" style="background:#3B1248;color:#fff"><svg viewBox="0 0 100 100" style="position:absolute;right:0;bottom:0;width:170px;height:170px;transform:rotate(180deg)"><path d="M36 0H100A100 100 0 0 1 0 100V36A36 36 0 0 0 36 0Z" fill="#FF8FA3"/></svg><h3>Français et anglais</h3><p>Et deux thèmes, clair et sombre.</p></div>
-  </div>
-</section>
-
-<!-- 9 · Valeurs -->
-<section class="scene blue" id="s9">
-  <img class="abs" id="s9mur" src="assets/mur.svg" style="left:1320px;top:0;width:4200px;height:1800px">
-  <div class="abs" id="s9lines" style="left:170px;top:190px">
-    <div class="disp" style="font-size:158px;line-height:1.2">100 % local.</div>
-    <div class="disp" style="font-size:158px;line-height:1.2">0 télémétrie.</div>
-    <div class="disp" style="font-size:158px;line-height:1.2">Libre et gratuit.</div>
-  </div>
-</section>
-
-<!-- 10 · Final -->
-<section class="scene night" id="s10">
-  <div class="abs" id="s10icon" style="width:200px;height:200px"><img src="assets/pics-icone-blanc.svg" width="200" height="200"></div>
-  <div class="abs disp" id="s10word" style="font-size:160px;color:#fff;white-space:nowrap">OpenPics</div>
-  <div class="abs" id="s10btn" style="left:0;width:1920px;text-align:center;top:690px"><span style="display:inline-block;background:var(--soleil);color:var(--ink);font:700 46px Onest;padding:26px 48px;border-radius:var(--r2)">open.glsc.fr</span></div>
-  <div class="abs" id="s10by" style="left:0;width:1920px;top:930px;display:flex;justify-content:center;align-items:center;gap:20px;color:#E3CDEB;font-size:30px;font-weight:500">
-    <span>Créé par</span><img src="assets/studioglsc-logo-blanc.svg" height="52">
-  </div>
-</section>
-
-<div id="fade" class="abs" style="inset:0;width:1920px;height:1080px;background:#000;opacity:0;pointer-events:none;z-index:99"></div>
-</div>
-<script src="timeline.js"></script>
-</body>
+<body><div id="scene"></div><script src="assets/ecrans/plan.js"></script><script src="film.js"></script></body>
 </html>

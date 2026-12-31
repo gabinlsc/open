@@ -3059,15 +3059,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "openpics-showcase"
-version = "0.3.0"
-dependencies = [
- "openpics-app",
- "openpics-core",
- "openpics-ops",
-]
-
-[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

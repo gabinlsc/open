@@ -5,9 +5,9 @@ import { mediaSource, runAction, seek, view, zoomTo } from "../actions";
 import type { Clip } from "../gen/Clip";
 import type { Media } from "../gen/Media";
 import type { Sequence } from "../gen/Sequence";
-import { comma, t } from "../i18n";
+import { comma, t, tm } from "../i18n";
 import { live } from "../live";
-import { endOf, expand, extentOf, findClip, keyTime, mediaOf, speedOf, tintOf, tracksOf, valueAt, type Tint } from "../model";
+import { clipsOf, endOf, expand, extentOf, findClip, keyTime, mediaOf, speedOf, tintOf, tracksOf, valueAt, type Tint } from "../model";
 import { head, onHead, playing } from "../playhead";
 import { project, sequence, useStore, type Cargo } from "../store";
 import { SECOND, frameAt, frameLength, short, snapFrame, ticks, timecode, timeOf } from "../time";
@@ -342,7 +342,7 @@ export function Timeline() {
       return start(e, { kind: "move", ids, id: c.id, row, origin: c.start });
     }
     if (part === "fadeStart" || part === "fadeEnd") return start(e, { kind: "fade", id: c.id, edge: part === "fadeStart" ? "start" : "end" });
-    if (part === "gain") {
+    if (part === "gain" && !e.shiftKey) {
       const now = timeAt(e.clientX);
       const near = c.sound.gain.keys.map((k) => ({ t: k.t + c.start - c.lead, v: k.v })).find((k) => Math.abs(k.t - now) < (7 * SECOND) / zoom);
       if (e.ctrlKey) {
@@ -477,9 +477,9 @@ export function Timeline() {
   const marked = seq.markIn !== null || seq.markOut !== null;
   const [ma, mb] = [seq.markIn ?? 0, seq.markOut ?? Math.max(long, seq.markIn ?? 0)];
   return (
-    <section className={`timeline ${expert ? "expert" : "simple"} tool-${tool}`} aria-label={t("Montage")} data-drop="timeline">
+    <section className={`timeline ${expert ? "pro" : "simple"} tool-${tool}`} aria-label={t("Montage")} data-drop="timeline">
       <div ref={scroller} className="tl-scroll" onScroll={measure} onPointerMove={move} onPointerUp={() => void finish(true)} onPointerCancel={() => void finish(false)} onLostPointerCapture={() => void finish(true)}>
-        <div className="tl-in" style={{ width: side + width, gridTemplateColumns: `${side}px ${width}px` }}>
+        <div className="tl-in" style={{ width: side + width, gridTemplateColumns: `${side}px minmax(${width}px, 1fr)` }}>
           <div className="tl-corner" />
           <div className="tl-ruler" style={{ height: RULER }} onPointerDown={onRuler} onContextMenu={(e) => menu(e, "ruler")}>
             <Ruler pps={zoom} from={win.from} to={win.to} seq={seq} />
@@ -518,6 +518,7 @@ export function Timeline() {
                       to={win.to}
                       on={selection.includes(c.id)}
                       last={selection[selection.length - 1] === c.id}
+                      alone={selection.length === 1 || (c.link !== null && selection.length === 2 && clipsOf(seq).filter((x) => x.link === c.link && selection.includes(x.id)).length === 2)}
                       expert={expert}
                       free={!row.track.locked}
                       act={act}
@@ -555,12 +556,13 @@ interface ClipProps {
   to: number;
   on: boolean;
   last: boolean;
+  alone: boolean;
   expert: boolean;
   free: boolean;
   act: Act;
 }
 
-const ClipView = memo(function ClipView({ clip: c, sound, media, tint, video, height, pps, from, to, on, last, expert, free, act }: ClipProps) {
+const ClipView = memo(function ClipView({ clip: c, sound, media, tint, video, height, pps, from, to, on, last, alone, expert, free, act }: ClipProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const missing = useStore((s) => (media ? (s.snapshot?.missing.includes(media.id) ?? false) : false));
   const theme = useStore((s) => s.theme);
@@ -602,8 +604,8 @@ const ClipView = memo(function ClipView({ clip: c, sound, media, tint, video, he
   const badge = c.speed.frozen ? "❄" : c.speed.ramp.length ? "~" : speed !== 1 ? `${Math.round(speed * 100)} %` : "";
   const w = (time: number) => (time * pps) / SECOND;
   const gain = !video && expert && height >= 40 && width > 24;
-  const cls = ["clip", tint, on && "on", last && "last", c.disabled && "off", missing && "missing", c.label !== null && `label-${c.label}`].filter(Boolean).join(" ");
-  const name = c.content.kind === "title" ? c.content.title.text.split("\n")[0] || t("Titre") : c.content.kind === "shape" ? t("Forme") : c.content.kind === "adjustment" ? t("Réglage") : c.content.kind === "solid" ? t("Fond") : c.name;
+  const cls = ["clip", tint, on && "on", last && "last", on && alone && "alone", c.disabled && "off", missing && "missing", c.label !== null && `label-${c.label}`].filter(Boolean).join(" ");
+  const name = c.content.kind === "title" ? c.content.title.text.split("\n")[0] || t("Titre") : c.content.kind === "shape" ? t("Forme") : c.content.kind === "adjustment" ? t("Réglage") : c.content.kind === "solid" ? t("Fond") : c.content.kind === "sequence" ? tm(c.name) : c.name;
   return (
     <div
       className={cls}

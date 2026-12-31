@@ -247,13 +247,15 @@ impl Handles {
         Some(MaskView { mask: m.clone(), points: m.points.clone() })
     }
 
-    /// Point de la rotation, au-dessus du milieu haut.
+    /// Point de la rotation, au-dessus du milieu haut ; en dedans s'il sortirait de la fenêtre.
     fn spin(s: &Scene, b: &Boxed) -> P {
         let [a, c, d, e] = b.corners();
         let (top, low) = (mid(a, c), mid(d, e));
         let len = (top.0 - low.0).hypot(top.1 - low.1).max(1e-6);
         let k = 26.0 * s.dpr / s.k() / len;
-        (top.0 + (top.0 - low.0) * k, top.1 + (top.1 - low.1) * k)
+        let at = |k: f64| (top.0 + (top.0 - low.0) * k, top.1 + (top.1 - low.1) * k);
+        let out = at(k);
+        if s.view.y + out.1 * s.k() < 6.0 * s.dpr { at(-k) } else { out }
     }
 
     fn grip(&mut self, s: &Scene, p: P) -> Option<(Grip, Arc<Clip>, Boxed)> {

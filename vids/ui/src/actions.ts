@@ -1,6 +1,6 @@
 /** Tout ce que l'utilisateur peut faire, sous un nom : menus, raccourcis, boutons et palette passent par ici. */
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { api, type Op } from "./api";
+import { api, type Op, type Snapshot } from "./api";
 import type { Clip } from "./gen/Clip";
 import type { Copied } from "./gen/Copied";
 import type { Mode } from "./gen/Mode";
@@ -11,7 +11,7 @@ import type { Which } from "./gen/Which";
 import { t } from "./i18n";
 import { live } from "./live";
 import { clipsOf, endOf, expand, extentOf, findClip, lengthOf, shownClip } from "./model";
-import { head, playing, setHead } from "./playhead";
+import { head, playing, setHead, setSpeed } from "./playhead";
 import { complain, current, isEmpty, say, selectShown, sequence, useStore, type EditTool, type Space, type UiState } from "./store";
 import { frameAt, frameLength, snapFrame, ticks, timeOf } from "./time";
 
@@ -42,12 +42,17 @@ function fresh() {
 export async function openProject(path: string): Promise<boolean> {
   const snap = await S().run(() => api.open(path));
   if (!snap) return false;
+  opened(snap);
+  return true;
+}
+
+/** Un projet vient d'arriver : du disque ou d'une copie de secours. */
+export function opened(snap: Snapshot): void {
   fresh();
   S().set({ started: true });
   S().apply(snap);
   if (snap.missing.length) S().set({ dialog: { kind: "missing" } });
   fitSoon();
-  return true;
 }
 
 export async function save(as = false): Promise<boolean> {
@@ -134,6 +139,7 @@ export function shuttle(dir: 1 | -1): void {
   const which = monitor();
   const now = playing(which);
   const next = now !== null && Math.sign(now) === dir ? Math.min(8, Math.abs(now) * 2) * dir : dir;
+  setSpeed(which, next);
   void S().run(() => api.play(which, next));
 }
 
@@ -397,7 +403,7 @@ export const fitSoon = () => void setTimeout(fit, 60);
 
 export function goTo(space: Space): void {
   S().set({ space, handle: "transform", mask: null });
-  if (space === "image" || space === "sound") selectShown();
+  if (space === "image" || space === "sound") selectShown(space === "image");
 }
 
 // ─── Registre ───────────────────────────────────────────────────────────────

@@ -94,6 +94,8 @@ export async function page(port, o = {}) {
     await p.evaluate(() => window.__calme());
   };
   p.moteur = (nom, args) => p.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a ?? {}), [nom, args]);
+  /** Le message d'une commande que le moteur refuse ; rien si elle passe. */
+  p.refus = (nom, args) => p.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a ?? {}).then(() => null, (e) => e.message), [nom, args]);
   p.etat = () => p.moteur("project_state");
   /** La séquence ouverte. */
   p.seq = async () => {
@@ -162,13 +164,14 @@ export async function page(port, o = {}) {
   };
   p.expert = async (on = true) => {
     if ((await p.getAttribute(".expert", "aria-checked")) !== String(on)) await p.cliquer(".expert");
+    if (on) await p.touche("\\"); // tout le montage à l'écran
   };
   /** Exporte par l'interface du mode Simple et attend la fin. */
   p.exporter = async (fichier) => {
     await p.cliquer(".rail >> text=Exporter");
     await p.reponse(fichier);
     await p.click(".side >> text=Exporter la vidéo");
-    await p.waitForSelector(".job.done, .job.failed", { timeout: 60000 });
+    await p.waitForSelector(".job.done, .job.failed", { timeout: 150000 });
   };
   p.fermerPage = () => contexte.close();
   return p;

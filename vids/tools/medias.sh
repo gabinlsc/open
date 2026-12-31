@@ -7,7 +7,7 @@ mkdir -p "$d"
 cd "$d"
 f() { ffmpeg -hide_banner -loglevel error -y "$@"; }
 a() { [ -s "$1" ] && return 0; local n="$1"; shift; "$@" "tmp-$n"; mv "tmp-$n" "$n"; }
-H264=(-c:v libx264 -preset veryfast -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv)
+H264=(-c:v libx264 -preset veryfast -pix_fmt yuv420p -vf scale=out_color_matrix=bt709:out_range=tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv)
 AAC=(-c:a aac -b:a 160k)
 
 # Un plan rouge, un vert, un bleu : on sait lequel est à l'écran à la couleur d'un pixel. Bip de 0,1 s à chaque seconde.

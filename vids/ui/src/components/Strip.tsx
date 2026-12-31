@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { ACTIONS, ZOOM, customKeys, fit, keymap, runAction, zoomTo } from "../actions";
-import { t } from "../i18n";
+import { t, tm } from "../i18n";
 import { prettyChord } from "../keys";
 import { current, project, sequence, useStore, type EditTool } from "../store";
 import { Icon, type IconName } from "./Icons";
@@ -95,7 +95,7 @@ export function TimelineBar() {
       <div className="seq-tabs" role="tablist" aria-label={t("Séquences")}>
         {p.sequences.map((q) => (
           <button key={q.id} role="tab" aria-selected={q.id === seq.id} className={q.id === seq.id ? "on" : ""} onClick={() => q.id !== seq.id && void useStore.getState().edit({ op: "open_sequence", id: q.id })} onDoubleClick={() => runAction("sequence.settings")}>
-            {q.name}
+            {tm(q.name)}
           </button>
         ))}
         <button className="tiny" aria-label={t("Nouvelle séquence")} title={t("Nouvelle séquence")} onClick={() => runAction("sequence.new")}>

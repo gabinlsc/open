@@ -1,9 +1,9 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ACTIONS, chosen, customKeys, extOf, keymap, nameOf, runAction, save } from "../actions";
+import { ACTIONS, chosen, customKeys, extOf, keymap, nameOf, opened, runAction, save } from "../actions";
 import { api, type RecoveryDto } from "../api";
 import type { Part } from "../gen/Part";
-import { comma, decimal, t } from "../i18n";
+import { comma, decimal, t, tm } from "../i18n";
 import { chordFromEvent, prettyChord } from "../keys";
 import { findClip } from "../model";
 import { ExportFull } from "../panels/Export";
@@ -167,7 +167,7 @@ const SIZES: [string, number, number][] = [
 ];
 function SequenceForm({ create }: { create: boolean }) {
   const seq = useStore(sequence);
-  const [name, setName] = useState(create ? `${t("Séquence")} ${(useStore.getState().snapshot?.project.sequences.length ?? 0) + 1}` : (seq?.name ?? ""));
+  const [name, setName] = useState(create ? `${t("Séquence")} ${(useStore.getState().snapshot?.project.sequences.length ?? 0) + 1}` : tm(seq?.name ?? ""));
   const [[w, h], setSize] = useState<[number, number]>([seq?.width ?? 1920, seq?.height ?? 1080]);
   const [rate, setRate] = useState(seq?.rate ?? { num: 30, den: 1 });
   const [background, setBackground] = useState(seq?.background || "#000000");
@@ -277,8 +277,7 @@ function Recovery() {
                     .then((s) => {
                       if (!s) return;
                       close();
-                      useStore.getState().set({ started: true });
-                      useStore.getState().apply(s);
+                      opened(s);
                     })
                 }
               >

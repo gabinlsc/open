@@ -49,4 +49,4 @@ export const TITLES: TitleModel[] = [
   { label: "Générique", text: "Réalisation\nPrénom Nom\n\nImage\nPrénom Nom\n\nMerci", title: { size: 5.5, weight: 600, lineHeight: 1.5, tracking: 0, enter: "", leave: "", roll: true }, look: [], length: 10 },
 ];
 
-export const PASSAGES = ["dissolve", "black", "slide_left", "push_left", "zoom", "blur"];
+export const PASSAGES = ["dissolve", "black", "white", "slide_left", "push_left", "zoom", "blur", "circle"];

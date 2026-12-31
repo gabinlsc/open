@@ -153,7 +153,7 @@ export const ENGINE: Record<string, string> = {
   "Incrustation": "Overlay",
   "Obscurcir": "Darken",
   "Éclaircir": "Lighten",
-  "Densité couleur -": "Colour dodge",
+  "Densité couleur −": "Colour dodge",
   "Densité couleur +": "Colour burn",
   "Lumière crue": "Hard light",
   "Lumière tamisée": "Soft light",

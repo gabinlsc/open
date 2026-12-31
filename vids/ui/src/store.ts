@@ -264,10 +264,11 @@ export const isEmpty = (s: UiState) => {
 };
 
 /** Choisit le plan sous la tête de lecture si rien n'est choisi : les réglages ont toujours quelque chose à régler. */
-export function selectShown(): void {
+export function selectShown(image = false): void {
   const s = useStore.getState();
   const seq = sequence(s);
-  if (!seq || current(s)) return;
+  const now = findClip(seq, s.selection[s.selection.length - 1]);
+  if (!seq || (now && (now.video || !image))) return;
   const c = shownClip(seq, head());
   if (c) s.select([c.id]);
 }

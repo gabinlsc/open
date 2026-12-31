@@ -152,6 +152,8 @@ function PassageArt({ id }: { id: string | null }) {
       {id === null && <path className="b" d="M16 3h14v18H16z" />}
       {id === "dissolve" && <path className="b" d="M2 21 30 3v18z" />}
       {id === "black" && <path className="k" d="M12 3h8v18h-8z" />}
+      {id === "white" && <path className="w" d="M12 3h8v18h-8z" />}
+      {id === "circle" && <circle className="b" cx={16} cy={12} r={7} />}
       {id === "slide_left" && <path className="b" d="M12 6h18v12H12z" />}
       {id === "push_left" && <path className="b" d="M20 3h10v18H20zM16 3h2v18h-2z" />}
       {id === "zoom" && <path className="b" d="M10 8h12v8H10z" />}
@@ -426,7 +428,7 @@ export function Models() {
                 style={{
                   fontWeight: m.title.weight,
                   fontStyle: m.title.italic ? "italic" : undefined,
-                  fontSize: Math.min(23, (m.title.size ?? 9) * 1.75),
+                  fontSize: Math.min(m.text.length > 14 ? 14 : 22, (m.title.size ?? 9) * 1.75),
                   letterSpacing: `${(m.title.tracking ?? -20) / 1000}em`,
                   background: m.title.back,
                   color: m.title.back ? m.title.color : undefined,

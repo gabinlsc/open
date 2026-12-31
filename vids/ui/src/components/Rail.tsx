@@ -19,7 +19,7 @@ export function Rail() {
       {SPACES.map((s) => (
         <button key={s.id} className={space === s.id ? "space on" : "space"} aria-current={space === s.id ? "page" : undefined} onClick={() => goTo(s.id)}>
           <Icon name={s.icon} size={24} />
-          <span>{t(s.label)}</span>
+          <span>{t(s.label, "espace")}</span>
         </button>
       ))}
     </nav>

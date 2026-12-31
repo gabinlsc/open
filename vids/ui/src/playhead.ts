@@ -46,6 +46,12 @@ export function head(which: Which = "program"): number {
   return h.t + Math.min(0.1, (performance.now() - h.at) / 1000) * h.speed * SECOND;
 }
 
+/** Vitesse demandée, sans attendre le moteur : deux appuis rapprochés sur L doublent bien la vitesse. */
+export function setSpeed(which: Which, speed: number): void {
+  heads[which] = { t: head(which), speed, at: performance.now() };
+  wake();
+}
+
 export const playing = (which: Which = "program") => heads[which].speed;
 export const lastTick = () => last;
 

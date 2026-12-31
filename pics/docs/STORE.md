@@ -16,6 +16,8 @@ Microsoft y signe l'application gratuitement : ceux qui l'installent depuis le S
 
 Le Store refuse un numéro qui commence par 0. Le paquet a donc une unité d'avance : 0.3.0 y devient 1.3.0, et 1.0.0 deviendra 2.0.0.
 
+Au kit de certification, tout passe sauf un contrôle facultatif, « Blocked executables » : il cherche des noms comme « cmd » dans le programme et ne concerne que Windows en mode S. Le bilan reste « PASS ».
+
 ## Réponses au formulaire
 
 | Champ | Réponse |

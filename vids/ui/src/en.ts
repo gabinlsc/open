@@ -162,6 +162,8 @@ export const ENGINE: Record<string, string> = {
   "Hautes lumières, lumière": "Highlights, light",
   "Hautes lumières, vert ou magenta": "Highlights, green or magenta",
   "Tons moyens": "Midtones",
+  "Moyens": "Mids",
+  "Clairs": "Highs",
   "Tons moyens, bleu ou jaune": "Midtones, blue or yellow",
   "Tons moyens, lumière": "Midtones, light",
   "Tons moyens, vert ou magenta": "Midtones, green or magenta",

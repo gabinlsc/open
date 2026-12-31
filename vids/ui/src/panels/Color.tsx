@@ -44,8 +44,8 @@ export function setData(owner: Owner, kind: string, data: Record<string, string>
 
 const WHEELS: [string, string][] = [
   ["lift", "Ombres"],
-  ["gamma", "Tons moyens"],
-  ["gain", "Hautes lumières"],
+  ["gamma", "Moyens"],
+  ["gain", "Clairs"],
 ];
 
 /** Trois roues : ombres, tons moyens, hautes lumières. On tire le point vers une couleur ; l'anneau règle la lumière. */

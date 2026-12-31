@@ -520,7 +520,7 @@ export function nudge(frames: number): void {
 
 export const ZOOM = { min: 0.5, max: 4000 };
 /** Largeur visible de la timeline, tenue à jour par elle. */
-export const view = { width: 1000, scrollTo: null as ((px: number) => void) | null };
+export const view = { width: 1000, scrollTo: null as ((px: number) => void) | null, wanted: false };
 
 export function zoomTo(pps: number): void {
   S().set({ zoom: Math.min(ZOOM.max, Math.max(ZOOM.min, pps)) });
@@ -531,8 +531,17 @@ export function fit(): void {
   if (long > 0) zoomTo(Math.min(240, (view.width - 48) / (long / ticks(1))));
   view.scrollTo?.(0);
 }
-/** Quand la timeline sera à l'écran. */
-export const fitSoon = () => void setTimeout(fit, 60);
+/** Tout montrer dès que le montage et la timeline sont là : l'un ou l'autre peut arriver en second. */
+export function fitSoon(): void {
+  view.wanted = true;
+  setTimeout(fitWanted, 60);
+}
+export function fitWanted(): void {
+  const q = seq();
+  if (!view.wanted || !view.scrollTo || !q || extentOf(q) === 0) return;
+  view.wanted = false;
+  fit();
+}
 
 // ─── Espaces ────────────────────────────────────────────────────────────────
 

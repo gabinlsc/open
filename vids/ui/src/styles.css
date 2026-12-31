@@ -400,7 +400,7 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
 .dock .screen { margin: 6px 6px 2px; }
 .screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .transport { flex: none; padding: 0 12px 8px; }
-.transport-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.transport-row { display: grid; grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr); align-items: center; gap: 8px; }
 .transport-side, .transport-mid { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .transport-side.right { justify-content: flex-end; }
 .transport select { flex: none; max-width: 104px; padding: 2px 4px; border-color: transparent; background: none; font-size: 13px; }
@@ -753,7 +753,7 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
 
 /* Moniteur étroit : l'essentiel reste, le reste est dans les menus. */
 .transport { container-type: inline-size; }
-@container (max-width: 680px) { .transport-side.right select:last-of-type, .transport-side.right .length { display: none; } }
+@container (max-width: 700px) { .transport-side.right select:last-of-type, .transport-side.right .length { display: none; } }
 @container (max-width: 520px) { .transport-side.right { display: none; } }
 .listen { display: grid; gap: 10px; }
 .listen p { margin: 4px 0; }

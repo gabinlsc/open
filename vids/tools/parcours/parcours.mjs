@@ -907,7 +907,7 @@ const parcours = {
     // Un générique défile de bas en haut.
     await p.cliquer('.side >> text="Titres"');
     await p.aller_a(0);
-    await p.moteur("edit_apply", { op: { op: "remove", ids: [titre.id], ripple: false } }).catch(() => undefined);
+    await p.moteur("edit_apply", { op: { op: "delete", ids: [titre.id], ripple: false } }).catch(() => undefined);
     await p.touche("Escape");
     await p.cliquer(".model >> text=Générique");
     titre = (await clips()).find((k) => k.content.kind === "title" && k.content.title.roll);

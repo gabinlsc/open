@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, type Op } from "../api";
 import { keys, onCargo } from "../cargo";
-import { mediaSource, sequenceSource, runAction, seek, view, zoomTo } from "../actions";
+import { fitWanted, mediaSource, sequenceSource, runAction, seek, view, zoomTo } from "../actions";
 import type { Clip } from "../gen/Clip";
 import type { Media } from "../gen/Media";
 import type { Sequence } from "../gen/Sequence";
@@ -96,6 +96,7 @@ export function Timeline() {
       view.scrollTo = null;
     };
   }, [measure]);
+  useEffect(fitWanted, [long, measure]);
 
   // En changeant d'échelle, ce qu'on regarde reste en place : la souris, sinon la tête de lecture, sinon le milieu.
   const before = useRef(zoom);

@@ -1,6 +1,7 @@
 // Remplit la page de téléchargement d'un module depuis son releases.json (déposé par le script de déploiement).
 // La liste dit de quel module il s'agit : <ul id="downloads" data-module="vids">. Sans rien : Pics.
-// Sans JavaScript ou sans ce fichier, la page garde son lien vers les versions publiées sur GitHub.
+// Sans JavaScript ou sans ce fichier, la page reste comme elle est écrite : un lien vers GitHub pour Pics,
+// « bientôt » pour un module encore jamais publié.
 (function () {
   var liste = document.getElementById("downloads");
   if (!liste) return;
@@ -44,6 +45,9 @@
         }
       });
       document.getElementById("sums-wrap").hidden = false;
+      // Vids : rien à télécharger avant la première version, la page l'annonce seulement.
+      document.querySelectorAll("[data-avant]").forEach(function (e) { e.hidden = true; });
+      document.querySelectorAll("[data-publie]").forEach(function (e) { e.hidden = false; });
     })
-    .catch(function () { /* releases.json absent : le lien vers GitHub reste affiché */ });
+    .catch(function () { /* releases.json absent : la page reste comme elle est écrite */ });
 })();

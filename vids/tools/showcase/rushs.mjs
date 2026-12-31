@@ -28,7 +28,7 @@ for (const [nom, scene, w, h, duree, debut] of PLANS.filter((p) => !seule || p[1
     writeFileSync(path.join(out, `${scene}.jpg`), await image(Number(instant)));
   } else {
     // Le son : un souffle de vent ou de vagues, fabriqué lui aussi.
-    const souffle = `anoisesrc=color=brown:amplitude=0.35:sample_rate=48000:duration=${duree},highpass=f=90,lowpass=f=900,tremolo=f=0.18:d=0.6,volume=0.5,aformat=channel_layouts=stereo`;
+    const souffle = `anoisesrc=color=brown:amplitude=0.35:sample_rate=48000:duration=${duree},highpass=f=90,lowpass=f=900,tremolo=f=0.18:d=0.6,volume=2.2,aformat=channel_layouts=stereo`;
     const f = spawn("ffmpeg", ["-v", "error", "-y", "-f", "image2pipe", "-framerate", "30", "-c:v", "mjpeg", "-i", "-", "-f", "lavfi", "-i", souffle, "-vf", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-g", "30", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", path.join(out, nom)], { env, stdio: ["pipe", "inherit", "inherit"] });
     const fini = new Promise((ok, non) => f.on("close", (code) => (code ? non(new Error(`ffmpeg : ${code}`)) : ok())));
     for (let i = 0; i < duree * 30; i++) if (!f.stdin.write(await image(debut + i / 30))) await new Promise((r) => f.stdin.once("drain", r));

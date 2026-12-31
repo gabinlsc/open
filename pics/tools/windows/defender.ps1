@@ -34,7 +34,7 @@ if ($r.Code -ne 2 -and -not (Get-MpThreatDetection)) { Write-Host $r.Sortie; thr
 Write-Host "Témoin repéré : l'analyse fonctionne."
 
 $mauvais = 0
-$fichiers = @(Get-ChildItem $Dossier -Recurse -File -Include *.exe, *.msi, *.zip, *.dll)
+$fichiers = @(Get-ChildItem $Dossier -Recurse -File -Include *.exe, *.msi, *.zip, *.dll, *.msix)
 if (-not $fichiers) { throw "Rien à analyser dans $Dossier." }
 foreach ($f in $fichiers) {
   # Comme un fichier téléchargé : Defender est plus méfiant avec ceux-là.

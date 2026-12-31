@@ -5,6 +5,8 @@
 mod windows;
 #[cfg(windows)]
 pub use windows::Canvas;
+#[cfg(all(windows, not(feature = "bench")))]
+pub use windows::missing_webview;
 
 #[cfg(all(not(windows), feature = "bench"))]
 mod headless;

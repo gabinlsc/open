@@ -443,6 +443,10 @@ fn commands(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
 
 #[cfg(not(feature = "bench"))]
 pub fn run() {
+    #[cfg(all(windows, not(feature = "bench")))]
+    if tauri::webview_version().is_err() {
+        return native::missing_webview();
+    }
     let result =
         commands(tauri::Builder::default().plugin(tauri_plugin_dialog::init())).build(tauri::generate_context!());
 

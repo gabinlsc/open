@@ -24,7 +24,7 @@ default = ["shell", "onnx"]
 # de session se teste sur n'importe quelle plateforme (`--no-default-features`).
 onnx = ["openpics-ai/onnx"]
 shell = ["tauri/default", "dep:arboard", "dep:tauri", "dep:tauri-plugin-dialog", "dep:openpics-gpu", "dep:raw-window-handle", "dep:windows-sys"]
-# La même coque sans fenêtre, pour le banc d'essai (`tools/banc`). Exclut `shell`.
+# La même coque sans fenêtre, pour le banc d'essai (`tools/parcours`). Exclut `shell`.
 bench = ["tauri/test", "dep:tauri", "dep:tauri-plugin-dialog", "dep:openpics-gpu"]
 
 [dependencies]

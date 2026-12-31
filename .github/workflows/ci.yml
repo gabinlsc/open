@@ -187,7 +187,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: pics/ui/package-lock.json
-      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 fonts-dejavu-core
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 fonts-dejavu-core libwebkit2gtk-4.1-dev
       - run: npm ci && npm run build
         working-directory: pics/ui
       - run: cargo build -p openpics-app --example banc --no-default-features --features bench,onnx

@@ -23,7 +23,14 @@ import type { StyleDto } from "./gen/StyleDto";
 import type { Snapshot } from "./gen/Snapshot";
 import type { ThemeChoice } from "./gen/ThemeChoice";
 import type { TransformDto } from "./gen/TransformDto";
+import type { AlignTo } from "./gen/AlignTo";
 import type { ArtboardDto } from "./gen/ArtboardDto";
+import type { CanvasEvent } from "./gen/CanvasEvent";
+import type { CropDto } from "./gen/CropDto";
+import type { DropPlace } from "./gen/DropPlace";
+import type { ExportDto } from "./gen/ExportDto";
+import type { FrameDto } from "./gen/FrameDto";
+import type { RecentDto } from "./gen/RecentDto";
 import type { BatchReport } from "./gen/BatchReport";
 import type { RecoveryDto } from "./gen/RecoveryDto";
 import type { ModelDto } from "./gen/ModelDto";
@@ -32,7 +39,7 @@ import type { TextDto } from "./gen/TextDto";
 import type { Tool } from "./gen/Tool";
 import type { ToolOptionsDto } from "./gen/ToolOptionsDto";
 
-export type { ArtboardDto, BatchReport, RecoveryDto, ModelDto, ShapeDto, TextDto, FilterInfoDto, AdjustmentDto, AppStatus, ApiError, AxisDto, BlendInfo, CursorEvent, ImageOp, KeymapDto, LayerDto, LayerPropsDto, PaintOptionsDto, SettingsDto, Snapshot, StyleDto, ThemeChoice, Tool, ToolOptionsDto, TransformDto, ResolvedTheme };
+export type { OpenResult, AlignTo, CanvasEvent, CropDto, DropPlace, ExportDto, FrameDto, RecentDto, ArtboardDto, BatchReport, RecoveryDto, ModelDto, ShapeDto, TextDto, FilterInfoDto, AdjustmentDto, AppStatus, ApiError, AxisDto, BlendInfo, CursorEvent, ImageOp, KeymapDto, LayerDto, LayerPropsDto, PaintOptionsDto, SettingsDto, Snapshot, StyleDto, ThemeChoice, Tool, ToolOptionsDto, TransformDto, ResolvedTheme };
 
 /** Erreur typée côté TS : `code` est stable, `message` est affichable tel quel. */
 export class CommandError extends Error {
@@ -153,6 +160,52 @@ export const api = {
   setPaintOptions: (options: PaintOptionsDto) => call<Snapshot>("paint_options_set", { options }),
   setPanModifier: (held: boolean) => call<void>("pan_modifier_set", { held }),
   setTheme: (choice: ThemeChoice, resolved: ResolvedTheme) => call<void>("theme_set", { choice, resolved }),
+  textPreview: (id: number, text: TextDto) => call<Snapshot>("text_preview", { id, text }),
+  layerPreviewProps: (id: number, props: LayerPropsDto) => call<Snapshot>("layer_preview_props", { id, props }),
+  textInsert: (text: string) => call<Snapshot>("text_insert", { text }),
+  shapeInsert: (shape: Tool) => call<Snapshot>("shape_insert", { shape }),
+  layerNudge: (dx: number, dy: number) => call<Snapshot>("layer_nudge", { dx, dy }),
+  layerSetFrame: (frame: FrameDto) => call<Snapshot>("layer_set_frame", { frame }),
+  layerAlign: (to: AlignTo) => call<Snapshot>("layer_align", { to }),
+  layerDrop: (id: number, target: number, place: DropPlace) => call<Snapshot>("layer_drop", { id, target, place }),
+  layerDuplicate: (id: number) => call<Snapshot>("layer_duplicate", { id }),
+  layerMergeDown: (id: number) => call<Snapshot>("layer_merge_down", { id }),
+  layersFlatten: () => call<Snapshot>("layers_flatten"),
+  backgroundAdd: (color: string) => call<Snapshot>("background_add", { color }),
+  selectionToLayer: (cut: boolean) => call<Snapshot>("selection_to_layer", { cut }),
+  selectionClear: () => call<Snapshot>("selection_clear"),
+  selectionFill: (color: string) => call<Snapshot>("selection_fill", { color }),
+  selectionToMask: () => call<Snapshot>("selection_to_mask"),
+  copy: () => call<Snapshot>("edit_copy"),
+  cut: () => call<Snapshot>("edit_cut"),
+  paste: () => call<OpenResult>("edit_paste"),
+  placeFiles: (paths: string[]) => call<OpenResult>("place_files", { paths }),
+  cropSet: (ratio: number | null, angle: number) => call<Snapshot>("crop_set", { ratio, angle }),
+  cropApply: () => call<Snapshot>("crop_apply"),
+  cropToSelection: () => call<Snapshot>("crop_to_selection"),
+  imageRotate: (clockwise: boolean) => call<Snapshot>("image_rotate", { clockwise }),
+  imageFlip: (horizontal: boolean) => call<Snapshot>("image_flip", { horizontal }),
+  canvasResize: (width: number, height: number, anchor: number) => call<Snapshot>("canvas_resize", { width, height, anchor }),
+  retouchPreview: (param: string, value: number) => call<Snapshot>("retouch_preview", { param, value }),
+  adjustmentPreview: (id: number, param: string, value: number) => call<Snapshot>("adjustment_preview", { id, param, value }),
+  adjustCommit: () => call<Snapshot>("adjust_commit"),
+  adjustCancel: () => call<Snapshot>("adjust_cancel"),
+  retouchAuto: () => call<Snapshot>("retouch_auto"),
+  retouchReset: () => call<Snapshot>("retouch_reset"),
+  lookSet: (id: string | null) => call<Snapshot>("look_set", { id }),
+  layerThumb: (id: number, side: number) => call<ArrayBuffer>("layer_thumb", { id, side }),
+  filterThumb: (id: string, side: number) => call<ArrayBuffer>("filter_thumb", { id, side }),
+  lookThumb: (id: string | null, side: number) => call<ArrayBuffer>("look_thumb", { id, side }),
+  histogram: () => call<number[]>("histogram"),
+  exportEstimate: (options: ExportDto) => call<number>("export_estimate", { options }),
+  exportWrite: (options: ExportDto, path: string) => call<number>("export_write", { options, path }),
+  hasTransparency: () => call<boolean>("has_transparency"),
+  historyGoto: (position: number) => call<Snapshot>("history_goto", { position }),
+  recents: () => call<RecentDto[]>("recents_list"),
+  recentThumb: (path: string) => call<ArrayBuffer>("recent_thumb", { path }),
+  recentsClear: (path: string | null) => call<RecentDto[]>("recents_clear", { path }),
+  quit: () => call<void>("app_quit"),
+  expertSet: (on: boolean) => call<void>("expert_set", { on }),
   keymap: () => call<KeymapDto>("keymap_get"),
   keymapSet: (action: string, chords: string[]) => call<KeymapDto>("keymap_set", { action, chords }),
   keymapReset: () => call<KeymapDto>("keymap_reset"),
@@ -163,6 +216,10 @@ export interface Events {
   onCursor(cb: (c: CursorEvent) => void): Promise<UnlistenFn>;
   onGpuError(cb: (message: string) => void): Promise<UnlistenFn>;
   onOpenFailed(cb: (messages: string[]) => void): Promise<UnlistenFn>;
+  onQuit(cb: () => void): Promise<UnlistenFn>;
+  onDropped(cb: (paths: string[]) => void): Promise<UnlistenFn>;
+  onToolError(cb: (e: ApiError) => void): Promise<UnlistenFn>;
+  onCanvas(cb: (e: CanvasEvent) => void): Promise<UnlistenFn>;
 }
 
 export const events: Events = {
@@ -170,4 +227,8 @@ export const events: Events = {
   onCursor: (cb) => listen<CursorEvent>("cursor:moved", (e) => cb(e.payload)),
   onGpuError: (cb) => listen<string>("gpu:error", (e) => cb(e.payload)),
   onOpenFailed: (cb) => listen<string[]>("open:failed", (e) => cb(e.payload)),
+  onQuit: (cb) => listen("app:quit", () => cb()),
+  onDropped: (cb) => listen<string[]>("files:dropped", (e) => cb(e.payload)),
+  onToolError: (cb) => listen<ApiError>("tool:error", (e) => cb(e.payload)),
+  onCanvas: (cb) => listen<CanvasEvent>("canvas:event", (e) => cb(e.payload)),
 };

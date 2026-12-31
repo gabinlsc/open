@@ -3,6 +3,8 @@
 //! Tout ici est indépendant de Tauri et du GPU afin d'être testé sur toute plateforme ; la coque
 //! (commandes IPC, fenêtre native, rendu) ne fait que traduire des entrées en appels à `Session`.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use openpics_core::commands::{
@@ -42,16 +44,26 @@ struct DocEntry {
 
 mod ai;
 mod artboards;
+mod compose;
+mod crop;
 mod filters;
 mod image;
 mod paint;
+mod place;
+mod quick;
 mod recover;
 mod script;
 mod tools;
 mod vector;
+pub use compose::read_placeable;
+pub use place::CursorHint;
+pub use quick::ExportJob;
+pub use recover::AutosaveJob;
 pub use tools::Pointer;
 
 pub struct Session {
+    /// Nombre d'états envoyés à l'interface.
+    seq: std::cell::Cell<u64>,
     docs: Vec<DocEntry>,
     active: Option<DocId>,
     next_doc_id: u64,
@@ -78,13 +90,35 @@ pub struct Session {
     clone_offset: Option<(f32, f32)>,
     selection_preview: Option<TileGrid>,
     pub pan_modifier: bool,
+    /// Mode Expert : un outil reste choisi après usage et la molette fait défiler. En mode Simple, texte et formes
+    /// rendent la main à « Déplacer » et la molette zoome, comme dans une visionneuse.
+    pub expert: bool,
+    /// Taille d'un pixel d'interface en pixels d'écran (réglage d'affichage de Windows).
+    ui_scale: f64,
+    /// Dernière position connue de la souris sur l'image, pour le cercle du pinceau.
+    hover: Option<(f64, f64)>,
+    /// Alt + glisser : on prend une couleur.
+    picking: bool,
+    move_drag: Option<place::MoveDrag>,
+    nudge: Option<place::Nudge>,
+    /// Cadre du calque actif, valable pour (document, révision, calque).
+    frame_cache: RefCell<Option<FrameCache>>,
+    crop: Option<crop::Crop>,
+    clip: Option<compose::Clip>,
+    adjust_preview: Option<quick::AdjustPreview>,
+    layer_draft: Option<quick::LayerDraft>,
+    seen: RefCell<HashMap<(u64, u64), quick::Seen>>,
     preview_guide: Option<(Axis, f64)>,
     untitled: u32,
     recording: Option<Vec<String>>,
     models_dir: Option<PathBuf>,
     recovery_dir: Option<PathBuf>,
     recovery_tag: String,
+    /// Révision de la dernière copie de récupération, par document.
+    autosaved: HashMap<u64, u64>,
 }
+
+type FrameCache = ((DocId, u64, LayerId), Option<place::Quad>);
 
 /// Ce dont le rendu a besoin, copié sous le verrou puis utilisé sans lui.
 pub struct RenderState {
@@ -97,6 +131,7 @@ pub struct RenderState {
     pub selection: Option<TileGrid>,
     /// Tracé, points et poignées de la forme active (outil Sélection directe).
     pub overlay: Option<openpics_core::EditOverlay>,
+    pub scale: f64,
 }
 
 impl Session {
@@ -109,7 +144,7 @@ impl Session {
             settings,
             theme: ResolvedTheme::Light,
             keymap,
-            tool: Tool::Hand,
+            tool: Tool::Move,
             tool_options: crate::dto::ToolOptionsDto::default(),
             drag: None,
             paint: crate::dto::PaintOptionsDto::default(),
@@ -125,11 +160,25 @@ impl Session {
             clone_offset: None,
             selection_preview: None,
             pan_modifier: false,
+            expert: true,
+            seq: std::cell::Cell::new(0),
+            ui_scale: 1.0,
+            hover: None,
+            picking: false,
+            move_drag: None,
+            nudge: None,
+            frame_cache: RefCell::new(None),
+            crop: None,
+            clip: None,
+            adjust_preview: None,
+            layer_draft: None,
+            seen: RefCell::new(HashMap::new()),
             preview_guide: None,
             untitled: 0,
             recording: None,
             models_dir: None,
             recovery_dir: None,
+            autosaved: HashMap::new(),
             // Distingue les copies de cette exécution de celles d'un plantage précédent (les identifiants de
             // document repartent de 1 à chaque lancement).
             recovery_tag: format!(
@@ -162,12 +211,15 @@ impl Session {
     // ---- documents --------------------------------------------------------------------------
 
     fn insert(&mut self, doc: Document) -> DocId {
+        self.filter_cancel();
+        self.tool_cancel();
         let id = doc.id;
         let active_layer = doc.layers.last().map(|l| l.id);
         self.docs.push(DocEntry { doc, viewport: Viewport::default(), fitted: false, active_layer });
         self.active = Some(id);
         self.preview_guide = None;
         self.ensure_fitted();
+        self.crop_sync();
         id
     }
 
@@ -191,14 +243,25 @@ impl Session {
 
     /// Ouvre un fichier. Un `.ocv` déjà ouvert est simplement réactivé.
     pub fn open_path(&mut self, path: &Path) -> Result<DocId, SessionError> {
+        match self.open_begin(path)? {
+            Ok(existing) => Ok(existing),
+            Err(id) => Ok(self.open_finish(openpics_io::open(path, id)?)),
+        }
+    }
+
+    /// Première moitié d'une ouverture : `Ok` si le fichier est déjà ouvert (il est réactivé), sinon `Err` avec le
+    /// numéro à donner au document. Le décodage, long, se fait alors sans tenir la session.
+    pub fn open_begin(&mut self, path: &Path) -> Result<Result<DocId, DocId>, SessionError> {
         if let Some(existing) = self.docs.iter().find(|e| e.doc.path.as_deref() == Some(path)) {
             let id = existing.doc.id;
             self.activate(id.0)?;
-            return Ok(id);
+            return Ok(Ok(id));
         }
-        let id = self.alloc_doc_id();
-        let doc = openpics_io::open(path, id)?;
-        Ok(self.insert(doc))
+        Ok(Err(self.alloc_doc_id()))
+    }
+
+    pub fn open_finish(&mut self, doc: Document) -> DocId {
+        self.insert(doc)
     }
 
     pub fn activate(&mut self, id: u64) -> Result<(), SessionError> {
@@ -206,10 +269,11 @@ impl Session {
         if !self.docs.iter().any(|e| e.doc.id.0 == id) {
             return Err(SessionError::DocumentNotFound(id));
         }
+        self.tool_cancel();
         self.active = Some(DocId(id));
         self.preview_guide = None;
-        self.tool_cancel();
         self.ensure_fitted();
+        self.crop_sync();
         Ok(())
     }
 
@@ -217,12 +281,28 @@ impl Session {
     pub fn close(&mut self, id: u64) -> Result<(), SessionError> {
         self.filter_cancel();
         let idx = self.docs.iter().position(|e| e.doc.id.0 == id).ok_or(SessionError::DocumentNotFound(id))?;
+        self.tool_cancel();
         let removed = self.docs.remove(idx);
+        self.forget_thumbs(id);
         self.drop_recovery(removed.doc.id.0);
         if self.active == Some(DocId(id)) {
             self.active = self.docs.get(idx.saturating_sub(1)).map(|e| e.doc.id);
             self.preview_guide = None;
             self.ensure_fitted();
+            self.crop_sync();
+        }
+        Ok(())
+    }
+
+    /// Du travail serait perdu en quittant maintenant.
+    pub fn has_unsaved(&self) -> bool {
+        self.docs.iter().any(|e| e.doc.is_dirty())
+    }
+
+    /// Ferme tout, et efface les copies de récupération : la personne a choisi de ne pas garder.
+    pub fn close_all(&mut self) -> Result<(), SessionError> {
+        while let Some(e) = self.docs.last() {
+            self.close(e.doc.id.0)?;
         }
         Ok(())
     }
@@ -255,16 +335,23 @@ impl Session {
         self.canvas
     }
 
-    /// Redimensionnement de la zone de canvas. Le centre de la vue reste en place, sinon le
-    /// document dériverait vers un coin à chaque agrandissement de la fenêtre.
+    /// Redimensionnement de la zone de canvas. Une image vue en entier le reste. Sinon, le centre de la vue
+    /// reste en place : le document dériverait vers un coin à chaque agrandissement de la fenêtre.
     pub fn set_canvas(&mut self, width: u32, height: u32) {
         let old = self.canvas;
-        self.canvas = Size::new(width, height);
+        let new = Size::new(width, height);
+        self.canvas = new;
         if old.width > 0 && old.height > 0 && width > 0 && height > 0 {
             let (dx, dy) =
                 ((f64::from(width) - f64::from(old.width)) / 2.0, (f64::from(height) - f64::from(old.height)) / 2.0);
             for e in &mut self.docs {
-                e.viewport.pan_by(dx, dy);
+                let mut whole = e.viewport;
+                whole.fit(e.doc.size(), old, FIT_MARGIN_PX);
+                if e.fitted && whole == e.viewport {
+                    e.viewport.fit(e.doc.size(), new, FIT_MARGIN_PX);
+                } else {
+                    e.viewport.pan_by(dx, dy);
+                }
             }
         }
         self.ensure_fitted();
@@ -348,7 +435,7 @@ impl Session {
         if !notches.is_finite() {
             return Ok(());
         }
-        if ctrl {
+        if ctrl != (!self.expert && !shift) {
             let z = self.entry()?.viewport.zoom;
             self.zoom_to(z * WHEEL_ZOOM_BASE.powf(notches), Some(at))
         } else if shift {
@@ -415,12 +502,59 @@ impl Session {
 
     pub fn undo(&mut self) -> Result<bool, SessionError> {
         self.filter_cancel();
-        Ok(self.entry_mut()?.doc.undo()?)
+        // Un tracé en cours se défait point par point avant de toucher à l'historique.
+        if self.undo_point()? {
+            return Ok(true);
+        }
+        self.tool_cancel();
+        self.history_step(Document::undo)
     }
 
     pub fn redo(&mut self) -> Result<bool, SessionError> {
         self.filter_cancel();
-        Ok(self.entry_mut()?.doc.redo()?)
+        self.tool_cancel();
+        self.history_step(Document::redo)
+    }
+
+    /// Annuler ou rétablir, en ramenant au calque concerné et à l'écran ce qui a changé de taille.
+    fn history_step(
+        &mut self,
+        step: impl Fn(&mut Document) -> Result<bool, openpics_core::CoreError>,
+    ) -> Result<bool, SessionError> {
+        let e = self.entry_mut()?;
+        let size = e.doc.size();
+        let known: Vec<LayerId> = e.doc.layers.iter().map(|l| l.id).collect();
+        let done = step(&mut e.doc)?;
+        // Un calque qui revient redevient actif : c'est lui qu'on attendait.
+        if let Some(back) = e.doc.layers.iter().rev().find(|l| !known.contains(&l.id)) {
+            e.active_layer = Some(back.id);
+        }
+        if e.active_layer.is_none_or(|a| e.doc.layer(a).is_err()) {
+            e.active_layer = e.doc.layers.last().map(|l| l.id);
+        }
+        if e.doc.size() != size {
+            e.fitted = false;
+            self.ensure_fitted();
+        }
+        self.crop_sync();
+        Ok(done)
+    }
+
+    /// Va directement à un état de l'historique (0 = avant tout changement).
+    pub fn history_goto(&mut self, position: usize) -> Result<(), SessionError> {
+        self.filter_cancel();
+        self.tool_cancel();
+        loop {
+            let now = self.entry()?.doc.history().entries().1;
+            let moved = match now.cmp(&position) {
+                std::cmp::Ordering::Greater => self.history_step(Document::undo)?,
+                std::cmp::Ordering::Less => self.history_step(Document::redo)?,
+                std::cmp::Ordering::Equal => return Ok(()),
+            };
+            if !moved {
+                return Ok(());
+            }
+        }
     }
 
     pub fn apply_op(&mut self, image_op: ImageOp) -> Result<bool, SessionError> {
@@ -429,9 +563,19 @@ impl Session {
             ImageOp::FlipVertical => Op::FlipVertical,
             ImageOp::Invert => Op::Invert,
         };
+        self.filter_cancel();
         let entry = self.entry_mut()?;
         let layer =
             entry.active_layer.ok_or_else(|| SessionError::InvalidArgument("aucun calque sélectionné".into()))?;
+        // Un texte, une forme, un groupe ou une image posée se retournent sans perdre leur nature.
+        if image_op != ImageOp::Invert && entry.doc.selection.is_none() && !entry.doc.layer(layer)?.is_raster() {
+            let s = entry.doc.size();
+            let (cx, cy) = (f64::from(s.width) / 2.0, f64::from(s.height) / 2.0);
+            let (sx, sy) = if image_op == ImageOp::FlipHorizontal { (-1.0, 1.0) } else { (1.0, -1.0) };
+            use openpics_ops::place::{about, scaling};
+            self.place_active(op.label(), &about(&scaling(sx, sy), cx, cy))?;
+            return Ok(true);
+        }
         let changed = openpics_ops::apply_to_layer(&mut entry.doc, layer, op)?;
         self.record(script::Step::Op(image_op));
         Ok(changed)
@@ -560,6 +704,18 @@ impl Session {
         Ok(())
     }
 
+    /// Même chose en direct, pendant qu'on glisse un curseur.
+    pub fn layer_preview_props(&mut self, id: u64, props: &LayerPropsDto) -> Result<(), SessionError> {
+        let current = self.entry()?.doc.layer(LayerId(id))?.props();
+        let next = props
+            .apply_to(&current)
+            .ok_or_else(|| SessionError::InvalidArgument(format!("mode de fusion inconnu : {}", props.blend)))?;
+        if next == current || next.name.is_empty() {
+            return Ok(());
+        }
+        self.draft(LayerId(id), describe_change(&current, &next), |l| l.set_props(&next))
+    }
+
     pub fn layer_set_styles(&mut self, id: u64, styles: &[StyleDto]) -> Result<(), SessionError> {
         const MAX_STYLES: usize = 16;
         if styles.len() > MAX_STYLES {
@@ -590,14 +746,17 @@ impl Session {
         if !ok(t.rotation_deg, -360.0, 360.0) || !ok(t.translate_x, -1e5, 1e5) || !ok(t.translate_y, -1e5, 1e5) {
             return Err(SessionError::InvalidArgument("rotation ou déplacement hors limites".into()));
         }
-        let e = self.entry_mut()?;
-        let layer = e.active_layer.ok_or_else(|| SessionError::InvalidArgument("aucun calque sélectionné".into()))?;
-        let size = e.doc.size();
+        let size = self.entry()?.doc.size();
+        self.active_layer_id()?;
         let (cx, cy) = (f64::from(size.width) / 2.0, f64::from(size.height) / 2.0);
         let m = Matrix3::translate(t.translate_x, t.translate_y)
             .then_after(&Matrix3::rotate(t.rotation_deg).about(cx, cy))
             .then_after(&Matrix3::scale(t.scale_x / 100.0, t.scale_y / 100.0).about(cx, cy));
-        Ok(openpics_ops::apply_transform(&mut e.doc, layer, &m)?)
+        if m == Matrix3::IDENTITY {
+            return Ok(false);
+        }
+        self.place_active("Transformation", &m.0)?;
+        Ok(true)
     }
 
     /// Nouveau calque de réglage juste au-dessus du calque actif.
@@ -707,7 +866,7 @@ impl Session {
         let e = self.entry()?;
         let stats = |layer: u64| -> Result<([f32; 3], [f32; 3]), SessionError> {
             let l = e.doc.layer(LayerId(layer))?;
-            if !l.is_raster() {
+            if !l.has_pixels() {
                 return Err(openpics_core::CoreError::NotRaster(l.name.clone()).into());
             }
             openpics_ops::stats::color_stats(&l.pixels)
@@ -765,8 +924,18 @@ impl Session {
                 .selection_preview
                 .clone()
                 .or_else(|| self.entry().ok().and_then(|e| e.doc.selection.clone())),
-            overlay: self.node_overlay().or_else(|| self.artboard_overlay()),
+            overlay: self.overlay(),
+            scale: self.ui_scale,
         }
+    }
+
+    /// Habillage posé sur l'image : celui de l'outil en main, et le cercle du pinceau.
+    fn overlay(&self) -> Option<openpics_core::EditOverlay> {
+        self.node_overlay()
+            .or_else(|| self.artboard_overlay())
+            .or_else(|| self.crop_overlay())
+            .or_else(|| self.move_overlay())
+            .or_else(|| self.brush_overlay())
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -793,7 +962,10 @@ impl Session {
                     e.doc
                         .tree_top_first()
                         .into_iter()
-                        .filter_map(|(id, depth)| e.doc.layer(id).ok().map(|l| LayerDto { depth, ..LayerDto::from(l) }))
+                        .filter_map(|(id, depth)| {
+                            let l = e.doc.layer(id).ok()?;
+                            Some(LayerDto { depth, thumb: self.thumb_version(&e.doc, l), ..LayerDto::from(l) })
+                        })
                         .collect(),
                     e.active_layer.map(|l| l.0),
                     HistoryDto { names, position },
@@ -804,7 +976,9 @@ impl Session {
             Err(_) => (Vec::new(), Vec::new(), None, HistoryDto { names: Vec::new(), position: 0 }, false, false),
         };
         let vp = self.viewport();
+        self.seq.set(self.seq.get() + 1);
         Snapshot {
+            seq: self.seq.get(),
             docs,
             active_id: self.active.map(|d| d.0),
             view: ViewState {
@@ -834,6 +1008,13 @@ impl Session {
                 .map(|e| e.doc.artboards.iter().map(crate::dto::ArtboardDto::from).collect())
                 .unwrap_or_default(),
             active_artboard_id: self.active_artboard_checked(),
+            frame: if self.stroke.is_some() { None } else { self.frame_dto() },
+            crop: self.crop_dto(),
+            looks: crate::dto::look_infos(),
+            look: self.look_current(),
+            retouch: self.retouch_dto(),
+            filter: self.filter_active(),
+            can_paste: self.clip.is_some(),
         }
     }
 }
@@ -1292,7 +1473,7 @@ mod tests {
         let id = s.adjustment_add("invert").unwrap();
         let snap = s.snapshot();
         assert_eq!((snap.layers[0].id, snap.layers[0].adjustment.as_ref().unwrap().kind.as_str()), (id, "invert"));
-        assert_eq!(snap.adjustment_kinds.len(), 15);
+        assert_eq!(snap.adjustment_kinds.len(), 16);
         let doc = s.render_state().document.unwrap();
         assert_eq!(&doc.flatten_rgba8()[0..4], &[0, 0, 0, 255], "blanc inversé");
         assert_eq!(doc.layers[0].pixels.get_pixel(0, 0), [255; 4], "les pixels du fond sont intacts");
@@ -1381,5 +1562,47 @@ mod tests {
         let flat = s.render_state().document.unwrap().flatten_rgba8();
         assert!(flat[0] > 100, "le gris sombre est ramené vers la teinte de la référence : {}", flat[0]);
         assert!(s.adjustment_match(dark, dark, bright).is_err());
+    }
+
+    #[test]
+    fn a_whole_image_stays_whole_when_the_window_changes() {
+        let mut s = Session::new(ViewSettings::default(), Keymap::default());
+        s.set_canvas(800, 600);
+        s.new_document(None, 2000, 1000).unwrap();
+        s.set_canvas(500, 700);
+        let resized = s.viewport();
+        s.fit().unwrap();
+        assert_eq!(resized, s.viewport());
+        // Dès que la personne a zoomé, son zoom est respecté.
+        s.zoom_to(2.0, None).unwrap();
+        s.set_canvas(900, 700);
+        assert_eq!(s.viewport().zoom, 2.0);
+    }
+
+    /// Fichier écrit par la vraie version 0.2.0 : photo masquée, réglage, groupe, ellipse, texte.
+    #[test]
+    fn a_project_from_version_0_2_0_still_opens_with_everything() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fichiers/v0.2.0.ocv");
+        let mut s = session();
+        s.open_path(&path).unwrap();
+        let layers = s.snapshot().layers;
+        assert!(layers.iter().any(|l| l.has_mask));
+        assert!(layers.iter().any(|l| l.shape.is_some()));
+        assert!(layers.iter().any(|l| l.text.as_ref().is_some_and(|t| !t.text.is_empty())));
+        assert!(layers.iter().any(|l| l.is_group));
+        assert!(layers.iter().any(|l| l.adjustment.is_some()));
+        assert!(s.snapshot().docs.iter().all(|d| !d.dirty));
+    }
+
+    #[test]
+    fn quitting_asks_only_when_work_would_be_lost() {
+        let mut s = session();
+        assert!(!s.has_unsaved());
+        s.new_document(None, 40, 40).unwrap();
+        s.new_document(None, 40, 40).unwrap();
+        s.layer_add().unwrap();
+        assert!(s.has_unsaved());
+        s.close_all().unwrap();
+        assert!(!s.has_unsaved() && s.snapshot().docs.is_empty());
     }
 }

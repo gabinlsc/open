@@ -29,10 +29,13 @@ pub enum AdjKind {
     Invert,
     HdrToning,
     ColorMatch,
+    /// Retouche rapide : lumière, contraste, tons clairs et sombres, chaleur et couleurs réunis.
+    Basic,
 }
 
 impl AdjKind {
-    pub const ALL: [AdjKind; 15] = [
+    pub const ALL: [AdjKind; 16] = [
+        AdjKind::Basic,
         AdjKind::BrightnessContrast,
         AdjKind::Exposure,
         AdjKind::Levels,
@@ -67,6 +70,7 @@ impl AdjKind {
             AdjKind::Invert => "Négatif",
             AdjKind::HdrToning => "Tonalité HDR",
             AdjKind::ColorMatch => "Correspondance de couleur",
+            AdjKind::Basic => "Retouche",
         }
     }
 
@@ -200,6 +204,15 @@ impl AdjKind {
                 ParamSpec { id: "saturation", label: "Saturation", min: -1.0, max: 1.0, default: 0.0 },
             ],
             AdjKind::ColorMatch => &[ParamSpec { id: "fade", label: "Intensité", min: 0.0, max: 1.0, default: 1.0 }],
+            AdjKind::Basic => &[
+                ParamSpec { id: "light", label: "Lumière", min: -1.0, max: 1.0, default: 0.0 },
+                ParamSpec { id: "contrast", label: "Contraste", min: -1.0, max: 1.0, default: 0.0 },
+                ParamSpec { id: "highlights", label: "Tons clairs", min: -1.0, max: 1.0, default: 0.0 },
+                ParamSpec { id: "shadows", label: "Tons sombres", min: -1.0, max: 1.0, default: 0.0 },
+                ParamSpec { id: "color", label: "Couleurs", min: -1.0, max: 1.0, default: 0.0 },
+                ParamSpec { id: "warmth", label: "Chaleur", min: -1.0, max: 1.0, default: 0.0 },
+                ParamSpec { id: "tint", label: "Teinte", min: -1.0, max: 1.0, default: 0.0 },
+            ],
         }
     }
 }
@@ -572,22 +585,23 @@ impl Prepared {
     /// Applique le réglage à une couleur (0..1) ; le résultat est borné à 0..1.
     pub fn apply(&self, c: Rgb) -> Rgb {
         let a = &self.adj;
-        let v = |id: &str| a.value(id);
+        // Valeurs dans l'ordre de `specs()` (garanti par `sanitized`) : pas de recherche par nom à chaque pixel.
+        let v = a.values.as_slice();
         let out: Rgb = match a.kind {
             AdjKind::BrightnessContrast => {
-                let k = v("contrast");
+                let k = v[1];
                 let factor = if k >= 0.0 { 1.0 / (1.0 - k).max(0.01) } else { 1.0 + k };
-                c.map(|x| (x - 0.5) * factor + 0.5 + v("brightness"))
+                c.map(|x| (x - 0.5) * factor + 0.5 + v[0])
             }
             AdjKind::Exposure => {
-                let gain = 2f32.powf(v("ev"));
-                c.map(|x| (x * gain + v("offset")).max(0.0).powf(1.0 / v("gamma")))
+                let gain = 2f32.powf(v[0]);
+                c.map(|x| (x * gain + v[1]).max(0.0).powf(1.0 / v[2]))
             }
             AdjKind::Levels => {
-                let (ib, iw) = (v("in_black"), v("in_white").max(v("in_black") + 0.001));
-                let (ob, ow) = (v("out_black"), v("out_white"));
+                let (ib, iw) = (v[0], v[1].max(v[0] + 0.001));
+                let (ob, ow) = (v[3], v[4]);
                 c.map(|x| {
-                    let t = ((x - ib) / (iw - ib)).clamp(0.0, 1.0).powf(1.0 / v("gamma"));
+                    let t = ((x - ib) / (iw - ib)).clamp(0.0, 1.0).powf(1.0 / v[2]);
                     ob + t * (ow - ob)
                 })
             }
@@ -599,33 +613,26 @@ impl Prepared {
             },
             AdjKind::HueSaturation => {
                 let (h, s, l) = rgb_to_hsl(c);
-                let sat = v("saturation");
+                let sat = v[1];
                 let s2 = if sat >= 0.0 { s + (1.0 - s) * sat } else { s * (1.0 + sat) };
-                let light = v("lightness");
+                let light = v[2];
                 let l2 = if light >= 0.0 { l + (1.0 - l) * light } else { l * (1.0 + light) };
-                hsl_to_rgb(h + v("hue"), s2.clamp(0.0, 1.0), l2.clamp(0.0, 1.0))
+                hsl_to_rgb(h + v[0], s2.clamp(0.0, 1.0), l2.clamp(0.0, 1.0))
             }
             AdjKind::Vibrance => {
                 let avg = (c[0] + c[1] + c[2]) / 3.0;
                 let sat = c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]);
                 // La vibrance agit surtout sur les couleurs peu saturées ; la saturation, sur toutes.
-                let k = (1.0 + v("vibrance") * (1.0 - sat)) * (1.0 + v("saturation"));
+                let k = (1.0 + v[0] * (1.0 - sat)) * (1.0 + v[1]);
                 c.map(|x| avg + (x - avg) * k)
             }
             AdjKind::ColorBalance => {
                 let l = luma(c).clamp(0.0, 1.0);
                 let (ws, wh) = ((1.0 - l).powi(2), l * l);
                 let wm = (1.0 - ws - wh).max(0.0);
-                let shift = |i: usize| {
-                    let names = [
-                        ["sh_cyan_red", "mid_cyan_red", "hi_cyan_red"],
-                        ["sh_magenta_green", "mid_magenta_green", "hi_magenta_green"],
-                        ["sh_yellow_blue", "mid_yellow_blue", "hi_yellow_blue"],
-                    ][i];
-                    (v(names[0]) * ws + v(names[1]) * wm + v(names[2]) * wh) * 0.5
-                };
+                let shift = |i: usize| (v[i] * ws + v[3 + i] * wm + v[6 + i] * wh) * 0.5;
                 let moved = [c[0] + shift(0), c[1] + shift(1), c[2] + shift(2)];
-                if v("preserve_luminosity") >= 0.5 {
+                if v[9] >= 0.5 {
                     let k = luma(c) / luma(moved).max(1e-4);
                     moved.map(|x| x * k)
                 } else {
@@ -635,7 +642,7 @@ impl Prepared {
             AdjKind::BlackWhite => {
                 let (h, s, _) = rgb_to_hsl(c);
                 let (mx, mn) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
-                let w = [v("reds"), v("yellows"), v("greens"), v("cyans"), v("blues"), v("magentas")];
+                let w = [v[0], v[1], v[2], v[3], v[4], v[5]];
                 let pos = h.rem_euclid(360.0) / 60.0;
                 let (i, f) = (pos.floor() as usize % 6, pos - pos.floor());
                 let weight = if s < 1e-6 { 0.5 } else { w[i] * (1.0 - f) + w[(i + 1) % 6] * f };
@@ -643,14 +650,14 @@ impl Prepared {
                 [g, g, g]
             }
             AdjKind::PhotoFilter => {
-                let f = [v("red"), v("green"), v("blue")];
-                let d = v("density");
+                let f = [v[0], v[1], v[2]];
+                let d = v[3];
                 let filtered = [
                     c[0] * (1.0 - d + d * f[0] * 2.0),
                     c[1] * (1.0 - d + d * f[1] * 2.0),
                     c[2] * (1.0 - d + d * f[2] * 2.0),
                 ];
-                if v("preserve_luminosity") >= 0.5 {
+                if v[4] >= 0.5 {
                     let k = luma(c) / luma(filtered).max(1e-4);
                     filtered.map(|x| x * k)
                 } else {
@@ -658,9 +665,9 @@ impl Prepared {
                 }
             }
             AdjKind::ChannelMixer => {
-                let row = |a: &str, b: &str, d: &str| v(a) * c[0] + v(b) * c[1] + v(d) * c[2];
-                let (r, g, b) = (row("rr", "rg", "rb"), row("gr", "gg", "gb"), row("br", "bg", "bb"));
-                if v("monochrome") >= 0.5 { [r, r, r] } else { [r, g, b] }
+                let row = |i: usize| v[i] * c[0] + v[i + 1] * c[1] + v[i + 2] * c[2];
+                let (r, g, b) = (row(0), row(3), row(6));
+                if v[9] >= 0.5 { [r, r, r] } else { [r, g, b] }
             }
             AdjKind::GradientMap => match &a.extra {
                 Extra::Stops(stops) => {
@@ -686,26 +693,62 @@ impl Prepared {
             AdjKind::Lut3D => match &a.extra {
                 Extra::Lut(lut) => {
                     let m = lut.sample(c);
-                    let k = v("intensity");
+                    let k = v[0];
                     std::array::from_fn(|i| c[i] + (m[i] - c[i]) * k)
                 }
                 _ => c,
             },
+            AdjKind::Basic => {
+                // Lumière : gamma plutôt que gain, pour éclaircir sans brûler les blancs.
+                let g = 2f32.powf(-v[0] * 1.3);
+                let mut x = if v[0] == 0.0 { c } else { c.map(|x| x.max(0.0).powf(g)) };
+                // Tons clairs et sombres : décale la luminance par zones, en gardant les rapports entre canaux.
+                let l = luma(x);
+                let clair = l * l * (1.0 - l) * 4.0;
+                let sombre = l * (1.0 - l).powi(2) * 4.0;
+                let target = (l + 0.42 * (v[2] * clair + v[3] * sombre)).clamp(0.0, 1.0);
+                if l > 1e-4 {
+                    x = x.map(|x| x * target / l);
+                }
+                // Contraste en S : les extrêmes restent en place, rien n'est écrêté.
+                let s = v[1];
+                x = x.map(|x| {
+                    let t = x.clamp(0.0, 1.0);
+                    let curve = t * t * (3.0 - 2.0 * t);
+                    if s >= 0.0 { t + (curve - t) * s } else { t + (0.5 - t) * -s * 0.6 }
+                });
+                // Chaleur (bleu ↔ orange) et teinte (vert ↔ magenta), à luminance constante.
+                let y = luma(x);
+                x = [
+                    x[0] * (1.0 + 0.22 * v[5] + 0.06 * v[6]),
+                    x[1] * (1.0 - 0.16 * v[6]),
+                    x[2] * (1.0 - 0.3 * v[5] + 0.06 * v[6]),
+                ];
+                let after = luma(x);
+                if after > 1e-4 {
+                    x = x.map(|x| x * y / after);
+                }
+                // Couleurs : les teintes déjà vives bougent moins que les ternes.
+                let y = luma(x);
+                let sat = (x[0].max(x[1]).max(x[2]) - x[0].min(x[1]).min(x[2])).clamp(0.0, 1.0);
+                let k = if v[4] >= 0.0 { 1.0 + v[4] * 1.2 * (1.0 - 0.6 * sat) } else { 1.0 + v[4] };
+                x.map(|x| y + (x - y) * k)
+            }
             AdjKind::Invert => c.map(|x| 1.0 - x),
             AdjKind::HdrToning => {
                 let l = luma(c);
-                let exposed = l * 2f32.powf(v("exposure"));
-                let w = v("white_point");
+                let exposed = l * 2f32.powf(v[0]);
+                let w = v[1];
                 // Réinhard étendu : comprime les hautes lumières sans toucher aux ombres.
-                let mapped = (exposed * (1.0 + exposed / (w * w)) / (1.0 + exposed)).powf(1.0 / v("gamma"));
+                let mapped = (exposed * (1.0 + exposed / (w * w)) / (1.0 + exposed)).powf(1.0 / v[2]);
                 let k = if l > 1e-5 { mapped / l } else { 1.0 };
                 let lum_after = luma(c.map(|x| x * k));
-                let s = 1.0 + v("saturation");
+                let s = 1.0 + v[3];
                 c.map(|x| lum_after + (x * k - lum_after) * s)
             }
             AdjKind::ColorMatch => match &a.extra {
                 Extra::Match { src_mean, src_std, ref_mean, ref_std } => {
-                    let fade = v("fade");
+                    let fade = v[0];
                     std::array::from_fn(|i| {
                         let matched = (c[i] - src_mean[i]) * (ref_std[i] / src_std[i]) + ref_mean[i];
                         c[i] + (matched - c[i]) * fade
@@ -753,6 +796,27 @@ mod tests {
             near(Adjustment::new(kind).prepare().apply(c), c, 0.01);
         }
         near(Adjustment::new(AdjKind::Invert).prepare().apply(c), [0.8, 0.5, 0.2], 1e-6);
+    }
+
+    #[test]
+    fn basic_moves_each_zone_and_never_breaks_black_white_or_order() {
+        let b = |set: &[(&str, f32)], c: Rgb| apply(AdjKind::Basic, set, c);
+        near(b(&[], [0.2, 0.5, 0.8]), [0.2, 0.5, 0.8], 1e-4);
+        assert!(b(&[("light", 0.5)], [0.4; 3])[0] > 0.5);
+        let (dark, bright) = (b(&[("shadows", 1.0)], [0.15; 3])[0] - 0.15, b(&[("shadows", 1.0)], [0.9; 3])[0] - 0.9);
+        assert!(dark > 0.08 && bright < dark / 3.0, "tons sombres : {dark} contre {bright}");
+        assert!(b(&[("highlights", -1.0)], [0.75; 3])[0] < 0.6);
+        let warm = b(&[("warmth", 0.6)], [0.5; 3]);
+        assert!(warm[0] > warm[1] && warm[1] > warm[2], "{warm:?}");
+        near([luma(warm); 3], [0.5; 3], 0.01);
+        near(b(&[("color", -1.0)], [0.9, 0.2, 0.1]), [luma([0.9, 0.2, 0.1]); 3], 1e-3);
+        // Même poussés à fond, les réglages gardent le noir, le blanc et l'ordre des gris (pas d'inversion).
+        for id in ["light", "contrast", "highlights", "shadows"] {
+            for v in [-1.0, 1.0] {
+                let ramp: Vec<f32> = (0..=64).map(|i| b(&[(id, v)], [i as f32 / 64.0; 3])[0]).collect();
+                assert!(ramp.windows(2).all(|w| w[1] >= w[0] - 1e-4), "{id} {v} : {ramp:?}");
+            }
+        }
     }
 
     #[test]

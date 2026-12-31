@@ -1,15 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["tools/showcase", "crates/core", "crates/ops", "crates/io", "crates/gpu", "crates/ai", "crates/app"]
+members = ["crates/core", "crates/ops", "crates/io", "crates/gpu", "crates/ai", "crates/app"]
 # L'app Tauri exige WebView2 (Windows) : les autres crates se construisent et se testent partout.
-default-members = ["tools/showcase", "crates/core", "crates/ops", "crates/io", "crates/gpu", "crates/ai"]
+default-members = ["crates/core", "crates/ops", "crates/io", "crates/gpu", "crates/ai"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.90"
 license = "GPL-3.0-only"
-repository = "https://github.com/gabinlsc/openpics"
+repository = "https://github.com/gabinlsc/open"
 publish = false
 
 [workspace.dependencies]
@@ -31,10 +31,18 @@ unsafe_op_in_unsafe_fn = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
+# Tournures de Rust 1.88 : le code existant reste tel quel.
+chunks_exact_to_as_chunks = "allow"
+collapsible_if = "allow"
+manual_is_multiple_of = "allow"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
+opt-level = 3
+
+# Le réseau de détourage et les filtres sont inutilisables sans optimisation, même en développement.
+[profile.dev.package.openpics-ai]
 opt-level = 3
 
 [profile.dev.package."*"]

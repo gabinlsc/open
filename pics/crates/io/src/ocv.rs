@@ -19,9 +19,11 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::error::IoError;
 
+/// Schéma 3 : réglage « Retouche ». Écrit seulement quand le document s'en sert, pour que les versions précédentes
+/// continuent d'ouvrir tous les autres fichiers.
 /// Schéma 2 : propriétés de calque (opacité, fusion, verrous, liaison, écrêtage) et masques.
 /// Le schéma 1 reste lisible : les champs absents prennent leur valeur par défaut.
-const SCHEMA: u32 = 2;
+const SCHEMA: u32 = 3;
 const MANIFEST: &str = "document.json";
 /// Un manifeste honnête pèse quelques Ko ; ce plafond protège d'une archive piégée.
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
@@ -80,6 +82,10 @@ struct LayerEntry {
     text: Option<openpics_core::text::TextModel>,
     #[serde(default)]
     shape: Option<openpics_core::vector::VectorModel>,
+    /// Image posée : sa matrice ; la source est dans `sources/{id}.png`. Une version qui ne la connaît pas ouvre
+    /// quand même le calque, comme de simples pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    placed: Option<openpics_core::placed::Affine>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -187,12 +193,17 @@ impl LayerEntry {
             adjustment: l.adjustment().map(AdjEntry::from_adjustment),
             text: l.text().cloned(),
             shape: l.shape().cloned(),
+            placed: l.image().map(|i| i.matrix),
         }
     }
 }
 
 fn layer_path(id: u64) -> String {
     format!("layers/{id}.png")
+}
+
+fn source_path(id: u64) -> String {
+    format!("sources/{id}.png")
 }
 
 fn mask_path(id: u64) -> String {
@@ -211,7 +222,11 @@ fn encode_png(grid: &TileGrid) -> Result<Vec<u8>, IoError> {
     Ok(png.into_inner())
 }
 
-fn read_grid<R: Read + std::io::Seek>(zip: &mut ZipArchive<R>, name: &str, size: Size) -> Result<TileGrid, IoError> {
+fn read_grid<R: Read + std::io::Seek>(
+    zip: &mut ZipArchive<R>,
+    name: &str,
+    size: Option<Size>,
+) -> Result<TileGrid, IoError> {
     let mut data = Vec::new();
     zip.by_name(name)
         .map_err(|_| IoError::Invalid(format!("« {name} » est absent de l'archive")))?
@@ -223,17 +238,18 @@ fn read_grid<R: Read + std::io::Seek>(zip: &mut ZipArchive<R>, name: &str, size:
     limits.max_image_height = Some(MAX_DIMENSION);
     reader.limits(limits);
     let rgba = reader.decode()?.into_rgba8();
-    if rgba.dimensions() != (size.width, size.height) {
+    let (w, h) = rgba.dimensions();
+    if size.is_some_and(|s| (s.width, s.height) != (w, h)) {
         return Err(IoError::Invalid(format!("« {name} » n'a pas la taille du document")));
     }
-    Ok(TileGrid::from_rgba8(size.width, size.height, rgba.as_raw())?)
+    Ok(TileGrid::from_rgba8(w, h, rgba.as_raw())?)
 }
 
 pub(crate) fn write(doc: &Document, path: &Path) -> Result<(), IoError> {
     let size = doc.size();
     let manifest = Manifest {
         format: "openpics".into(),
-        schema: SCHEMA,
+        schema: if doc.layers.iter().any(|l| l.adjustment().is_some_and(|a| a.kind == AdjKind::Basic)) { 3 } else { 2 },
         name: doc.name.clone(),
         width: size.width,
         height: size.height,
@@ -250,6 +266,10 @@ pub(crate) fn write(doc: &Document, path: &Path) -> Result<(), IoError> {
         if layer.has_pixels() {
             zip.start_file(layer_path(layer.id.0), stored)?;
             zip.write_all(&encode_png(&layer.pixels)?)?;
+        }
+        if let Some(image) = layer.image() {
+            zip.start_file(source_path(layer.id.0), stored)?;
+            zip.write_all(&encode_png(&image.pixels)?)?;
         }
         if let Some(mask) = &layer.mask {
             zip.start_file(mask_path(layer.id.0), stored)?;
@@ -274,10 +294,7 @@ pub(crate) fn read(path: &Path, id: DocId) -> Result<Document, IoError> {
         return Err(IoError::Invalid("ce n'est pas un document OpenPics".into()));
     }
     if manifest.schema > SCHEMA {
-        return Err(IoError::Invalid(format!(
-            "créé par une version plus récente d'OpenPics (schéma {}, cette version lit jusqu'au schéma {SCHEMA})",
-            manifest.schema
-        )));
+        return Err(IoError::TooRecent { found: manifest.schema, known: SCHEMA });
     }
     if manifest.layers.is_empty() {
         return Err(IoError::Invalid("aucun calque".into()));
@@ -294,7 +311,7 @@ pub(crate) fn read(path: &Path, id: DocId) -> Result<Document, IoError> {
         let pixels = if entry.group_isolated.is_some() || entry.adjustment.is_some() {
             TileGrid::new(doc_size.width, doc_size.height)?
         } else {
-            read_grid(&mut zip, &layer_path(entry.id), doc_size)?
+            read_grid(&mut zip, &layer_path(entry.id), Some(doc_size))?
         };
         let mut layer = Layer::new(LayerId(entry.id), entry.name.clone(), pixels);
         layer.visible = entry.visible;
@@ -317,13 +334,22 @@ pub(crate) fn read(path: &Path, id: DocId) -> Result<Document, IoError> {
         if let Some(v) = entry.shape.take() {
             layer.kind = LayerKind::Shape(Box::new(v.sanitized()));
         }
+        if let Some(matrix) = entry.placed.take() {
+            // Source absente ou illisible : le rendu suffit, le calque devient des pixels au lieu de tout refuser.
+            if let Ok(pixels) = read_grid(&mut zip, &source_path(entry.id), None) {
+                let image = openpics_core::placed::ImageModel { pixels, matrix };
+                layer.kind = LayerKind::Image(Box::new(image.sanitized()));
+            }
+        }
         if let Some(adj) = entry.adjustment.take() {
             layer.kind = LayerKind::Adjustment(Box::new(adj.into_adjustment()?));
         }
         layer.group = entry.group.map(LayerId);
         if let Some(m) = &entry.mask {
-            layer.mask =
-                Some(Mask { pixels: read_grid(&mut zip, &mask_path(entry.id), doc_size)?, enabled: m.enabled });
+            layer.mask = Some(Mask {
+                enabled: m.enabled,
+                ..Mask::new(read_grid(&mut zip, &mask_path(entry.id), Some(doc_size))?)
+            });
         }
         max_id = max_id.max(entry.id);
         doc.layers.push(layer);
@@ -393,6 +419,34 @@ mod tests {
         let mut back = back;
         let fresh = back.alloc_id();
         assert!(back.layers.iter().all(|l| l.id.0 != fresh) && back.guides.iter().all(|g| g.id != fresh));
+    }
+
+    #[test]
+    fn placed_images_keep_their_source_and_survive_a_missing_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("image.ocv");
+        let mut d = sample();
+        let source = TileGrid::from_rgba8(500, 20, &[200; 500 * 20 * 4]).unwrap();
+        let matrix = [[0.5, 0.0, 12.0], [0.0, 0.5, -4.0], [0.0, 0.0, 1.0]];
+        d.layers[0].kind =
+            LayerKind::Image(Box::new(openpics_core::placed::ImageModel { pixels: source.clone(), matrix }));
+        save(&mut d, &p).unwrap();
+        let back = open(&p, DocId(2)).unwrap();
+        let image = back.layers[0].image().unwrap();
+        assert_eq!((&image.pixels, image.matrix), (&source, matrix));
+        // Archive sans la source : le calque s'ouvre comme de simples pixels.
+        let mut old = ZipArchive::new(std::fs::File::open(&p).unwrap()).unwrap();
+        let mut new = ZipWriter::new(std::fs::File::create(dir.path().join("sans.ocv")).unwrap());
+        for i in 0..old.len() {
+            let f = old.by_index_raw(i).unwrap();
+            if !f.name().unwrap().starts_with("sources/") {
+                new.raw_copy_file(f).unwrap();
+            }
+        }
+        new.finish().unwrap();
+        let back = open(&dir.path().join("sans.ocv"), DocId(3)).unwrap();
+        assert!(back.layers[0].is_raster());
+        assert_eq!(back.layers[0].pixels.get_pixel(299, 259), [1, 2, 3, 255]);
     }
 
     #[test]

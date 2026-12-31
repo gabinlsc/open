@@ -43,7 +43,7 @@ pub fn run_filter(
         .ok_or_else(|| SessionError::InvalidArgument(format!("filtre inconnu : {filter_id}")))?;
     let ext = extension.trim_start_matches('.').to_ascii_lowercase();
     let target_format = Format::from_path(Path::new(&format!("x.{ext}")))?;
-    if target_format == Format::Ocv {
+    if matches!(target_format, Format::Ocv | Format::Heic) {
         return Err(SessionError::InvalidArgument("le lot exporte des images : choisissez PNG, JPEG, WebP…".into()));
     }
     std::fs::create_dir_all(out_dir).map_err(openpics_io::IoError::from)?;
@@ -58,7 +58,7 @@ pub fn run_filter(
                 return Err(SessionError::InvalidArgument("le fichier de sortie écraserait l'original".into()));
             }
             let mut doc = openpics_io::open(input, DocId(1))?;
-            for layer in doc.layers.iter_mut().filter(|l| l.is_raster()) {
+            for layer in doc.layers.iter_mut().filter(|l| l.is_paintable()) {
                 layer.pixels = def.apply(&layer.pixels, values)?;
             }
             openpics_io::export(&doc, &output, &options)?;

@@ -1,3 +1,5 @@
+import { ENGINE, PATTERNS, UI } from "./en";
+
 /** Traduction minimale FR → EN des libellés de l'interface (menus, actions, outils, boîtes de l'IA/récupération/lot). */
 export type Lang = "fr" | "en";
 
@@ -432,6 +434,8 @@ const EN: Record<string, string> = {
   "Valider la forme en cours": "Commit current shape", "Annuler la forme en cours": "Cancel current shape",
 };
 
+Object.assign(EN, UI);
+
 let current: Lang = "fr";
 
 export function detectLang(stored: string | null, browser: string): Lang {
@@ -472,3 +476,19 @@ export function t(fr: string, ctx?: string): string {
 }
 
 export const hasEnglish = (fr: string, ctx?: string): boolean => (ctx ? `${ctx}:${fr.trim()}` in EN : false) || fr.trim() in EN;
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Message, nom de calque ou étape d'historique écrits par le moteur, dans la langue courante. */
+export function tm(fr: string): string {
+  if (current !== "en") return fr;
+  const exact = ENGINE[fr] ?? ENGINE[capital(fr)] ?? EN[fr];
+  if (exact) return exact;
+  // Plusieurs fichiers en échec arrivent sur plusieurs lignes.
+  if (fr.includes("\n")) return fr.split("\n").map(tm).join("\n");
+  for (const [re, en] of PATTERNS) {
+    const m = re.exec(fr) ?? re.exec(capital(fr));
+    if (m) return en.replace(/\$(\d)/g, (_, i: string) => tm(m[Number(i)] ?? ""));
+  }
+  return fr;
+}

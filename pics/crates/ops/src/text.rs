@@ -16,6 +16,11 @@ fn engine() -> &'static Mutex<(FontSystem, SwashCache)> {
     ENGINE.get_or_init(|| Mutex::new((FontSystem::new(), SwashCache::new())))
 }
 
+/// Charge les polices du système, et met en page une première ligne pour ouvrir celle par défaut.
+pub fn warm_up() {
+    let _ = measure(&TextModel { text: "Pics".into(), ..TextModel::default() });
+}
+
 /// Familles de polices installées, triées et sans doublon.
 pub fn families() -> Vec<String> {
     let Ok(guard) = engine().lock() else { return Vec::new() };
@@ -66,6 +71,38 @@ pub fn measure(model: &TextModel) -> (f32, f32) {
         .fold((0.0f32, 0.0f32), |(w, h), run| (w.max(run.line_w), h.max(run.line_top + run.line_height)))
 }
 
+/// Dimensions du bloc de texte : sa largeur de paragraphe s'il en a une, sinon celle de sa ligne la plus longue.
+pub fn block(model: &TextModel) -> (f32, f32) {
+    let (w, h) = measure(model);
+    (model.box_width.unwrap_or(w).max(1.0), h.max(1.0))
+}
+
+/// Texte tourné : rendu droit à double résolution, puis posé avec sa rotation. Les lettres restent nettes.
+fn render_turned(model: &TextModel, width: u32, height: u32) -> Result<TileGrid, String> {
+    use crate::place::{mul, place, rotation, scaling, translation};
+    let k = if model.size <= 500.0 { 2.0f32 } else { 1.0 };
+    let (w, h) = block(model);
+    // Marge : jambages et accents dépassent du bloc mesuré.
+    let pad = model.size;
+    let flat = TextModel {
+        rotation: 0.0,
+        size: model.size * k,
+        box_width: model.box_width.map(|b| b * k),
+        origin: (pad * k, pad * k),
+        ..model.clone()
+    };
+    let side = |v: f32| ((v + 2.0 * pad) * k).ceil().clamp(1.0, 16_384.0) as u32;
+    let src = render(&flat, side(w), side(h))?;
+    let (cx, cy) = (f64::from(model.origin.0 + w / 2.0), f64::from(model.origin.1 + h / 2.0));
+    let (lx, ly) = (f64::from((pad + w / 2.0) * k), f64::from((pad + h / 2.0) * k));
+    let s = f64::from(1.0 / k);
+    let m = mul(
+        &translation(cx, cy),
+        &mul(&rotation(f64::from(model.rotation)), &mul(&scaling(s, s), &translation(-lx, -ly))),
+    );
+    place(&src, &m, width, height).map_err(|e| e.to_string())
+}
+
 fn put(out: &mut TileGrid, x: i64, y: i64, rgb: [u8; 3], a: f32) {
     if a <= 0.0 || x < 0 || y < 0 || x >= i64::from(out.width()) || y >= i64::from(out.height()) {
         return;
@@ -82,6 +119,9 @@ pub fn render(model: &TextModel, width: u32, height: u32) -> Result<TileGrid, St
     let mut out = TileGrid::new(width, height).map_err(|e| e.to_string())?;
     if model.text.trim().is_empty() {
         return Ok(out);
+    }
+    if model.rotation != 0.0 && model.path.is_none() {
+        return render_turned(&model, width, height);
     }
     let mut guard = engine().lock().map_err(|_| "moteur de texte indisponible".to_owned())?;
     let (fs, cache) = &mut *guard;
@@ -231,6 +271,22 @@ mod tests {
             .find(|p| p[3] == 255);
         assert_eq!(solid.map(|p| [p[0], p[1], p[2]]), Some([200, 30, 40]));
         assert!(render(&model("   "), 100, 50).unwrap().tile_count() == 0, "texte vide : rien");
+    }
+
+    #[test]
+    fn turned_text_keeps_its_centre_and_swaps_its_sides() {
+        if !fonts_available() {
+            return;
+        }
+        let m = TextModel { origin: (120.0, 130.0), ..model("Hello") };
+        let a = ink(&render(&m, 400, 400).unwrap()).unwrap();
+        let b = ink(&render(&TextModel { rotation: 90.0, ..m.clone() }, 400, 400).unwrap()).unwrap();
+        let size = |r: (u32, u32, u32, u32)| (r.2 - r.0, r.3 - r.1);
+        assert!(size(a).0.abs_diff(size(b).1) <= 3 && size(a).1.abs_diff(size(b).0) <= 3, "{a:?} → {b:?}");
+        let (w, h) = block(&m);
+        let (cx, cy) = (120.0 + w / 2.0, 130.0 + h / 2.0);
+        // Un quart de tour envoie (x, y) sur (cx − (y − cy), cy + (x − cx)).
+        assert!((b.1 as f32 - (cy + a.0 as f32 - cx)).abs() <= 3.0, "le bloc tourne sur place : {a:?} → {b:?}");
     }
 
     #[test]

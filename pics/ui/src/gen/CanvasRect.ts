@@ -3,4 +3,8 @@
 /**
  * Rectangle du canvas dans la fenêtre, en pixels physiques.
  */
-export type CanvasRect = { x: number, y: number, width: number, height: number, };
+export type CanvasRect = { x: number, y: number, width: number, height: number, 
+/**
+ * `devicePixelRatio` : les poignées gardent la même taille à l'œil sur tous les écrans.
+ */
+scale: number, };

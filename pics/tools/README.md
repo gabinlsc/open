@@ -1,10 +1,25 @@
-# Outils de démonstration
+# Outils
 
-Ces outils ne font pas partie de l'application : ils servent à produire les captures d'écran et la vidéo de présentation **avec le vrai moteur**.
+Rien ici ne fait partie de l'application installée. Tout se sert **du vrai moteur**.
 
-- `showcase/` — crate Rust. Génère des scènes avec `Session` et le moteur de rendu (`<nom>.json` = état envoyé à l'interface, `<nom>.png` = canvas rendu, `art/*.png` = documents seuls pour la vidéo). `capture.mjs` charge la vraie interface (serveur Vite) avec le cœur simulé par ces scènes et prend les captures ; `make_art.py` génère l'illustration d'exemple (œuvre originale).
-- `promo/` — la vidéo (1920×1080, 30 i/s, 48 s) : `index.html` + `timeline.js` (animation déterministe : tout est fonction de l'image courante), `render.mjs` (capture image par image), `audio.py` (bande-son synthétisée, sans échantillon externe).
+- `parcours/` : la vraie interface branchée sur le vrai moteur, dans un navigateur. `parcours.mjs` fait ce que ferait une personne (retoucher, détourer, écrire, exporter…) et contrôle le résultat. `captures.mjs` prend les images du site, `tournage.mjs` les écrans de la vidéo.
+- `windows/` : `essai.ps1` installe OpenPics, s'en sert à la vraie souris, puis le désinstalle (machine jetable seulement). `defender.ps1` passe des fichiers à Microsoft Defender.
+- `showcase/` : les photos de démonstration, toutes dessinées ici, donc sans droits à gérer. `make_art.py` dessine l'orange, `dessins.mjs` le lac et la tasse.
+- `promo/` : la vidéo (1920×1080, 60 i/s, 31 s). `film.js` décrit chaque image en fonction de son numéro, `musique.py` synthétise la musique et les bruitages sur les mêmes battements, `render.mjs` tourne (ou rend quelques images choisies).
 
-Reconstruire (Linux, Rust, Node, Playwright, ffmpeg, mesa-vulkan-drivers, police Onest installée) : `bash pics/tools/build.sh <dossier de travail>`.
+Les deux premiers tournent à chaque modification (`ci.yml`), et aucune version n'est publiée si Defender trouve quelque chose (`release.yml`).
 
-Honnêteté : dans les captures, la zone du canvas natif est remplacée par le rendu du moteur posé à la même place ; la vraie fenêtre Windows n'a pas été capturée. Pendant un dialogue, l'application réelle masque le canvas natif.
+## Lancer les parcours
+
+```bash
+cd ui && npm ci && npm run build && cd ..
+cargo build -p openpics-app --example banc --no-default-features --features bench,onnx
+npm install --no-save --prefix tools/parcours playwright && npx --prefix tools/parcours playwright install chromium
+node tools/parcours/parcours.mjs            # tous, ou : parcours.mjs texte exporter
+```
+
+Sous Linux, il faut aussi `mesa-vulkan-drivers` et `libwebkit2gtk-4.1-dev`.
+
+## Refaire captures et vidéo
+
+`bash tools/build.sh <dossier de travail>`, avec en plus ffmpeg, la police Onest installée, et Pillow et NumPy pour Python.

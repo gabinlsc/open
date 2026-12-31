@@ -6,6 +6,8 @@ pub mod brush;
 pub mod fill;
 pub mod filters;
 pub mod liquify;
+pub mod looks;
+pub mod place;
 pub mod resize;
 pub mod retouch;
 pub mod selection;
@@ -50,7 +52,7 @@ impl Op {
 /// Applique `op` au calque et l'enregistre dans l'historique. Renvoie `false` si rien n'a changé.
 pub fn apply_to_layer(doc: &mut Document, layer: LayerId, op: Op) -> Result<bool, CoreError> {
     let target = doc.layer(layer)?;
-    if !target.is_raster() {
+    if !target.is_paintable() {
         return Err(CoreError::NotRaster(target.name.clone()));
     }
     if target.locks.blocks_painting() {
@@ -77,7 +79,7 @@ fn record(doc: &mut Document, layer: LayerId, name: &str, new: TileGrid) -> Resu
 
 fn check_movable(doc: &Document, layer: LayerId) -> Result<(), CoreError> {
     let l = doc.layer(layer)?;
-    if !l.is_raster() {
+    if !l.is_paintable() {
         return Err(CoreError::NotRaster(l.name.clone()));
     }
     if l.locks.blocks_moving() { Err(CoreError::LayerLocked(l.name.clone())) } else { Ok(()) }

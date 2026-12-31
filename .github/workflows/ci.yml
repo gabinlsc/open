@@ -130,6 +130,12 @@ jobs:
           # Le fichier « portable » range les préférences à côté de l'exécutable (data/).
           New-Item -ItemType File -Path portable/OpenPics/portable | Out-Null
           Compress-Archive -Path portable/OpenPics -DestinationPath OpenPics-portable-x64.zip
+      - name: Microsoft Defender ne trouve rien
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory sortie | Out-Null
+          Copy-Item target/release/openpics.exe, target/release/bundle/nsis/*.exe, target/release/bundle/msi/*.msi, OpenPics-portable-x64.zip sortie
+          tools/windows/defender.ps1 sortie
       - uses: actions/upload-artifact@v4
         with:
           name: openpics-windows-x64
@@ -137,3 +143,60 @@ jobs:
             pics/target/release/bundle/nsis/*.exe
             pics/target/release/bundle/msi/*.msi
             pics/OpenPics-portable-x64.zip
+
+  windows-essai:
+    name: "Windows : installer, utiliser, désinstaller (${{ matrix.facon }})"
+    runs-on: ${{ matrix.image }}
+    needs: windows
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2025]
+        facon: [nsis, msi, portable]
+        include:
+          - { image: windows-2022, facon: nsis }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: openpics-windows-x64
+          path: pics/sortie
+      - run: npm install --no-save --prefix tools/windows playwright-core@1
+      - name: Essai
+        shell: pwsh
+        run: tools/windows/essai.ps1 ${{ matrix.facon }} sortie
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-${{ matrix.image }}-${{ matrix.facon }}
+          path: pics/captures
+
+  parcours:
+    name: "Parcours (vraie interface, vrai moteur)"
+    runs-on: ubuntu-latest
+    needs: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pics
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pics/ui/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 fonts-dejavu-core libwebkit2gtk-4.1-dev
+      - run: npm ci && npm run build
+        working-directory: pics/ui
+      - run: cargo build -p openpics-app --example banc --no-default-features --features bench,onnx
+      - run: npm install --no-save --prefix tools/parcours playwright@1 && npx --prefix tools/parcours playwright install --with-deps chromium
+      - run: mkdir -p captures && node tools/parcours/parcours.mjs
+        env:
+          CAPTURES: captures
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: captures-parcours
+          path: pics/captures

@@ -2,8 +2,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
+use openpics_core::composite::{Sources, Structure};
+use openpics_core::mip::MipCache;
 use openpics_core::{DocId, Document, LayerId, TILE_SIZE, Tile, TileKey, ViewSettings, Viewport};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+use rayon::prelude::*;
 
 use crate::error::GpuError;
 
@@ -56,8 +59,10 @@ pub struct FrameParams<'a> {
     pub preview_guide: Option<(openpics_core::Axis, f64)>,
     /// Sélection dont on dessine le contour (aperçu du geste en cours, sinon celle du document).
     pub selection: Option<&'a openpics_core::TileGrid>,
-    /// Tracé, points et poignées de l'outil Sélection directe.
+    /// Tracé, points et poignées de l'outil en cours.
     pub overlay: Option<&'a openpics_core::EditOverlay>,
+    /// Pixels d'écran par pixel d'interface (1,5 pour un affichage à 150 %) : taille des poignées.
+    pub scale: f64,
 }
 
 /// Poignées natives de la fenêtre qui reçoit le canvas.
@@ -84,26 +89,33 @@ struct Instance {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct LineVertex {
-    pos: [f32; 2],
-    color: [f32; 4],
+pub(crate) struct LineVertex {
+    pub(crate) pos: [f32; 2],
+    pub(crate) color: [f32; 4],
 }
+
+/// Pixels d'une tuile et de ses réductions : (côté, octets RGBA).
+type MipBytes = Vec<(u32, Vec<u8>)>;
 
 /// Ce qui a produit la texture : sert à savoir si elle est encore à jour.
 enum Source {
     /// Tuile d'un calque unique : une tuile modifiée est une autre `Arc`.
     Tile(Arc<Tile>),
-    /// Tuile composée par le CPU : valable tant que la révision du document ne change pas.
-    Revision(u64),
+    /// Tuile composée par le CPU : valable tant que la structure et les tuiles dont elle dépend sont les mêmes.
+    Composed(Arc<Structure>, Sources),
 }
 
 struct CachedTile {
     source: Source,
     bind_group: wgpu::BindGroup,
     last_used: u64,
+    /// Image à laquelle la texture a été fabriquée.
+    #[cfg_attr(not(test), expect(dead_code, reason = "suivi par les tests de réemploi"))]
+    built: u64,
 }
 
-type CacheKey = (DocId, LayerId, TileKey);
+/// Document, calque (0 = tuile composée), niveau de réduction, tuile.
+type CacheKey = (DocId, LayerId, u32, TileKey);
 
 enum Draw {
     Checker,
@@ -129,8 +141,14 @@ pub struct Renderer {
     solid_pipeline: wgpu::RenderPipeline,
     tile_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
+    overlay_pipeline: wgpu::RenderPipeline,
     instance_buf: wgpu::Buffer,
     line_buf: wgpu::Buffer,
+    overlay_buf: wgpu::Buffer,
+    mips: MipCache,
+    selection_mips: MipCache,
+    /// Dernière structure composée : la partager évite de la comparer tuile par tuile.
+    structure: Option<Arc<Structure>>,
     cache: HashMap<CacheKey, CachedTile>,
     frame: u64,
 }
@@ -370,13 +388,16 @@ impl Renderer {
             &quad_layout,
             "vs_line",
             "fs_line",
-            line_layout,
+            line_layout.clone(),
             wgpu::PrimitiveTopology::LineList,
             Some(premultiplied),
         );
+        let overlay_pipeline =
+            make_pipeline("overlay", &quad_layout, "vs_line", "fs_line", line_layout, tri, Some(premultiplied));
 
         let instance_buf = dynamic_buffer(&device, "instances", 4096, wgpu::BufferUsages::VERTEX);
         let line_buf = dynamic_buffer(&device, "lines", 4096, wgpu::BufferUsages::VERTEX);
+        let overlay_buf = dynamic_buffer(&device, "overlay", 4096, wgpu::BufferUsages::VERTEX);
 
         Ok(Self {
             device,
@@ -394,8 +415,13 @@ impl Renderer {
             solid_pipeline,
             tile_pipeline,
             line_pipeline,
+            overlay_pipeline,
             instance_buf,
             line_buf,
+            overlay_buf,
+            mips: MipCache::default(),
+            selection_mips: MipCache::default(),
+            structure: None,
             cache: HashMap::new(),
             frame: 0,
         })
@@ -528,41 +554,45 @@ impl Renderer {
         let mut doc_scissor: Option<(u32, u32, u32, u32)> = None;
 
         if let Some(doc) = frame.document {
-            let zoom = frame.viewport.zoom;
             let dsize = doc.size();
-            let tl = frame.viewport.doc_to_screen(openpics_core::Vec2::new(0.0, 0.0));
-            let br =
-                frame.viewport.doc_to_screen(openpics_core::Vec2::new(f64::from(dsize.width), f64::from(dsize.height)));
+            let to_screen = |x: f64, y: f64| frame.viewport.doc_to_screen(openpics_core::Vec2::new(x, y));
+            let tl = to_screen(0.0, 0.0);
+            let br = to_screen(f64::from(dsize.width), f64::from(dsize.height));
             doc_scissor = clip_rect(tl.x, tl.y, br.x, br.y, size);
             if doc_scissor.is_some() {
                 instances
                     .push(Instance { rect: [tl.x as f32, tl.y as f32, br.x as f32, br.y as f32], color: [0.0; 4] });
                 draws.push(Draw::Checker);
-                let visible = frame.viewport.visible_doc_rect(openpics_core::Size::new(size.0, size.1));
+                // Dézoomé, on compose une copie réduite : jamais plus de pixels qu'il n'en faut à l'écran.
+                let level = mip_level(frame.viewport.zoom);
+                let reduced = if level > 0 { self.mips.reduce(doc, level).ok() } else { None };
+                let (doc, level) = reduced.as_ref().map_or((doc, 0), |r| (r, level));
+                let ts = f64::from(TILE_SIZE << level);
+                let v = frame.viewport.visible_doc_rect(openpics_core::Size::new(size.0, size.1));
+                let visible =
+                    openpics_core::IRect::new(v.x >> level, v.y >> level, (v.w >> level) + 2, (v.h >> level) + 2);
+                // Bords arrondis depuis la même formule pour deux tuiles voisines : pas de fente.
+                let rect = |key: TileKey| {
+                    let a = to_screen(f64::from(key.tx) * ts, f64::from(key.ty) * ts);
+                    let b = to_screen(f64::from(key.tx + 1) * ts, f64::from(key.ty + 1) * ts);
+                    [a.x.round() as f32, a.y.round() as f32, b.x.round() as f32, b.y.round() as f32]
+                };
                 let plain = is_plain(doc);
                 if !plain {
-                    // Modes de fusion, opacité, masques, écrêtage : compositeur de référence (CPU), une
-                    // tuile composée à la fois, recalculée seulement quand le document change.
-                    let ts = f64::from(TILE_SIZE);
-                    let sample = doc.layers.first().map(|l| &l.pixels);
-                    for key in sample.map(|g| g.keys_in_rect(visible)).unwrap_or_default() {
-                        if !openpics_core::composite::tile_has_content(doc, key) {
-                            continue;
-                        }
-                        let a = frame
-                            .viewport
-                            .doc_to_screen(openpics_core::Vec2::new(f64::from(key.tx) * ts, f64::from(key.ty) * ts));
-                        let b = frame.viewport.doc_to_screen(openpics_core::Vec2::new(
-                            f64::from(key.tx + 1) * ts,
-                            f64::from(key.ty + 1) * ts,
-                        ));
-                        let ck = (doc.id, LayerId(0), key);
-                        self.ensure_composed(ck, doc, key);
-                        instances.push(Instance {
-                            rect: [a.x.round() as f32, a.y.round() as f32, b.x.round() as f32, b.y.round() as f32],
-                            color: [0.0; 4],
-                        });
-                        draws.push(Draw::Tile(ck));
+                    // Modes de fusion, opacité, masques, écrêtage : compositeur de référence (CPU), recalculé
+                    // seulement pour les tuiles dont le contenu a changé.
+                    let keys: Vec<TileKey> = doc
+                        .layers
+                        .first()
+                        .map(|l| l.pixels.keys_in_rect(visible))
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|k| openpics_core::composite::tile_has_content(doc, *k))
+                        .collect();
+                    self.compose_missing(doc, level, &keys);
+                    for key in keys {
+                        instances.push(Instance { rect: rect(key), color: [0.0; 4] });
+                        draws.push(Draw::Tile((doc.id, LayerId(0), level, key)));
                     }
                 }
                 for layer in doc.layers.iter().filter(|l| l.visible && plain) {
@@ -570,16 +600,7 @@ impl Renderer {
                         let Some(tile) = layer.pixels.tile(key) else {
                             continue;
                         };
-                        let ts = f64::from(TILE_SIZE);
-                        let a = frame
-                            .viewport
-                            .doc_to_screen(openpics_core::Vec2::new(f64::from(key.tx) * ts, f64::from(key.ty) * ts));
-                        let b = frame.viewport.doc_to_screen(openpics_core::Vec2::new(
-                            f64::from(key.tx + 1) * ts,
-                            f64::from(key.ty + 1) * ts,
-                        ));
-                        // Bords arrondis depuis la même formule pour deux tuiles voisines : pas de fente.
-                        let rect = [a.x.round() as f32, a.y.round() as f32, b.x.round() as f32, b.y.round() as f32];
+                        let rect = rect(key);
                         match tile.as_ref() {
                             Tile::Uniform(c) => {
                                 let al = f32::from(c[3]) / 255.0;
@@ -595,7 +616,7 @@ impl Renderer {
                                 draws.push(Draw::Solid);
                             }
                             Tile::Pixels(_) => {
-                                let ck = (doc.id, layer.id, key);
+                                let ck = (doc.id, layer.id, level, key);
                                 self.ensure_tile(ck, tile);
                                 instances.push(Instance { rect, color: [0.0; 4] });
                                 draws.push(Draw::Tile(ck));
@@ -603,11 +624,16 @@ impl Renderer {
                         }
                     }
                 }
-                let _ = zoom;
             }
         }
 
-        let lines = build_lines(frame, size);
+        // Le contour de sélection suit la même réduction : inutile de parcourir 24 Mpx pour un trait à l'écran.
+        let level = mip_level(frame.viewport.zoom);
+        let selection = frame.selection.map(|m| {
+            let small = if level > 0 { self.selection_mips.reduce_mask(m, level).ok() } else { None };
+            small.map_or_else(|| (m.clone(), 0), |s| (s, level))
+        });
+        let lines = build_lines(frame, selection.as_ref().map(|(m, l)| (m, *l)), size);
         write_dynamic(
             &self.device,
             &self.queue,
@@ -623,6 +649,18 @@ impl Renderer {
             "lines",
             wgpu::BufferUsages::VERTEX,
             bytemuck::cast_slice(&lines),
+        );
+        let overlay = match (frame.document, frame.overlay) {
+            (Some(_), Some(ov)) => crate::overlay::build(ov, &frame.viewport, size, frame.scale),
+            _ => Vec::new(),
+        };
+        write_dynamic(
+            &self.device,
+            &self.queue,
+            &mut self.overlay_buf,
+            "overlay",
+            wgpu::BufferUsages::VERTEX,
+            bytemuck::cast_slice(&overlay),
         );
 
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
@@ -683,6 +721,12 @@ impl Renderer {
                 pass.set_vertex_buffer(0, self.line_buf.slice(..));
                 pass.draw(0..lines.len() as u32, 0..1);
             }
+            if !overlay.is_empty() {
+                pass.set_scissor_rect(0, 0, size.0, size.1);
+                pass.set_pipeline(&self.overlay_pipeline);
+                pass.set_vertex_buffer(0, self.overlay_buf.slice(..));
+                pass.draw(0..overlay.len() as u32, 0..1);
+            }
         }
         self.queue.submit([encoder.finish()]);
         self.evict(draws.len());
@@ -698,12 +742,18 @@ impl Renderer {
         }
         let Tile::Pixels(data) = tile.as_ref() else { return };
         let bind_group = self.upload_tile(data);
-        self.cache.insert(key, CachedTile { source: Source::Tile(tile.clone()), bind_group, last_used: self.frame });
+        self.cache.insert(
+            key,
+            CachedTile { source: Source::Tile(tile.clone()), bind_group, last_used: self.frame, built: self.frame },
+        );
     }
 
     /// Crée la texture d'une tuile avec sa chaîne de mipmaps et le groupe de liaison associé.
     fn upload_tile(&self, rgba: &[u8]) -> wgpu::BindGroup {
-        let levels = mip_chain(rgba);
+        self.upload_levels(&mip_chain(rgba))
+    }
+
+    fn upload_levels(&self, levels: &[(u32, Vec<u8>)]) -> wgpu::BindGroup {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("tile"),
             size: wgpu::Extent3d { width: TILE_SIZE, height: TILE_SIZE, depth_or_array_layers: 1 },
@@ -735,19 +785,46 @@ impl Renderer {
         })
     }
 
-    /// Compose une tuile avec le compositeur de référence et la téléverse.
-    fn ensure_composed(&mut self, key: CacheKey, doc: &Document, tile: TileKey) {
-        if let Some(entry) = self.cache.get_mut(&key) {
-            if matches!(entry.source, Source::Revision(r) if r == doc.revision()) {
-                entry.last_used = self.frame;
-                return;
+    /// Compose, en parallèle, les tuiles absentes ou périmées, puis les téléverse.
+    fn compose_missing(&mut self, doc: &Document, level: u32, keys: &[TileKey]) {
+        let now = Structure::of(doc);
+        let structure = match &self.structure {
+            Some(s) if **s == now => s.clone(),
+            _ => Arc::new(now),
+        };
+        self.structure = Some(structure.clone());
+        let mut stale: Vec<(TileKey, Sources)> = Vec::new();
+        for &key in keys {
+            let sources = Sources::of(doc, key);
+            match self.cache.get_mut(&(doc.id, LayerId(0), level, key)) {
+                Some(entry)
+                    if matches!(&entry.source, Source::Composed(st, so)
+                        if (Arc::ptr_eq(st, &structure) || **st == *structure) && so.same(&sources)) =>
+                {
+                    entry.last_used = self.frame;
+                }
+                _ => stale.push((key, sources)),
             }
         }
-        let composed = openpics_core::composite::composite_tile(doc, tile);
-        let bytes: Vec<u8> = composed.iter().flat_map(|p| p.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
-        let bind_group = self.upload_tile(&bytes);
-        self.cache
-            .insert(key, CachedTile { source: Source::Revision(doc.revision()), bind_group, last_used: self.frame });
+        let built: Vec<(TileKey, Sources, MipBytes)> = stale
+            .into_par_iter()
+            .map(|(key, sources)| {
+                let px = openpics_core::composite::composite_tile(doc, key);
+                let mut bytes = Vec::with_capacity(px.len() * 4);
+                for p in &px {
+                    bytes.extend(p.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
+                }
+                (key, sources, mip_chain(&bytes))
+            })
+            .collect();
+        for (key, sources, levels) in built {
+            let bind_group = self.upload_levels(&levels);
+            let source = Source::Composed(structure.clone(), sources);
+            self.cache.insert(
+                (doc.id, LayerId(0), level, key),
+                CachedTile { source, bind_group, last_used: self.frame, built: self.frame },
+            );
+        }
     }
 
     /// Retire les tuiles les moins récemment vues quand le cache dépasse son plafond.
@@ -871,7 +948,11 @@ fn px(v: f64) -> f32 {
     (v.floor() + 0.5) as f32
 }
 
-fn build_lines(frame: &FrameParams<'_>, size: (u32, u32)) -> Vec<LineVertex> {
+fn build_lines(
+    frame: &FrameParams<'_>,
+    selection: Option<(&openpics_core::TileGrid, u32)>,
+    size: (u32, u32),
+) -> Vec<LineVertex> {
     let Some(doc) = frame.document else {
         return Vec::new();
     };
@@ -934,21 +1015,22 @@ fn build_lines(frame: &FrameParams<'_>, size: (u32, u32)) -> Vec<LineVertex> {
         }
     }
 
-    if let Some(mask) = frame.selection {
+    if let Some((mask, level)) = selection {
         let v = vp.visible_doc_rect(openpics_core::Size::new(size.0, size.1));
+        let k = f64::from(1u32 << level);
+        let cut = |v: i64| (v >> level).clamp(0, i64::from(u32::MAX)) as u32;
         let rect = (
-            v.x.max(0) as u32,
-            v.y.max(0) as u32,
-            (i64::from(v.x) + i64::from(v.w)).clamp(0, i64::from(u32::MAX)) as u32,
-            (i64::from(v.y) + i64::from(v.h)).clamp(0, i64::from(u32::MAX)) as u32,
+            cut(i64::from(v.x)),
+            cut(i64::from(v.y)),
+            cut(i64::from(v.x) + i64::from(v.w)).saturating_add(1),
+            cut(i64::from(v.y) + i64::from(v.h)).saturating_add(1),
         );
+        // Tirets noirs et blancs de la même longueur à l'écran, quel que soit le zoom.
+        let dash = (6.0 * frame.scale / (vp.zoom * k)).max(1.0);
         for e in openpics_core::selection::outline(mask, rect, MAX_OUTLINE_SEGMENTS) {
-            let (a, b) = (
-                vp.doc_to_screen(openpics_core::Vec2::new(f64::from(e[0]), f64::from(e[1]))),
-                vp.doc_to_screen(openpics_core::Vec2::new(f64::from(e[2]), f64::from(e[3]))),
-            );
-            // Alternance noir/blanc par blocs de 4 pixels de document : lisible sur tous les fonds.
-            let black = (e[0] as u32 / 4 + e[1] as u32 / 4) % 2 == 0;
+            let at = |x, y| vp.doc_to_screen(openpics_core::Vec2::new(f64::from(x) * k, f64::from(y) * k));
+            let (a, b) = (at(e[0], e[1]), at(e[2], e[3]));
+            let black = ((f64::from(e[0]) + f64::from(e[1])) / dash) as i64 % 2 == 0;
             let color = if black { [0.0, 0.0, 0.0, 1.0] } else { [1.0, 1.0, 1.0, 1.0] };
             line([px(a.x), px(a.y)], [px(b.x), px(b.y)], color);
         }
@@ -988,38 +1070,12 @@ fn build_lines(frame: &FrameParams<'_>, size: (u32, u32)) -> Vec<LineVertex> {
         line([x0, y1], [x0, y0], color);
     }
 
-    if let Some(ov) = frame.overlay {
-        let violet = [0.635, 0.231, 0.769, 1.0];
-        let white = [1.0, 1.0, 1.0, 1.0];
-        let scr = |p: (f64, f64)| {
-            let v = vp.doc_to_screen(openpics_core::Vec2::new(p.0, p.1));
-            [px(v.x), px(v.y)]
-        };
-        for seg in ov.segments.iter().take(MAX_OUTLINE_SEGMENTS) {
-            line(scr(seg[0]), scr(seg[1]), violet);
-        }
-        // Carré centré sur `c`, demi-côté `r` (px d'écran).
-        let mut square = |c: [f32; 2], r: f32, color: [f32; 4]| {
-            let (x0, y0, x1, y1) = (c[0] - r, c[1] - r, c[0] + r, c[1] + r);
-            line([x0, y0], [x1, y0], color);
-            line([x1, y0], [x1, y1], color);
-            line([x1, y1], [x0, y1], color);
-            line([x0, y1], [x0, y0], color);
-        };
-        for &h in &ov.handles {
-            square(scr(h), 2.0, violet);
-        }
-        for &a in &ov.anchors {
-            square(scr(a), 4.0, violet);
-            square(scr(a), 3.0, white);
-        }
-        if let Some(sel) = ov.selected {
-            for r in [1.0, 2.0, 3.0, 4.0] {
-                square(scr(sel), r, violet);
-            }
-        }
-    }
     out
+}
+
+/// Niveau de réduction : le plus grand qui donne encore au moins un pixel d'image par pixel d'écran.
+fn mip_level(zoom: f64) -> u32 {
+    if zoom > 0.0 && zoom <= 0.5 { (1.0 / zoom).log2().floor().min(8.0) as u32 } else { 0 }
 }
 
 #[cfg(test)]
@@ -1069,6 +1125,7 @@ mod tests {
             preview_guide: None,
             selection: None,
             overlay: None,
+            scale: 1.0,
         };
         let img = r.render_to_rgba8(&frame, (100, 100)).unwrap();
         let p = pixel(&img, 100, 20, 20);
@@ -1093,6 +1150,7 @@ mod tests {
             preview_guide: None,
             selection: Some(&mask),
             overlay: None,
+            scale: 1.0,
         };
         let with = r.render_to_rgba8(&frame, (300, 300)).unwrap();
         let without = r.render_to_rgba8(&FrameParams { selection: None, ..frame }, (300, 300)).unwrap();
@@ -1132,15 +1190,39 @@ mod tests {
             preview_guide: None,
             selection: None,
             overlay: None,
+            scale: 1.0,
         };
         // 1 px de doc à 2 % = 0,02 px d'écran : seul le contour (4 segments) doit rester.
-        assert_eq!(build_lines(&frame, (800, 600)).len(), 8);
+        assert_eq!(build_lines(&frame, None, (800, 600)).len(), 8);
+    }
+
+    /// Le moteur est rendu avant son tour (ordre des champs).
+    struct Alone {
+        renderer: Renderer,
+        _turn: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl std::ops::Deref for Alone {
+        type Target = Renderer;
+        fn deref(&self) -> &Renderer {
+            &self.renderer
+        }
+    }
+
+    impl std::ops::DerefMut for Alone {
+        fn deref_mut(&mut self) -> &mut Renderer {
+            &mut self.renderer
+        }
     }
 
     /// Rendu réel hors écran ; ignoré (avec message) si la machine n'a aucun adaptateur.
-    fn headless() -> Option<Renderer> {
+    ///
+    /// Un seul à la fois : ouvrir plusieurs GPU en même temps fait parfois tomber le pilote logiciel de la CI.
+    fn headless() -> Option<Alone> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match Renderer::new_headless() {
-            Ok(r) => Some(r),
+            Ok(renderer) => Some(Alone { renderer, _turn: turn }),
             // En CI on veut un échec franc plutôt qu'un test « vert » qui n'a rien rendu.
             Err(e) if std::env::var_os("OPENPICS_REQUIRE_GPU").is_some() => {
                 panic!("GPU requis : {e}")
@@ -1160,7 +1242,7 @@ mod tests {
             segments: vec![[(10.0, 50.0), (90.0, 50.0)]],
             anchors: vec![(10.0, 50.0)],
             handles: vec![(50.0, 20.0)],
-            selected: None,
+            ..Default::default()
         };
         let base = FrameParams {
             document: Some(&doc),
@@ -1170,10 +1252,12 @@ mod tests {
             preview_guide: None,
             selection: None,
             overlay: None,
+            scale: 1.0,
         };
         let plain = r.render_to_rgba8(&base, (100, 100)).unwrap();
         let drawn = r.render_to_rgba8(&FrameParams { overlay: Some(&ov), ..base }, (100, 100)).unwrap();
-        let violet = |p: [u8; 4]| p[2] > 150 && p[0] > 120 && p[1] < 100;
+        // Prune de la marque (#5E2370).
+        let violet = |p: [u8; 4]| p[0].abs_diff(94) < 12 && p[1].abs_diff(35) < 12 && p[2].abs_diff(112) < 12;
         assert!(violet(pixel(&drawn, 100, 60, 50)), "le tracé est violet : {:?}", pixel(&drawn, 100, 60, 50));
         assert!(violet(pixel(&drawn, 100, 52, 20)), "la poignée est dessinée");
         assert_eq!(pixel(&drawn, 100, 13, 47), [255, 255, 255, 255], "carré intérieur du point : blanc");
@@ -1200,6 +1284,7 @@ mod tests {
                 preview_guide: None,
                 selection: None,
                 overlay: None,
+                scale: 1.0,
             }
         }
         let before = r.render_to_rgba8(&frame(&doc), (100, 100)).unwrap();
@@ -1231,6 +1316,7 @@ mod tests {
             preview_guide: None,
             selection: None,
             overlay: None,
+            scale: 1.0,
         };
         let a = rgba.render_to_rgba8(&frame, (40, 40)).unwrap();
         let b = bgra.render_to_rgba8(&frame, (40, 40)).unwrap();
@@ -1258,6 +1344,7 @@ mod tests {
             preview_guide: None,
             selection: None,
             overlay: None,
+            scale: 1.0,
         };
         let img = r.render_to_rgba8(&frame, (700, 700)).unwrap();
         // pixel doc (10,10) -> écran (20+20 .. 20+22, 30+20 .. 30+22)
@@ -1286,6 +1373,7 @@ mod tests {
                 preview_guide: None,
                 selection: None,
                 overlay: None,
+                scale: 1.0,
             }
         }
         let a = r.render_to_rgba8(&frame(&doc), (300, 300)).unwrap();
@@ -1312,6 +1400,7 @@ mod tests {
             preview_guide: None,
             selection: None,
             overlay: None,
+            scale: 1.0,
         };
         let a = r.render_to_rgba8(&frame, (300, 300)).unwrap();
         assert_eq!(pixel(&a, 300, 10, 10), [31, 39, 184, 255], "produit attendu, pas le dernier calque tel quel");
@@ -1322,6 +1411,40 @@ mod tests {
         let frame2 = FrameParams { document: Some(&doc2), ..frame };
         let b = r.render_to_rgba8(&frame2, (300, 300)).unwrap();
         assert_eq!(pixel(&b, 300, 10, 10), [153, 77, 230, 255]);
+    }
+
+    /// Une photo de 24 Mpx avec un réglage, vue en entier : on ne compose que ce que l'écran montre.
+    #[test]
+    fn a_large_photo_stays_quick_and_right_when_zoomed_out() {
+        let Some(mut r) = headless() else { return };
+        let (w, h) = (6000u32, 4000u32);
+        let row: Vec<u8> = (0..w).flat_map(|x| [(x / 24) as u8, 120, 60, 255]).collect();
+        let mut d = Document::new(DocId(1), "t", Size::new(w, h)).unwrap();
+        d.layers[0].pixels = openpics_core::TileGrid::from_rgba8(w, h, &row.repeat(h as usize)).unwrap();
+        d.layers[0].opacity = 0.999; // force le compositeur
+        fn frame(d: &Document) -> FrameParams<'_> {
+            FrameParams {
+                document: Some(d),
+                viewport: Viewport { zoom: 0.2, origin: openpics_core::Vec2::new(0.0, 0.0) },
+                settings: ViewSettings::default(),
+                theme: Theme::Light,
+                preview_guide: None,
+                selection: None,
+                overlay: None,
+                scale: 1.0,
+            }
+        }
+        let a = r.render_to_rgba8(&frame(&d), (1200, 800)).unwrap();
+        let red = pixel(&a, 1200, 600, 400)[0];
+        assert!(red.abs_diff(125) <= 3, "couleur juste au centre : {red}");
+        let composed = r.cache.len();
+        assert!(composed <= 6 * 4, "au plus les tuiles réduites visibles : {composed}");
+        d.layers[0].pixels.put_pixel(3000, 2000, [0, 0, 0, 255]);
+        d.touch();
+        let before: Vec<u64> = r.cache.values().map(|c| c.built).collect();
+        r.render_to_rgba8(&frame(&d), (1200, 800)).unwrap();
+        let rebuilt = r.cache.values().filter(|c| !before.contains(&c.built)).count();
+        assert_eq!(rebuilt, 1, "un coup de pinceau ne refait que sa tuile");
     }
 
     #[test]
@@ -1337,6 +1460,7 @@ mod tests {
             preview_guide: None,
             selection: None,
             overlay: None,
+            scale: 1.0,
         };
         let img = r.render_to_rgba8(&frame, (200, 200)).unwrap();
         let p = pixel(&img, 200, 60, 150);

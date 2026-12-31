@@ -1,10 +1,11 @@
 import { t as tr } from "../i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { ACTIONS } from "../actions";
 import { physicalRect, setCanvasHost } from "../canvasHost";
 import { decodeFrame } from "../frozenFrame";
 import { useStore } from "../store";
+import { Home } from "./Home";
+import { StatusBar } from "./StatusBar";
 import { RULER_SIZE, Rulers } from "./Rulers";
 
 /**
@@ -14,8 +15,8 @@ import { RULER_SIZE, Rulers } from "./Rulers";
 export function CanvasArea() {
   const hasDoc = useStore((s) => (s.snapshot?.docs.length ?? 0) > 0);
   // Fenêtre native toujours au-dessus du HTML : on la cache pendant un menu ou un dialogue.
-  const overlay = useStore((s) => s.dialog !== null || s.menuOpen);
-  const showRulers = useStore((s) => s.snapshot?.settings.showRulers ?? true);
+  const overlay = useStore((s) => s.dialog !== null || s.menuOpen || s.context !== null);
+  const showRulers = useStore((s) => s.expert && (s.snapshot?.settings.showRulers ?? true));
   const hostRef = useRef<HTMLDivElement>(null);
   const frozenRef = useRef<HTMLCanvasElement>(null);
   const [frozen, setFrozen] = useState(false);
@@ -25,7 +26,7 @@ export function CanvasArea() {
   const measure = useCallback(() => {
     const el = hostRef.current;
     if (el) setSize({ width: el.clientWidth, height: el.clientHeight });
-    const rect = hasDoc ? physicalRect() : { x: 0, y: 0, width: 0, height: 0 };
+    const rect = hasDoc ? physicalRect() : { x: 0, y: 0, width: 0, height: 0, scale: 1 };
     if (!rect) return;
     const key = JSON.stringify(rect);
     if (key === last.current) return;
@@ -89,27 +90,18 @@ export function CanvasArea() {
     };
   }, [measure]);
 
-  if (!hasDoc) {
-    return (
-      <div className="welcome">
-        <img src="/favicon.svg" alt="" width={96} height={96} />
-        <h1>{tr("Bienvenue dans OpenPics")}</h1>
-        <p>{tr("Créez un document ou ouvrez une image. Vous pouvez aussi glisser des fichiers dans cette fenêtre.")}</p>
-        <div className="row">
-          <button className="btn" onClick={() => void ACTIONS["file.new"]?.run()}>{tr("Nouveau document")}</button>
-          <button className="btn secondary" onClick={() => void ACTIONS["file.open"]?.run()}>{tr("Ouvrir une image…")}</button>
-        </div>
-      </div>
-    );
-  }
+  if (!hasDoc) return <Home />;
 
   const r = showRulers ? RULER_SIZE : 0;
   return (
-    <div className="center" style={{ gridTemplateColumns: `${r}px 1fr`, gridTemplateRows: `${r}px 1fr` }}>
-      {showRulers && <Rulers width={size.width} height={size.height} />}
-      <div ref={hostRef} className="canvas-host" style={{ gridColumn: 2, gridRow: 2 }} aria-label={tr("Zone de dessin")}>
-        <canvas ref={frozenRef} className="canvas-frozen" hidden={!frozen} aria-hidden="true" />
+    <div className="stage">
+      <div className="center" style={{ gridTemplateColumns: `${r}px minmax(0, 1fr)`, gridTemplateRows: `${r}px minmax(0, 1fr)` }}>
+        {showRulers && <Rulers width={size.width} height={size.height} />}
+        <div ref={hostRef} className="canvas-host" style={{ gridColumn: 2, gridRow: 2 }} aria-label={tr("Zone de dessin")}>
+          <canvas ref={frozenRef} className="canvas-frozen" hidden={!frozen} aria-hidden="true" />
+        </div>
       </div>
+      <StatusBar />
     </div>
   );
 }

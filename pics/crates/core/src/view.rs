@@ -113,6 +113,16 @@ pub struct EditOverlay {
     pub handles: Vec<(f64, f64)>,
     /// Point ou poignée en cours de manipulation.
     pub selected: Option<(f64, f64)>,
+    /// Zone gardée claire : tout ce qui est autour est assombri (recadrage). Quadrilatère convexe.
+    pub keep: Option<[(f64, f64); 4]>,
+    /// Traits fins clairs (règle des tiers du recadrage).
+    pub thirds: Vec<[(f64, f64); 2]>,
+    /// Lignes d'alignement qui apparaissent pendant un déplacement.
+    pub smart: Vec<[(f64, f64); 2]>,
+    /// Cercles à l'échelle du document : taille du pinceau sous le curseur (centre, rayon).
+    pub rings: Vec<((f64, f64), f64)>,
+    /// Poignées rondes (rotation).
+    pub knobs: Vec<(f64, f64)>,
 }
 
 /// Réglages d'affichage, communs à tous les documents.

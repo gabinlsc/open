@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pics, l’éditeur d’images libre pour Windows</title>
-<meta name="description" content="Télécharger Pics (OpenPics), l’éditeur d’images libre et gratuit pour Windows 10 et 11. Calques, détourage, texte, filtres. Sans compte.">
+<meta name="description" content="Pics (OpenPics), l’éditeur d’images libre et gratuit pour Windows 10 et 11. Retouche, détourage en un clic, texte, et un mode Expert. Sans compte.">
 <link rel="canonical" href="https://open.glsc.fr/pics/">
 <meta name="theme-color" content="#5E2370">
 <meta property="og:type" content="website">
@@ -12,7 +12,7 @@
 <meta property="og:site_name" content="Open">
 <meta property="og:url" content="https://open.glsc.fr/pics/">
 <meta property="og:title" content="Pics, l’éditeur d’images libre pour Windows">
-<meta property="og:description" content="Télécharger Pics (OpenPics), l’éditeur d’images libre et gratuit pour Windows 10 et 11. Calques, détourage, texte, filtres. Sans compte.">
+<meta property="og:description" content="Pics (OpenPics), l’éditeur d’images libre et gratuit pour Windows 10 et 11. Retouche, détourage en un clic, texte, et un mode Expert. Sans compte.">
 <meta property="og:image" content="https://open.glsc.fr/assets/brand/pics-partage.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -22,7 +22,7 @@
 <link rel="icon" href="../assets/brand/pics-icone.svg?v=2" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../assets/brand/pics-180.png?v=2">
 <link rel="preload" href="../assets/fonts/onest.woff2?v=2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/site.css?v=2">
+<link rel="stylesheet" href="../assets/site.css?v=3">
 </head>
 <body>
 <a class="passer" href="#contenu">Aller au contenu</a>
@@ -36,7 +36,7 @@
 <div class="pics large">
   <div>
     <h1>Retouchez, détourez, composez.</h1>
-    <p>Pics est un éditeur d’images complet et gratuit. Vos photos ne quittent pas votre ordinateur.</p>
+    <p>Déposez une photo, cliquez, c’est fait. Pics est gratuit, et vos images ne quittent pas votre ordinateur.</p>
     <a class="btn" id="principal" href="#telecharger">Télécharger pour Windows</a>
     <span class="petit" id="principal-info">Windows 10 et 11, 64 bits. <a style="white-space:nowrap" href="#telecharger">Autres formats</a></span>
   </div>
@@ -45,30 +45,28 @@
 </header>
 <main id="contenu">
 <section class="pale" aria-labelledby="t-vues"><div class="visite large">
-  <h2 id="t-vues">Un vrai éditeur</h2>
+  <h2 id="t-vues">Simple au début, complet quand il faut</h2>
   <div class="vues">
     <div role="tablist" aria-label="Aperçus de Pics" hidden>
-    <button type="button" role="tab" id="o-editeur" aria-controls="v-editeur" aria-selected="true">Des calques</button>
-    <button type="button" role="tab" id="o-arriere-plan" aria-controls="v-arriere-plan" aria-selected="false" tabindex=-1>Un détourage</button>
-    <button type="button" role="tab" id="o-vectoriel-texte" aria-controls="v-vectoriel-texte" aria-selected="false" tabindex=-1>Du texte et des formes</button>
-    <button type="button" role="tab" id="o-filtres" aria-controls="v-filtres" aria-selected="false" tabindex=-1>22 filtres</button>
-    <button type="button" role="tab" id="o-palette-commandes" aria-controls="v-palette-commandes" aria-selected="false" tabindex=-1>Tout au clavier</button>
-    <button type="button" role="tab" id="o-editeur-sombre" aria-controls="v-editeur-sombre" aria-selected="false" tabindex=-1>Un thème sombre</button>
+    <button type="button" role="tab" id="o-editeur" aria-controls="v-editeur" aria-selected="true">Retoucher</button>
+    <button type="button" role="tab" id="o-arriere-plan" aria-controls="v-arriere-plan" aria-selected="false" tabindex=-1>Détourer</button>
+    <button type="button" role="tab" id="o-texte-formes" aria-controls="v-texte-formes" aria-selected="false" tabindex=-1>Composer</button>
+    <button type="button" role="tab" id="o-ambiances" aria-controls="v-ambiances" aria-selected="false" tabindex=-1>Donner une ambiance</button>
+    <button type="button" role="tab" id="o-expert-sombre" aria-controls="v-expert-sombre" aria-selected="false" tabindex=-1>Passer en Expert</button>
     </div>
     <div>
-    <figure role="tabpanel" id="v-editeur" aria-labelledby="o-editeur"><img src="captures/editeur.webp?v=2" alt="Capture de Pics : des calques" width="1920" height="1080"><figcaption>Chaque réglage est un calque. Votre photo d’origine n’est jamais abîmée.</figcaption></figure>
-    <figure role="tabpanel" id="v-arriere-plan" aria-labelledby="o-arriere-plan"><img src="captures/arriere-plan.webp?v=2" alt="Capture de Pics : un détourage" width="1920" height="1080" loading=lazy><figcaption>L’arrière-plan disparaît, et vous pouvez toujours le faire revenir.</figcaption></figure>
-    <figure role="tabpanel" id="v-vectoriel-texte" aria-labelledby="o-vectoriel-texte"><img src="captures/vectoriel-texte.webp?v=2" alt="Capture de Pics : du texte et des formes" width="1920" height="1080" loading=lazy><figcaption>De quoi faire une affiche sans changer de logiciel.</figcaption></figure>
-    <figure role="tabpanel" id="v-filtres" aria-labelledby="o-filtres"><img src="captures/filtres.webp?v=2" alt="Capture de Pics : 22 filtres" width="1920" height="1080" loading=lazy><figcaption>Le résultat s’affiche pendant que vous réglez.</figcaption></figure>
-    <figure role="tabpanel" id="v-palette-commandes" aria-labelledby="o-palette-commandes"><img src="captures/palette-commandes.webp?v=2" alt="Capture de Pics : tout au clavier" width="1920" height="1080" loading=lazy><figcaption>Ctrl+K, trois lettres, et la commande est là.</figcaption></figure>
-    <figure role="tabpanel" id="v-editeur-sombre" aria-labelledby="o-editeur-sombre"><img src="captures/editeur-sombre.webp?v=2" alt="Capture de Pics : un thème sombre" width="1920" height="1080" loading=lazy><figcaption>Pour travailler tard, ou juste par goût.</figcaption></figure>
+    <figure role="tabpanel" id="v-editeur" aria-labelledby="o-editeur"><img src="captures/editeur.webp?v=3" alt="Capture de Pics : retoucher" width="1920" height="1080"><figcaption>Des curseurs, des ambiances, des effets. Votre photo d’origine n’est jamais abîmée.</figcaption></figure>
+    <figure role="tabpanel" id="v-arriere-plan" aria-labelledby="o-arriere-plan"><img src="captures/arriere-plan.webp?v=3" alt="Capture de Pics : détourer" width="1920" height="1080" loading=lazy><figcaption>Un clic et le fond disparaît. Un détail a sauté ? Un coup de pinceau le ramène.</figcaption></figure>
+    <figure role="tabpanel" id="v-texte-formes" aria-labelledby="o-texte-formes"><img src="captures/texte-formes.webp?v=3" alt="Capture de Pics : composer" width="1920" height="1080" loading=lazy><figcaption>Du texte, des formes, un nouveau fond : l’affiche est faite.</figcaption></figure>
+    <figure role="tabpanel" id="v-ambiances" aria-labelledby="o-ambiances"><img src="captures/ambiances.webp?v=3" alt="Capture de Pics : donner une ambiance" width="1920" height="1080" loading=lazy><figcaption>Chaque ambiance s’affiche sur votre photo avant de choisir.</figcaption></figure>
+    <figure role="tabpanel" id="v-expert-sombre" aria-labelledby="o-expert-sombre"><img src="captures/expert-sombre.webp?v=3" alt="Capture de Pics : passer en Expert" width="1920" height="1080" loading=lazy><figcaption>Un bouton, et tout est là : calques, masques, 22 filtres, courbes, scripts, raccourcis.</figcaption></figure>
     </div>
   </div>
 </div></section>
 <section class="film" aria-labelledby="t-film"><div class="large">
-  <h2 id="t-film">Pics en 48 secondes</h2>
-  <video controls preload="none" playsinline poster="../assets/video/openpics-promo.webp?v=2" width="1920" height="1080" aria-label="Vidéo de présentation de Pics">
-    <source src="../assets/video/openpics-promo.mp4?v=2" type="video/mp4">
+  <h2 id="t-film">Pics en 31 secondes</h2>
+  <video controls preload="none" playsinline poster="../assets/video/openpics-promo.webp?v=5" width="1920" height="1080" aria-label="Vidéo de présentation de Pics">
+    <source src="../assets/video/openpics-promo.mp4?v=5" type="video/mp4">
   </video>
 </div></section>
 <section class="large" id="telecharger" aria-labelledby="t-dl">
@@ -77,8 +75,9 @@
     <li><div><h3>Dernière version</h3><span>Installeur et version portable, sur GitHub.</span></div><a class="btn" href="https://github.com/gabinlsc/open/releases/latest">Voir les fichiers</a></li>
   </ul>
   <div class="aide">
-    <div><h3>Windows affiche un avertissement ?</h3><p>C’est normal, Pics n’est pas encore signé. Cliquez sur « Informations complémentaires », puis sur « Exécuter quand même ».</p></div>
+    <div><h3>Windows affiche un avertissement ?</h3><p>Pics n’est pas encore signé, et Windows se méfie des programmes qu’il ne connaît pas. Cliquez sur « Informations complémentaires », puis sur « Exécuter quand même ». Chaque version est analysée avec Microsoft Defender avant d’être publiée.</p></div>
     <div><h3>Ce qu’il vous faut</h3><p>Windows 10 ou 11 en 64 bits. Une carte graphique compatible DirectX 12 ou Vulkan est conseillée, mais pas obligatoire.</p></div>
+    <div><h3>Vous avez déjà Pics ?</h3><p>Désinstallez l’ancienne version avant d’installer celle-ci. Vos réglages sont gardés.</p></div>
   </div>
   <details id="sums-wrap" hidden>
     <summary>Vérifier le fichier téléchargé</summary>
@@ -93,6 +92,6 @@
   <a class="par" href="https://studio.glsc.fr"><span>Créé par</span><img src="../assets/brand/studioglsc-logo-blanc.svg" alt="StudioGLSC" width="119" height="28"></a>
 </div></footer>
 <script src="../assets/pics.js?v=2"></script>
-<script src="../assets/releases.js?v=2"></script>
+<script src="../assets/releases.js?v=3"></script>
 </body>
 </html>

@@ -36,7 +36,7 @@ export function ResizeDialog() {
         <label>{tr("Largeur (px)")}<input inputMode="numeric" value={w} onChange={(e) => changeW(e.target.value)} /></label>
         <label>{tr("Hauteur (px)")}<input inputMode="numeric" value={h} onChange={(e) => changeH(e.target.value)} /></label>
         <label className="inline"><input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} /> {tr("Conserver les proportions")}</label>
-        <p className="muted">{tr("Les textes et formes vectorielles deviennent des calques de pixels. Les styles de calque (ombres…) ne sont pas mis à l'échelle.")}</p>
+        <p className="muted">{tr("Tous les calques suivent. Textes et formes restent modifiables.")}</p>
         <div className="actions">
           <button type="button" className="btn secondary" onClick={close}>{tr("Annuler")}</button>
           <button type="submit" className="btn" disabled={!valid}>{tr("Redimensionner")}</button>
@@ -93,7 +93,7 @@ export function ExportScalesDialog({ artboards }: { artboards: boolean }) {
         )}
         <div className="actions">
           <button type="button" className="btn secondary" onClick={close}>{tr("Annuler")}</button>
-          <button type="submit" className="btn" disabled={busy || chosen.length === 0}>{busy ? "Export…" : "Exporter…"}</button>
+          <button type="submit" className="btn" disabled={busy || chosen.length === 0}>{tr(busy ? "Un instant…" : "Exporter…")}</button>
         </div>
       </form>
     </Modal>
@@ -197,7 +197,7 @@ export function BrowserDialog() {
       <div className="form">
         <div className="row">
           <button className="btn small secondary" onClick={() => void pick()}>{tr("Choisir un dossier…")}</button>
-          <span>{dir ?? "—"}</span>
+          <span>{dir ?? ""}</span>
         </div>
         {error && <p role="alert" className="error">{error}</p>}
         {dir && files.length === 0 && !error && <p>{tr("Aucune image dans ce dossier.")}</p>}

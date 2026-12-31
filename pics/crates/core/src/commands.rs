@@ -19,6 +19,8 @@ pub struct ReplaceTiles {
     target: Target,
     before: HashMap<TileKey, TileSlot>,
     after: HashMap<TileKey, TileSlot>,
+    /// Peindre sur une image posée en fait des pixels : le modèle remplacé attend ici une annulation.
+    placed: Option<crate::LayerKind>,
 }
 
 impl ReplaceTiles {
@@ -44,7 +46,7 @@ impl ReplaceTiles {
             before.insert(key, b);
             after.insert(key, a);
         }
-        Some(Self { name: name.into(), layer, target, before, after })
+        Some(Self { name: name.into(), layer, target, before, after, placed: None })
     }
 
     fn write(&self, doc: &mut Document, tiles: &HashMap<TileKey, TileSlot>) -> Result<(), CoreError> {
@@ -66,11 +68,20 @@ impl Command for ReplaceTiles {
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<(), CoreError> {
-        self.write(doc, &self.after)
+        self.write(doc, &self.after)?;
+        let layer = doc.layer_mut(self.layer)?;
+        if matches!((&self.target, &layer.kind), (Target::Pixels, crate::LayerKind::Image(_))) {
+            self.placed = Some(std::mem::replace(&mut layer.kind, crate::LayerKind::Raster));
+        }
+        Ok(())
     }
 
     fn revert(&mut self, doc: &mut Document) -> Result<(), CoreError> {
-        self.write(doc, &self.before)
+        self.write(doc, &self.before)?;
+        if let Some(kind) = self.placed.take() {
+            doc.layer_mut(self.layer)?.kind = kind;
+        }
+        Ok(())
     }
 }
 
@@ -243,17 +254,32 @@ pub struct AddLayer {
     index: usize,
     layer: Option<Layer>,
     id: LayerId,
+    name: String,
 }
 
 impl AddLayer {
+    /// L'étape d'historique dit ce qui arrive : un texte, une forme, un réglage…
     pub fn new(index: usize, layer: Layer) -> Self {
-        Self { index, id: layer.id, layer: Some(layer) }
+        let name = match &layer.kind {
+            crate::LayerKind::Raster => "Nouveau calque".to_owned(),
+            crate::LayerKind::Image(_) => "Ajouter une image".to_owned(),
+            crate::LayerKind::Text(_) => "Ajouter un texte".to_owned(),
+            crate::LayerKind::Shape(_) => "Ajouter une forme".to_owned(),
+            crate::LayerKind::Group { .. } => "Nouveau groupe".to_owned(),
+            crate::LayerKind::Adjustment(_) => layer.name.clone(),
+        };
+        Self { index, id: layer.id, layer: Some(layer), name }
+    }
+
+    pub fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = name.into();
+        self
     }
 }
 
 impl Command for AddLayer {
     fn name(&self) -> &str {
-        "Nouveau calque"
+        &self.name
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<(), CoreError> {
@@ -402,16 +428,26 @@ impl Command for MoveLayer {
 pub struct AddMask {
     layer: LayerId,
     reveal: bool,
+    /// Masque tout fait, et le nom de l'action qui l'a produit.
+    ready: Option<(String, TileGrid)>,
 }
 
 impl AddMask {
     pub fn new(layer: LayerId, reveal: bool) -> Self {
-        Self { layer, reveal }
+        Self { layer, reveal, ready: None }
+    }
+
+    /// Ajoute un masque déjà dessiné (détourage) en une seule étape d'historique.
+    pub fn with(name: impl Into<String>, layer: LayerId, pixels: TileGrid) -> Self {
+        Self { layer, reveal: false, ready: Some((name.into(), pixels)) }
     }
 }
 
 impl Command for AddMask {
     fn name(&self) -> &str {
+        if let Some((name, _)) = &self.ready {
+            return name;
+        }
         if self.reveal { "Masque : tout révéler" } else { "Masque : tout masquer" }
     }
 
@@ -420,6 +456,10 @@ impl Command for AddMask {
         let layer = doc.layer_mut(self.layer)?;
         if layer.mask.is_some() {
             return Err(CoreError::HasMask(self.layer.0));
+        }
+        if let Some((_, pixels)) = &self.ready {
+            layer.mask = Some(Mask::new(pixels.clone()));
+            return Ok(());
         }
         let mut grid = TileGrid::new(layer.pixels.width(), layer.pixels.height())?;
         if reveal {
@@ -430,7 +470,7 @@ impl Command for AddMask {
                 }
             }
         }
-        layer.mask = Some(Mask { pixels: grid, enabled: true });
+        layer.mask = Some(Mask::new(grid));
         Ok(())
     }
 
@@ -612,6 +652,7 @@ impl SetLayerContent {
             crate::LayerKind::Text(t) => crate::LayerKind::Text(Box::new(t.sanitized())),
             crate::LayerKind::Shape(v) => crate::LayerKind::Shape(Box::new(v.sanitized())),
             crate::LayerKind::Adjustment(a) => crate::LayerKind::Adjustment(Box::new(a.sanitized())),
+            crate::LayerKind::Image(i) => crate::LayerKind::Image(Box::new(i.sanitized())),
             other => other,
         };
         Self { name: name.into(), layer, after: (kind, pixels), before: None }
@@ -639,6 +680,44 @@ impl Command for SetLayerContent {
         layer.kind = kind;
         layer.pixels = pixels;
         Ok(())
+    }
+}
+
+/// Remplace plusieurs calques d'un coup, chacun par sa nouvelle version (même identifiant) : un déplacement de groupe
+/// ou une transformation ne fait qu'une étape d'historique.
+pub struct SetLayers {
+    name: String,
+    layers: Vec<Layer>,
+}
+
+impl SetLayers {
+    pub fn new(name: impl Into<String>, layers: Vec<Layer>) -> Self {
+        Self { name: name.into(), layers }
+    }
+
+    fn swap(&mut self, doc: &mut Document) -> Result<(), CoreError> {
+        // Tout vérifier avant de toucher à quoi que ce soit : jamais d'échange à moitié fait.
+        for l in &self.layers {
+            doc.layer(l.id)?;
+        }
+        for l in &mut self.layers {
+            std::mem::swap(doc.layer_mut(l.id)?, l);
+        }
+        Ok(())
+    }
+}
+
+impl Command for SetLayers {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn apply(&mut self, doc: &mut Document) -> Result<(), CoreError> {
+        self.swap(doc)
+    }
+
+    fn revert(&mut self, doc: &mut Document) -> Result<(), CoreError> {
+        self.swap(doc)
     }
 }
 
@@ -1060,5 +1139,52 @@ mod tests {
         assert!(l.is_raster() && l.pixels.get_pixel(3, 3) == [0; 4]);
         d.redo().unwrap();
         assert!(d.layer(bottom).unwrap().text().is_some());
+    }
+
+    #[test]
+    fn painting_a_placed_image_turns_it_into_pixels_and_undo_brings_it_back() {
+        let mut d = Document::new(DocId(1), "t", Size::new(40, 40)).unwrap();
+        let id = d.layers[0].id;
+        let source = TileGrid::from_rgba8(80, 80, &[7; 80 * 80 * 4]).unwrap();
+        let image = crate::placed::ImageModel { pixels: source, matrix: crate::placed::IDENTITY };
+        d.layers[0].kind = crate::LayerKind::Image(Box::new(image));
+        let mut after = d.layers[0].pixels.clone();
+        after.put_pixel(3, 3, [1, 2, 3, 255]);
+        let cmd = ReplaceTiles::between("Pinceau", id, &d.layers[0].pixels, &after).unwrap();
+        d.execute(Box::new(cmd)).unwrap();
+        assert!(d.layers[0].is_raster());
+        d.undo().unwrap();
+        assert_eq!(d.layers[0].image().unwrap().pixels.width(), 80);
+        d.redo().unwrap();
+        assert!(d.layers[0].is_raster());
+    }
+
+    #[test]
+    fn several_layers_change_in_one_step() {
+        let mut d = Document::new(DocId(1), "t", Size::new(20, 20)).unwrap();
+        let b = d.add_layer("B", TileGrid::new(20, 20).unwrap());
+        let mut next = d.layers.clone();
+        next.iter_mut().for_each(|l| l.pixels.put_pixel(1, 1, [5; 4]));
+        d.execute(Box::new(SetLayers::new("Déplacer", next))).unwrap();
+        assert!(d.layers.iter().all(|l| l.pixels.get_pixel(1, 1) == [5; 4]));
+        d.undo().unwrap();
+        assert!(d.layers.iter().all(|l| l.pixels.get_pixel(1, 1) == [0; 4]));
+        let ghost = Layer::new(LayerId(999), "?", TileGrid::new(20, 20).unwrap());
+        let mut ok = d.layer(b).unwrap().clone();
+        ok.name = "autre".into();
+        assert!(d.execute(Box::new(SetLayers::new("x", vec![ok, ghost]))).is_err());
+        assert_eq!(d.layer(b).unwrap().name, "B", "rien n'est changé si un calque manque");
+    }
+
+    #[test]
+    fn a_moved_mask_remembers_its_origin_until_painted() {
+        let source = TileGrid::from_rgba8(30, 30, &[255; 30 * 30 * 4]).unwrap();
+        let rendered = TileGrid::from_rgba8(20, 20, &[255; 20 * 20 * 4]).unwrap();
+        let matrix = [[1.0, 0.0, -5.0], [0.0, 1.0, -5.0], [0.0, 0.0, 1.0]];
+        let placed = std::sync::Arc::new(crate::document::PlacedMask { source, matrix, rendered: rendered.clone() });
+        let mut m = Mask { pixels: rendered, enabled: true, placed: Some(placed) };
+        assert_eq!((m.source().0.width(), m.source().1), (30, matrix));
+        m.pixels.put_pixel(2, 2, [0; 4]);
+        assert_eq!((m.source().0.width(), m.source().1), (20, crate::placed::IDENTITY));
     }
 }

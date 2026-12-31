@@ -4,6 +4,7 @@
 //! document dans une surface native (ou une texture hors écran pour les tests).
 
 mod error;
+mod overlay;
 mod renderer;
 
 pub use error::GpuError;

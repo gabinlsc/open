@@ -1,0 +1,50 @@
+# Installe OpenPics, s'en sert pour de vrai, puis le désinstalle.
+# ⚠ Fait pour une machine jetable (CI) : installe, règle WebView2 par stratégie et prend la souris.
+param([Parameter(Mandatory)][ValidateSet("nsis", "msi", "portable")][string]$Facon, [Parameter(Mandatory)][string]$Dossier)
+$ErrorActionPreference = "Stop"
+$Dossier = (Resolve-Path $Dossier).Path
+$captures = Join-Path $PWD "captures"
+New-Item -ItemType Directory $captures -Force | Out-Null
+$un = { param($motif) (Get-ChildItem $Dossier -Recurse -File -Filter $motif | Select-Object -First 1).FullName }
+
+function Lancer($programme, $arguments) {
+  $p = Start-Process $programme -ArgumentList $arguments -PassThru
+  if (-not $p.WaitForExit(120000)) { & "$PSScriptRoot/capture.ps1" "$captures/bloque.png"; $p.Kill($true); throw "Bloqué : $programme $arguments" }
+  if ($p.ExitCode) { throw "Échec ($($p.ExitCode)) : $programme $arguments" }
+}
+
+$debut = Get-Date
+switch ($Facon) {
+  "nsis" { Lancer (& $un "*-setup.exe") "/S"; $exe = "$env:LOCALAPPDATA\OpenPics\openpics.exe" }
+  "msi" { Lancer "msiexec.exe" "/i `"$(& $un "*.msi")`" /qn /norestart"; $exe = "$env:ProgramFiles\OpenPics\openpics.exe" }
+  "portable" { Expand-Archive (& $un "*.zip") portable; $exe = "$PWD\portable\OpenPics\OpenPics.exe" }
+}
+if (-not (Test-Path $exe)) { throw "Absent après installation : $exe" }
+Write-Host "Installé en $([math]::Round(((Get-Date) - $debut).TotalSeconds, 1)) s"
+
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Host "Résolution inchangée." }
+# Ouvre l'interface au pilotage. La stratégie sert là où la variable d'environnement est ignorée.
+$options = "--remote-debugging-port=9222"
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $options
+$cle = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+New-Item $cle -Force | Out-Null
+New-ItemProperty $cle -Name (Split-Path $exe -Leaf) -Value $options -Force | Out-Null
+
+Start-Process $exe -ArgumentList "`"$(Resolve-Path "$PSScriptRoot/../showcase/assets/orange.png")`""
+$ErrorActionPreference = "Continue"
+node "$PSScriptRoot/essai.mjs" $captures
+$code = $LASTEXITCODE
+Get-Process openpics -ErrorAction SilentlyContinue | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+Start-Sleep 4
+if (Get-Process openpics -ErrorAction SilentlyContinue) { Write-Host "raté  l'appli ne se ferme pas"; $code = 1; Stop-Process -Name openpics -Force }
+
+$ErrorActionPreference = "Stop"
+switch ($Facon) {
+  "nsis" { Lancer "$env:LOCALAPPDATA\OpenPics\uninstall.exe" "/S" }
+  "msi" { Lancer "msiexec.exe" "/x `"$(& $un "*.msi")`" /qn /norestart" }
+}
+if ($Facon -ne "portable") {
+  for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep 1 }
+  if (Test-Path $exe) { Write-Host "raté  encore là après désinstallation : $exe"; $code = 1 } else { Write-Host "bon   désinstallé" }
+}
+exit $code

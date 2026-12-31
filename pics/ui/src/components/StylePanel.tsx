@@ -2,6 +2,7 @@ import { t as tr } from "../i18n";
 import { useEffect, useState } from "react";
 import { api, type BlendInfo, type LayerDto, type StyleDto } from "../api";
 import { useStore } from "../store";
+import { Block, ColorInput, Switch } from "./Bits";
 import { parseNumber, replaceStyle, STYLE_KINDS, toggleStyle } from "../styles";
 
 /** Champ numérique : n'envoie la valeur (donc un état d'historique) qu'à la validation. */
@@ -25,7 +26,7 @@ function Color({ label, value, onChange }: { label: string; value: string; onCha
   return (
     <label className="num">
       <span>{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
+      <ColorInput label={label} value={value} onChange={onChange} />
     </label>
   );
 }
@@ -99,24 +100,30 @@ function Editor({ style, modes, onChange }: { style: StyleDto; modes: BlendInfo[
   }
 }
 
-export function StylePanel({ layer }: { layer: LayerDto }) {
+const SIMPLE_NAMES: Record<string, string> = { drop_shadow: "Ombre", outer_glow: "Lueur", stroke: "Contour", color_overlay: "Couleur", gradient_overlay: "Dégradé" };
+
+/** Effets autour et sur le calque. `simple` : l'ombre, la lueur et le contour seulement. */
+export function StylePanel({ layer, simple }: { layer: LayerDto; simple?: boolean }) {
   const run = useStore((s) => s.run);
   const modes = useStore((s) => s.snapshot?.blendModes ?? []);
   const set = (styles: StyleDto[]) => void run(() => api.layerSetStyles(layer.id, styles));
+  // Le contour d'une forme se règle déjà au-dessus.
+  const kinds = STYLE_KINDS.filter(({ kind }) => !simple || kind === "drop_shadow" || kind === "outer_glow" || (kind === "stroke" && !layer.shape));
   return (
-    <fieldset className="checks styles">
-      <legend>{tr("Styles de calque")}</legend>
-      {STYLE_KINDS.map(({ kind, label }) => {
+    <Block title={tr("Relief")}>
+      {kinds.map(({ kind }) => {
         const style = layer.styles.find((s) => s.kind === kind);
+        const name = tr(SIMPLE_NAMES[kind] ?? kind);
         return (
           <div key={kind} className="style-row">
-            <label>
-              <input type="checkbox" checked={style !== undefined} onChange={(e) => set(toggleStyle(layer.styles, kind, e.target.checked))} /> {tr(label)}
-            </label>
+            <div className="row between">
+              <span>{name}</span>
+              <Switch label={name} on={style !== undefined} onChange={(on) => set(toggleStyle(layer.styles, kind, on))} />
+            </div>
             {style && <Editor style={style} modes={modes} onChange={(next) => set(replaceStyle(layer.styles, next))} />}
           </div>
         );
       })}
-    </fieldset>
+    </Block>
   );
 }

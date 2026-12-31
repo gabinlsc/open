@@ -58,7 +58,7 @@ export function PaletteDialog() {
   };
 
   return (
-    <Modal title={t("Palette de commandes…")} onClose={close}>
+    <Modal title={t("Toutes les commandes")} onClose={close}>
       <div className="form" onKeyDown={onKeyDown}>
         <input
           role="combobox"
@@ -67,7 +67,7 @@ export function PaletteDialog() {
           aria-activedescendant={results[index] ? `palette-${index}` : undefined}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("Palette de commandes…")}
+          placeholder={t("Chercher une action ou un effet")}
           autoFocus
         />
         <ul id="palette-list" role="listbox" className="palette-list" ref={listRef}>
@@ -77,7 +77,7 @@ export function PaletteDialog() {
               {r.hint && <kbd>{r.hint}</kbd>}
             </li>
           ))}
-          {results.length === 0 && <li className="empty">—</li>}
+          {results.length === 0 && <li className="empty">{tr("Rien ne correspond.")}</li>}
         </ul>
       </div>
     </Modal>
@@ -155,11 +155,11 @@ export function BatchDialog() {
         <p className="hint">{t("Applique un filtre (avec ses valeurs par défaut) à toutes les images du dossier, sans toucher aux originaux.")}</p>
         <div className="row">
           <button className="btn small secondary" onClick={() => void pick(setInput)}>{t("Dossier source…")}</button>
-          <span>{input || "—"}</span>
+          <span>{input}</span>
         </div>
         <div className="row">
           <button className="btn small secondary" onClick={() => void pick(setOutput)}>{t("Dossier de sortie…")}</button>
-          <span>{output || "—"}</span>
+          <span>{output}</span>
         </div>
         <label>
           {t("Filtre")}
@@ -184,7 +184,7 @@ export function BatchDialog() {
         )}
         <div className="actions">
           <button className="btn secondary" onClick={close}>{t("Fermer")}</button>
-          <button className="btn" disabled={busy || !input || !output || !def} onClick={() => void run()}>{busy ? "Traitement…" : "Lancer"}</button>
+          <button className="btn" disabled={busy || !input || !output || !def} onClick={() => void run()}>{tr(busy ? "Un instant…" : "Lancer")}</button>
         </div>
       </div>
     </Modal>

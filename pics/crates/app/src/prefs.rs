@@ -14,11 +14,21 @@ pub struct Prefs {
     pub theme: ThemeChoice,
     pub settings: ViewSettings,
     pub keymap: Keymap,
+    /// Mode Expert : tous les outils et menus.
+    pub expert: bool,
+    /// Fichiers ouverts récemment, du plus récent au plus ancien. Ils ne quittent jamais la machine.
+    pub recent: Vec<PathBuf>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: ThemeChoice::System, settings: ViewSettings::default(), keymap: Keymap::default() }
+        Self {
+            theme: ThemeChoice::System,
+            settings: ViewSettings::default(),
+            keymap: Keymap::default(),
+            expert: false,
+            recent: Vec::new(),
+        }
     }
 }
 

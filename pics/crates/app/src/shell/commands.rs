@@ -8,16 +8,25 @@ use tauri::State;
 
 use super::Shared;
 use crate::dto::{
-    AppStatus, AxisDto, CanvasRect, GuideDrag, ImageOp, KeymapDto, LayerPropsDto, OpenResult, PaintOptionsDto,
-    ResolvedTheme, SettingsDto, ShapeDto, Snapshot, StyleDto, TextDto, ThemeChoice, Tool, ToolOptionsDto, TransformDto,
+    AlignTo, AppStatus, AxisDto, CanvasRect, DropPlace, ExportDto, FrameDto, GuideDrag, ImageOp, KeymapDto,
+    LayerPropsDto, OpenResult, PaintOptionsDto, RecentDto, ResolvedTheme, SettingsDto, ShapeDto, Snapshot, StyleDto,
+    TextDto, ThemeChoice, Tool, ToolOptionsDto, TransformDto,
 };
 use crate::error::{ApiError, SessionError};
 use crate::session::Session;
 
 type ApiResult<T> = Result<T, ApiError>;
 
-/// Applique `f` à la session, redessine, et renvoie l'état.
+/// Applique `f` à la session, redessine, et renvoie l'état. Un réglage encore essayé au curseur est d'abord gardé.
 fn mutate(shared: &Shared, f: impl FnOnce(&mut Session) -> Result<(), SessionError>) -> ApiResult<Snapshot> {
+    preview(shared, |s| {
+        s.adjust_commit()?;
+        f(s)
+    })
+}
+
+/// Comme `mutate`, pour ce qui n'est qu'un essai.
+fn preview(shared: &Shared, f: impl FnOnce(&mut Session) -> Result<(), SessionError>) -> ApiResult<Snapshot> {
     let snapshot = {
         let mut session = shared.lock()?;
         f(&mut session)?;
@@ -37,7 +46,8 @@ pub fn app_status(shared: State<'_, Shared>) -> ApiResult<AppStatus> {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         portable: shared.portable,
         gpu_error: shared.gpu_error.lock().ok().and_then(|g| g.clone()),
-        theme: shared.theme_choice(),
+        theme: shared.prefs().theme,
+        expert: shared.prefs().expert,
     })
 }
 
@@ -57,9 +67,8 @@ pub async fn doc_open(shared: State<'_, Shared>, paths: Vec<String>) -> ApiResul
     // pendant le décodage d'une grande image.
     let mut failures = Vec::new();
     for path in paths.into_iter().map(PathBuf::from) {
-        let result = shared.lock()?.open_path(&path);
-        if let Err(e) = result {
-            failures.push(format!("{} : {e}", path.display()));
+        if let Err(e) = shared.open_file(&path) {
+            failures.push(super::failure(&path, &e));
         }
     }
     shared.redraw();
@@ -67,8 +76,13 @@ pub async fn doc_open(shared: State<'_, Shared>, paths: Vec<String>) -> ApiResul
 }
 
 #[tauri::command]
-pub fn doc_save(shared: State<'_, Shared>, path: Option<String>) -> ApiResult<Snapshot> {
-    mutate(&shared, |s| s.save_active(path.map(PathBuf::from)))
+pub async fn doc_save(shared: State<'_, Shared>, path: Option<String>) -> ApiResult<Snapshot> {
+    let snapshot = mutate(&shared, |s| s.save_active(path.map(PathBuf::from)))?;
+    let saved = snapshot.docs.iter().find(|d| Some(d.id) == snapshot.active_id).and_then(|d| d.path.clone());
+    if let Some(path) = saved {
+        shared.remember(std::path::Path::new(&path));
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -92,6 +106,7 @@ pub fn doc_activate(shared: State<'_, Shared>, id: u64) -> ApiResult<Snapshot> {
 pub fn view_set_canvas(shared: State<'_, Shared>, rect: CanvasRect) -> ApiResult<Snapshot> {
     let snapshot = {
         let mut session = shared.lock()?;
+        session.set_ui_scale(rect.scale);
         session.set_canvas(rect.width, rect.height);
         session.snapshot()
     };
@@ -307,6 +322,16 @@ pub async fn text_set(shared: State<'_, Shared>, id: u64, text: TextDto) -> ApiR
 }
 
 #[tauri::command]
+pub async fn text_preview(shared: State<'_, Shared>, id: u64, text: TextDto) -> ApiResult<Snapshot> {
+    preview(&shared, |s| s.text_preview(id, &text))
+}
+
+#[tauri::command]
+pub fn layer_preview_props(shared: State<'_, Shared>, id: u64, props: LayerPropsDto) -> ApiResult<Snapshot> {
+    preview(&shared, |s| s.layer_preview_props(id, &props))
+}
+
+#[tauri::command]
 pub async fn text_set_path(shared: State<'_, Shared>, id: u64, shape: Option<u64>) -> ApiResult<Snapshot> {
     mutate(&shared, |s| s.text_set_path(id, shape))
 }
@@ -446,7 +471,7 @@ pub fn pan_modifier_set(shared: State<'_, Shared>, held: bool) -> ApiResult<()> 
 #[tauri::command]
 pub fn theme_set(shared: State<'_, Shared>, choice: ThemeChoice, resolved: ResolvedTheme) -> ApiResult<()> {
     shared.lock()?.theme = resolved;
-    shared.save_theme_choice(choice);
+    shared.update_prefs(|p| p.theme = choice);
     shared.redraw();
     Ok(())
 }
@@ -582,7 +607,7 @@ pub async fn batch_run(
 }
 
 #[tauri::command]
-pub fn image_resize(shared: State<'_, Shared>, width: u32, height: u32) -> ApiResult<Snapshot> {
+pub async fn image_resize(shared: State<'_, Shared>, width: u32, height: u32) -> ApiResult<Snapshot> {
     mutate(&shared, |s| s.image_resize(width, height))
 }
 
@@ -604,7 +629,7 @@ pub fn compare_set(shared: State<'_, Shared>, on: bool) -> ApiResult<Snapshot> {
 }
 
 #[tauri::command]
-pub fn script_run(shared: State<'_, Shared>, source: String) -> ApiResult<Snapshot> {
+pub async fn script_run(shared: State<'_, Shared>, source: String) -> ApiResult<Snapshot> {
     mutate(&shared, |s| s.script_run(&source).map(|_| ()))
 }
 
@@ -702,4 +727,317 @@ pub async fn artboards_export(
     let session = shared.lock()?;
     let files = session.artboards_export(std::path::Path::new(&path), &scales, jpeg_quality)?;
     Ok(files.into_iter().map(|f| f.display().to_string()).collect())
+}
+
+// ---- déplacer, ranger, composer --------------------------------------------------------------------------------------
+
+/// Petite image binaire (voir `crate::frame`) : une vignette n'a pas à passer par du JSON.
+fn picture(g: &openpics_core::TileGrid) -> ApiResult<tauri::ipc::Response> {
+    let bytes = crate::frame::encode(g.width(), g.height(), &g.to_rgba8())
+        .ok_or_else(|| SessionError::InvalidArgument("vignette incohérente".into()))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+fn colour(hex: &str) -> Result<[u8; 4], SessionError> {
+    crate::dto::parse_hex(hex)
+        .map(|c| [c[0], c[1], c[2], 255])
+        .ok_or_else(|| SessionError::InvalidArgument(format!("couleur invalide : {hex}")))
+}
+
+#[tauri::command]
+pub async fn layer_nudge(shared: State<'_, Shared>, dx: f64, dy: f64) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.layer_nudge(dx, dy))
+}
+
+#[tauri::command]
+pub async fn layer_set_frame(shared: State<'_, Shared>, frame: FrameDto) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.layer_set_frame(&frame))
+}
+
+#[tauri::command]
+pub async fn layer_align(shared: State<'_, Shared>, to: AlignTo) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.layer_align(to))
+}
+
+#[tauri::command]
+pub async fn text_insert(shared: State<'_, Shared>, text: String) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.text_insert(&text))
+}
+
+#[tauri::command]
+pub async fn shape_insert(shared: State<'_, Shared>, shape: Tool) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.shape_insert(shape))
+}
+
+#[tauri::command]
+pub fn layer_drop(shared: State<'_, Shared>, id: u64, target: u64, place: DropPlace) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.layer_drop(id, target, place))
+}
+
+#[tauri::command]
+pub fn layer_duplicate(shared: State<'_, Shared>, id: u64) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.layer_duplicate(id))
+}
+
+#[tauri::command]
+pub async fn layer_merge_down(shared: State<'_, Shared>, id: u64) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.layer_merge_down(id))
+}
+
+#[tauri::command]
+pub async fn layers_flatten(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    mutate(&shared, Session::flatten_all)
+}
+
+#[tauri::command]
+pub fn background_add(shared: State<'_, Shared>, color: String) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.background_add(colour(&color)?))
+}
+
+#[tauri::command]
+pub async fn selection_to_layer(shared: State<'_, Shared>, cut: bool) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.selection_to_layer(cut))
+}
+
+#[tauri::command]
+pub async fn selection_clear(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    mutate(&shared, Session::selection_clear)
+}
+
+#[tauri::command]
+pub async fn selection_fill(shared: State<'_, Shared>, color: String) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.selection_fill(colour(&color)?))
+}
+
+#[tauri::command]
+pub fn selection_to_mask(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    mutate(&shared, Session::selection_to_mask)
+}
+
+#[tauri::command]
+pub async fn edit_copy(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    copy(&shared, Session::copy)
+}
+
+#[tauri::command]
+pub async fn edit_cut(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    copy(&shared, Session::cut)
+}
+
+fn copy(
+    shared: &Shared,
+    f: impl FnOnce(&mut Session) -> Result<(u32, u32, Vec<u8>), SessionError>,
+) -> ApiResult<Snapshot> {
+    let mut image = None;
+    let snapshot = mutate(shared, |s| f(s).map(|px| image = Some(px)))?;
+    if let Some((w, h, px)) = image {
+        super::clipboard::set_image(w, h, px);
+    }
+    Ok(snapshot)
+}
+
+/// Colle le dernier calque copié ici, ou ce qu'une autre application a mis dans le presse-papiers depuis.
+#[tauri::command]
+pub async fn edit_paste(shared: State<'_, Shared>) -> ApiResult<OpenResult> {
+    use super::clipboard::{self, Content};
+    let mut failures = Vec::new();
+    match clipboard::foreign() {
+        Some(Content::Image(w, h, px)) => {
+            let grid = openpics_core::TileGrid::from_rgba8(w, h, &px)?;
+            mutate(&shared, |s| s.place_image("Image collée", grid))?;
+        }
+        Some(Content::Files(paths)) => failures = shared.place_files(&paths),
+        Some(Content::Text(text)) => {
+            mutate(&shared, |s| s.text_paste(&text))?;
+        }
+        None => {
+            mutate(&shared, |s| match s.paste()? {
+                true => Ok(()),
+                false => Err(SessionError::InvalidArgument("le presse-papiers est vide".into())),
+            })?;
+        }
+    }
+    shared.redraw();
+    Ok(OpenResult { snapshot: shared.lock()?.snapshot(), failures })
+}
+
+#[tauri::command]
+pub async fn place_files(shared: State<'_, Shared>, paths: Vec<String>) -> ApiResult<OpenResult> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let failures = shared.place_files(&paths);
+    shared.redraw();
+    Ok(OpenResult { snapshot: shared.lock()?.snapshot(), failures })
+}
+
+// ---- cadre de l'image ------------------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn crop_set(shared: State<'_, Shared>, ratio: Option<f64>, angle: f64) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.crop_set(ratio, angle))
+}
+
+#[tauri::command]
+pub async fn crop_apply(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    mutate(&shared, Session::crop_apply)
+}
+
+#[tauri::command]
+pub async fn crop_to_selection(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    mutate(&shared, Session::crop_to_selection)
+}
+
+#[tauri::command]
+pub async fn image_rotate(shared: State<'_, Shared>, clockwise: bool) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.image_rotate(clockwise))
+}
+
+#[tauri::command]
+pub async fn image_flip(shared: State<'_, Shared>, horizontal: bool) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.image_flip(horizontal))
+}
+
+#[tauri::command]
+pub async fn canvas_resize(shared: State<'_, Shared>, width: u32, height: u32, anchor: u8) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.canvas_resize(width, height, anchor))
+}
+
+// ---- retouche rapide -------------------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn retouch_preview(shared: State<'_, Shared>, param: String, value: f32) -> ApiResult<Snapshot> {
+    preview(&shared, |s| s.retouch_preview(&param, value))
+}
+
+#[tauri::command]
+pub fn adjustment_preview(shared: State<'_, Shared>, id: u64, param: String, value: f32) -> ApiResult<Snapshot> {
+    preview(&shared, |s| s.adjustment_preview(id, &param, value))
+}
+
+#[tauri::command]
+pub fn adjust_commit(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    mutate(&shared, |_| Ok(()))
+}
+
+#[tauri::command]
+pub fn adjust_cancel(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    preview(&shared, |s| {
+        s.adjust_cancel();
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub async fn retouch_auto(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    mutate(&shared, Session::retouch_auto)
+}
+
+#[tauri::command]
+pub fn retouch_reset(shared: State<'_, Shared>) -> ApiResult<Snapshot> {
+    mutate(&shared, Session::retouch_reset)
+}
+
+#[tauri::command]
+pub async fn look_set(shared: State<'_, Shared>, id: Option<String>) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.look_set(id.as_deref()))
+}
+
+#[tauri::command]
+pub async fn layer_thumb(shared: State<'_, Shared>, id: u64, side: u32) -> ApiResult<tauri::ipc::Response> {
+    let image = shared.lock()?.layer_thumb(id, side)?;
+    picture(&image)
+}
+
+#[tauri::command]
+pub async fn filter_thumb(shared: State<'_, Shared>, id: String, side: u32) -> ApiResult<tauri::ipc::Response> {
+    let image = shared.lock()?.filter_thumb(&id, side)?;
+    picture(&image)
+}
+
+#[tauri::command]
+pub async fn look_thumb(shared: State<'_, Shared>, id: Option<String>, side: u32) -> ApiResult<tauri::ipc::Response> {
+    let image = shared.lock()?.look_thumb(id.as_deref(), side)?;
+    picture(&image)
+}
+
+#[tauri::command]
+pub async fn histogram(shared: State<'_, Shared>) -> ApiResult<Vec<f32>> {
+    Ok(shared.lock()?.histogram()?)
+}
+
+#[tauri::command]
+pub fn history_goto(shared: State<'_, Shared>, position: usize) -> ApiResult<Snapshot> {
+    mutate(&shared, |s| s.history_goto(position))
+}
+
+// ---- export ----------------------------------------------------------------------------------------------------------
+
+/// Poids du fichier que donnerait cet export, en octets : on l'encode pour de vrai, sans l'écrire.
+#[tauri::command]
+pub async fn export_estimate(shared: State<'_, Shared>, options: ExportDto) -> ApiResult<f64> {
+    let job = shared.lock()?.export_prepare(&options)?;
+    Ok(job.encode()?.len() as f64)
+}
+
+/// Écrit l'export et renvoie son poids. La session n'est tenue que le temps de photographier le document.
+#[tauri::command]
+pub async fn export_write(shared: State<'_, Shared>, options: ExportDto, path: String) -> ApiResult<f64> {
+    let job = shared.lock()?.export_prepare(&options)?;
+    Ok(job.write(std::path::Path::new(&path))? as f64)
+}
+
+#[tauri::command]
+pub async fn has_transparency(shared: State<'_, Shared>) -> ApiResult<bool> {
+    Ok(shared.lock()?.has_transparency()?)
+}
+
+// ---- accueil et préférences ------------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn recents_list(shared: State<'_, Shared>) -> ApiResult<Vec<RecentDto>> {
+    Ok(crate::recents::list(&shared.prefs().recent, &shared.thumbs_dir))
+}
+
+/// Vignette d'un fichier récent. Seuls les fichiers de la liste sont lisibles par ce chemin.
+#[tauri::command]
+pub async fn recent_thumb(shared: State<'_, Shared>, path: String) -> ApiResult<tauri::ipc::Response> {
+    let path = PathBuf::from(path);
+    if !shared.prefs().recent.contains(&path) {
+        return Err(SessionError::InvalidArgument("fichier absent des récents".into()).into());
+    }
+    let image =
+        openpics_io::read_image(&crate::recents::thumb_file(&shared.thumbs_dir, &path)).map_err(SessionError::from)?;
+    picture(&image)
+}
+
+/// Retire un fichier des récents, ou tous. Les fichiers eux-mêmes ne sont pas touchés.
+#[tauri::command]
+pub async fn recents_clear(shared: State<'_, Shared>, path: Option<String>) -> ApiResult<Vec<RecentDto>> {
+    let path = path.map(PathBuf::from);
+    let mut gone = Vec::new();
+    shared.update_prefs(|p| {
+        let (out, keep) = std::mem::take(&mut p.recent).into_iter().partition(|f| path.as_ref().is_none_or(|x| x == f));
+        gone = out;
+        p.recent = keep;
+    });
+    for f in gone {
+        let _ = std::fs::remove_file(crate::recents::thumb_file(&shared.thumbs_dir, &f));
+    }
+    Ok(crate::recents::list(&shared.prefs().recent, &shared.thumbs_dir))
+}
+
+/// Quitte pour de bon : ce qui n'est pas enregistré est abandonné.
+#[tauri::command]
+pub fn app_quit(shared: State<'_, Shared>) -> ApiResult<()> {
+    shared.lock()?.close_all()?;
+    shared.quit();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn expert_set(shared: State<'_, Shared>, on: bool) -> ApiResult<()> {
+    shared.lock()?.expert = on;
+    shared.update_prefs(|p| p.expert = on);
+    // Le cadre du fond apparaît ou disparaît.
+    shared.native_changed();
+    Ok(())
 }

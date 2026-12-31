@@ -14,7 +14,13 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tiff", "bmp", "gif"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+# Couleurs : la bibliothèque qu'`image` embarque déjà.
+moxcms = "0.7"
+# Photos d'iPhone (HEIC). Le premier rend les mêmes pixels que libheif ; le second sert pour le 10 bits.
+zune-heic = "0.5.3"
+heic-decoder = "0.1.1"
+rayon.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile = "3"

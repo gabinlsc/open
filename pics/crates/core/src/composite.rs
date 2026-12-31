@@ -9,6 +9,85 @@ use crate::document::{Document, Layer};
 use crate::styles::{LayerStyle, Region, effect_alpha, gradient_at};
 use crate::tile::{TILE_SIZE, Tile, TileKey};
 
+/// Tout ce qui, hors pixels, change l'aspect d'un calque.
+#[derive(Debug, Clone, PartialEq)]
+struct Head {
+    id: crate::LayerId,
+    /// Visible, écrêté, masque actif, groupe, isolé.
+    flags: [bool; 5],
+    opacity: f32,
+    fill: f32,
+    blend: BlendMode,
+    group: Option<crate::LayerId>,
+    adjustment: Option<crate::adjust::Adjustment>,
+    styles: Vec<LayerStyle>,
+}
+
+/// Structure du document vue par le compositeur : à comparer avant de réutiliser une tuile déjà composée.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Structure {
+    size: crate::Size,
+    heads: Vec<Head>,
+}
+
+impl Structure {
+    pub fn of(doc: &Document) -> Structure {
+        let head = |l: &Layer| Head {
+            id: l.id,
+            flags: [
+                l.visible,
+                l.clip_to_below,
+                l.mask.as_ref().is_some_and(|m| m.enabled),
+                l.is_group(),
+                matches!(l.kind, crate::LayerKind::Group { isolated: true }),
+            ],
+            opacity: l.opacity,
+            fill: l.fill,
+            blend: l.blend,
+            group: l.group,
+            adjustment: l.adjustment().cloned(),
+            styles: l.styles.clone(),
+        };
+        Structure { size: doc.size(), heads: doc.layers.iter().map(head).collect() }
+    }
+}
+
+/// Tuiles dont dépend une tuile composée. Les garder en vie garantit que deux adresses égales sont le même contenu.
+#[derive(Debug, Clone)]
+pub struct Sources(Vec<Option<std::sync::Arc<Tile>>>);
+
+impl Sources {
+    pub fn of(doc: &Document, key: TileKey) -> Sources {
+        let mut out = Vec::new();
+        for l in doc.layers.iter().filter(|l| l.visible) {
+            let mask = l.mask.as_ref().filter(|m| m.enabled).map(|m| &m.pixels);
+            for k in neighbours(l, key) {
+                out.push(l.pixels.tile(k).cloned());
+                out.extend(mask.map(|m| m.tile(k).cloned()));
+            }
+        }
+        Sources(out)
+    }
+
+    pub fn same(&self, other: &Sources) -> bool {
+        self.0.len() == other.0.len()
+            && self.0.iter().zip(&other.0).all(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            })
+    }
+}
+
+/// La tuile elle-même et, si le calque a des styles, celles d'où une ombre ou une lueur peut déborder.
+fn neighbours(l: &Layer, key: TileKey) -> impl Iterator<Item = TileKey> {
+    let reach = l.styles.iter().map(LayerStyle::reach).max().unwrap_or(0).div_ceil(TILE_SIZE) as i64;
+    (-reach..=reach).flat_map(move |dy| (-reach..=reach).map(move |dx| (dx, dy))).filter_map(move |(dx, dy)| {
+        let (tx, ty) = (i64::from(key.tx) + dx, i64::from(key.ty) + dy);
+        (tx >= 0 && ty >= 0).then_some(TileKey { tx: tx as u32, ty: ty as u32 })
+    })
+}
+
 const TS: usize = TILE_SIZE as usize;
 const N: usize = TS * TS;
 
@@ -73,22 +152,7 @@ fn blend_onto(backdrop: &mut [Px], src: &[Px], mode: BlendMode, opacity: f32, ke
 /// Vrai si la tuile peut contenir quelque chose : un calque y a des pixels, ou un calque à styles a des
 /// pixels assez près pour que son ombre, sa lueur ou son contour y débordent.
 pub fn tile_has_content(doc: &Document, key: TileKey) -> bool {
-    doc.layers.iter().any(|l| {
-        if l.pixels.tile(key).is_some() {
-            return true;
-        }
-        if l.styles.is_empty() {
-            return false;
-        }
-        let reach = l.styles.iter().map(LayerStyle::reach).max().unwrap_or(0);
-        let tiles = reach.div_ceil(TILE_SIZE) as i64;
-        (-tiles..=tiles).any(|dy| {
-            (-tiles..=tiles).any(|dx| {
-                let (tx, ty) = (i64::from(key.tx) + dx, i64::from(key.ty) + dy);
-                tx >= 0 && ty >= 0 && l.pixels.tile(TileKey { tx: tx as u32, ty: ty as u32 }).is_some()
-            })
-        })
-    })
+    doc.layers.iter().any(|l| neighbours(l, key).any(|k| l.pixels.tile(k).is_some()))
 }
 
 /// Forme du calque (alpha × masque, sans remplissage) sur un rectangle de coordonnées de document.
@@ -283,29 +347,31 @@ fn compose_into(doc: &Document, parent: Option<crate::LayerId>, key: TileKey, ba
 
 /// Aplatit le document en RGBA 8 bits non prémultiplié.
 pub fn flatten_rgba8(doc: &Document) -> Vec<u8> {
+    use rayon::prelude::*;
     let size = doc.size();
     let (w, h) = (size.width as usize, size.height as usize);
     let mut out = vec![0u8; w * h * 4];
-    for ty in 0..size.height.div_ceil(TILE_SIZE) {
+    // Une rangée de tuiles par tâche : chacune écrit dans sa propre bande de l'image.
+    out.par_chunks_mut(w * TS * 4).enumerate().for_each(|(ty, band)| {
         for tx in 0..size.width.div_ceil(TILE_SIZE) {
-            let key = TileKey { tx, ty };
+            let key = TileKey { tx, ty: ty as u32 };
             // Une tuile que personne ne touche reste transparente : on évite de la composer.
             if !tile_has_content(doc, key) {
                 continue;
             }
             let tile = composite_tile(doc, key);
-            let (x0, y0) = (tx as usize * TS, ty as usize * TS);
-            for row in 0..TS.min(h - y0) {
+            let x0 = tx as usize * TS;
+            for (row, line) in band.chunks_exact_mut(w * 4).enumerate() {
                 for col in 0..TS.min(w - x0) {
                     let p = tile[row * TS + col];
-                    let o = ((y0 + row) * w + x0 + col) * 4;
+                    let o = (x0 + col) * 4;
                     for c in 0..4 {
-                        out[o + c] = (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        line[o + c] = (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                     }
                 }
             }
         }
-    }
+    });
     out
 }
 
@@ -380,7 +446,7 @@ mod tests {
         let mut m = TileGrid::new(4, 4).unwrap();
         m.put_pixel(0, 0, [255, 255, 255, 255]);
         m.put_pixel(1, 0, [128, 128, 128, 255]);
-        d.layers[1].mask = Some(Mask { pixels: m, enabled: true });
+        d.layers[1].mask = Some(Mask::new(m));
         assert_eq!(px(&d, 0, 0), [153, 77, 230, 255]);
         assert_eq!(px(&d, 3, 3), [51, 128, 204, 255]); // masqué
         let mid = px(&d, 1, 0);
@@ -524,7 +590,7 @@ mod tests {
                 m.put_pixel(x, y, [255; 4]);
             }
         }
-        d.layer_mut(id).unwrap().mask = Some(Mask { pixels: m, enabled: true });
+        d.layer_mut(id).unwrap().mask = Some(Mask::new(m));
         d.layer_mut(id).unwrap().styles =
             vec![LayerStyle::ColorOverlay { color: [0, 0, 255], opacity: 1.0, blend: BlendMode::Normal }];
         assert_eq!(px(&d, 22, 25), [0, 0, 255, 255]);
@@ -603,7 +669,7 @@ mod tests {
         d.layer_mut(g).unwrap().visible = true;
         let mut m = TileGrid::new(8, 1).unwrap();
         m.put_pixel(3, 0, [255; 4]);
-        d.layer_mut(g).unwrap().mask = Some(Mask { pixels: m, enabled: true });
+        d.layer_mut(g).unwrap().mask = Some(Mask::new(m));
         assert_eq!(px(&d, 2, 0), [255, 255, 255, 255], "masqué par le masque du groupe");
         assert_eq!(px(&d, 3, 0), [0, 0, 255, 255]);
     }
@@ -653,7 +719,7 @@ mod tests {
         d.layer_mut(id).unwrap().opacity = 1.0;
         let mut m = TileGrid::new(4, 1).unwrap();
         m.put_pixel(0, 0, [255; 4]);
-        d.layer_mut(id).unwrap().mask = Some(Mask { pixels: m, enabled: true });
+        d.layer_mut(id).unwrap().mask = Some(Mask::new(m));
         assert_eq!(px(&d, 0, 0), [127, 191, 63, 255]);
         assert_eq!(px(&d, 3, 0), [128, 64, 192, 255], "masqué : pas de réglage");
         // Un fond transparent n'est pas coloré par un réglage.

@@ -1,17 +1,19 @@
 //! Lecture et écriture de documents.
 //!
 //! Phase 1 : PNG, JPEG, WebP (écriture sans perte), TIFF, BMP, GIF (première image) et le format
-//! natif `.ocv`. Les images sont décodées en RGBA 8 bits sRGB ; la gestion des profils ICC et du
-//! 16 bits arrive avec la phase couleur.
+//! natif `.ocv`. HEIC (photos d'iPhone) : lecture seulement. Les images sont décodées en RGBA 8 bits sRGB, en suivant
+//! leur profil de couleur.
 
+mod color;
 mod error;
 mod format;
+mod heic;
 mod ocv;
 mod raster;
 
 pub use error::IoError;
 pub use format::Format;
-pub use raster::{ExportOptions, PngCompression};
+pub use raster::{ExportOptions, PngCompression, decode_image, encode, read_image};
 
 use std::path::Path;
 
@@ -67,6 +69,11 @@ pub fn export(doc: &Document, path: &Path, options: &ExportOptions) -> Result<()
         Format::Ocv => Err(IoError::UnsupportedFormat("utilisez « Enregistrer » pour le format .ocv".into())),
         format => raster::write(doc, path, format, options),
     }
+}
+
+/// Écrit un fichier déjà encodé, sans jamais laisser une moitié de fichier derrière soi.
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), IoError> {
+    atomic_write(path, bytes)
 }
 
 /// Écrit dans un fichier voisin puis renomme : un crash ou un disque plein ne détruit pas

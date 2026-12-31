@@ -4,22 +4,24 @@ use std::path::{Path, PathBuf};
 
 use openpics_core::commands::{DocState, ReplaceDocState};
 use openpics_core::tile::MAX_DIMENSION;
-use openpics_core::{Document, Guide, Layer, LayerKind, Size, TileGrid};
+use openpics_core::{Document, Guide, Layer, Size, TileGrid};
 use openpics_io::ExportOptions;
 use openpics_ops::resize::{resample, resample_mask};
 
 use super::{Session, SessionError};
 
 fn scaled_layer(l: &Layer, w: u32, h: u32) -> Result<Layer, SessionError> {
+    // Texte, formes et images posées suivent la nouvelle taille en restant modifiables.
+    if !l.is_raster() {
+        let old = (f64::from(l.pixels.width()), f64::from(l.pixels.height()));
+        let k = openpics_ops::place::scaling(f64::from(w) / old.0, f64::from(h) / old.1);
+        return super::place::Placer::new(l).apply(&k, Size::new(w, h));
+    }
     let mut out = l.clone();
     out.pixels = resample(&l.pixels, w, h)?;
     if let Some(m) = &mut out.mask {
-        m.pixels = resample_mask(&l.mask.as_ref().map(|m| m.pixels.clone()).unwrap_or(m.pixels.clone()), w, h)?;
-    }
-    // Un texte ou une forme dont le rendu a été rééchantillonné n'est plus synchronisé avec son modèle : il devient
-    // un calque de pixels plutôt que de se « réparer » plus tard à l'ancienne taille.
-    if matches!(out.kind, LayerKind::Text(_) | LayerKind::Shape(_)) {
-        out.kind = LayerKind::Raster;
+        m.pixels = resample_mask(&m.pixels, w, h)?;
+        m.placed = None;
     }
     Ok(out)
 }
@@ -58,6 +60,7 @@ impl Session {
             )));
         }
         self.filter_cancel();
+        self.tool_cancel();
         let doc = &self.entry()?.doc;
         let old = doc.size();
         if (old.width, old.height) == (width, height) {
@@ -91,6 +94,7 @@ impl Session {
         self.entry_mut()?.doc.execute(Box::new(ReplaceDocState::new("Taille de l'image", state)))?;
         self.entry_mut()?.fitted = false;
         self.ensure_fitted();
+        self.crop_sync();
         self.record(super::script::Step::Resize(width, height));
         Ok(())
     }

@@ -150,6 +150,7 @@ impl Session {
             anchors: corners.to_vec(),
             handles: Vec::new(),
             selected: None,
+            ..EditOverlay::default()
         })
     }
 

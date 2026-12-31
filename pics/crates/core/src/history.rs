@@ -7,7 +7,7 @@
 use crate::document::Document;
 use crate::error::CoreError;
 
-pub trait Command: Send {
+pub trait Command: Send + Sync {
     fn name(&self) -> &str;
     fn apply(&mut self, doc: &mut Document) -> Result<(), CoreError>;
     fn revert(&mut self, doc: &mut Document) -> Result<(), CoreError>;

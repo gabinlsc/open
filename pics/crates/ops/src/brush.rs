@@ -88,6 +88,49 @@ pub fn dab_coverage(kind: PaintKind, hardness: f32, r: f32, d: f32) -> f32 {
     }
 }
 
+/// Une empreinte du pinceau.
+pub(crate) struct Dab {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub pressure: f32,
+}
+
+/// Avance le long du trait et dit où poser les empreintes, à intervalle régulier.
+#[derive(Default)]
+pub(crate) struct Walk {
+    /// Dernier point reçu et sa pression.
+    last: Option<(f32, f32, f32)>,
+    /// Distance déjà parcourue depuis la dernière empreinte.
+    carry: f32,
+}
+
+impl Walk {
+    /// Entre deux points, la pression change peu à peu : le trait s'épaissit sans marche d'escalier.
+    pub fn to(&mut self, params: &BrushParams, x: f32, y: f32, pressure: f32) -> Vec<Dab> {
+        let pressure = if pressure.is_finite() { pressure.clamp(0.0, 1.0) } else { 1.0 };
+        let size = |p: f32| if params.size_from_pressure { (params.size * p.max(0.05)).max(1.0) } else { params.size };
+        let spacing = |p: f32| (size(p) * params.spacing).max(0.5);
+        let Some((lx, ly, lp)) = self.last.replace((x, y, pressure)) else {
+            return vec![Dab { x, y, size: size(pressure), pressure }];
+        };
+        let (dx, dy) = (x - lx, y - ly);
+        let len = dx.hypot(dy);
+        let mut dabs = Vec::new();
+        let mut from = -self.carry;
+        let mut at = (from + spacing(lp)).max(0.0);
+        while at <= len && len > 0.0 {
+            let t = at / len;
+            let p = lp + (pressure - lp) * t;
+            dabs.push(Dab { x: lx + dx * t, y: ly + dy * t, size: size(p), pressure: p });
+            from = at;
+            at += spacing(p);
+        }
+        self.carry = len - from;
+        dabs
+    }
+}
+
 pub struct PaintStroke {
     kind: PaintKind,
     params: BrushParams,
@@ -96,8 +139,7 @@ pub struct PaintStroke {
     cov: HashMap<TileKey, Vec<f32>>,
     selection: Option<TileGrid>,
     dirty: HashSet<TileKey>,
-    last_dab: Option<(f32, f32)>,
-    carry: f32,
+    walk: Walk,
     smoothed: Option<(f32, f32)>,
 }
 
@@ -111,8 +153,7 @@ impl PaintStroke {
             cov: HashMap::new(),
             selection,
             dirty: HashSet::new(),
-            last_dab: None,
-            carry: 0.0,
+            walk: Walk::default(),
             smoothed: None,
         }
     }
@@ -131,7 +172,6 @@ impl PaintStroke {
         if !x.is_finite() || !y.is_finite() {
             return Ok(());
         }
-        let pressure = if pressure.is_finite() { pressure.clamp(0.0, 1.0) } else { 1.0 };
         let (sx, sy) = match self.smoothed {
             Some((px, py)) => {
                 let k = 1.0 - self.params.smoothing;
@@ -140,29 +180,8 @@ impl PaintStroke {
             None => (x, y),
         };
         self.smoothed = Some((sx, sy));
-        let size = if self.params.size_from_pressure {
-            (self.params.size * pressure.max(0.05)).max(1.0)
-        } else {
-            self.params.size
-        };
-        let spacing = (size * self.params.spacing).max(0.5);
-        match self.last_dab {
-            None => {
-                self.dab(sx, sy, size, pressure);
-                self.last_dab = Some((sx, sy));
-            }
-            Some((lx, ly)) => {
-                let (dx, dy) = (sx - lx, sy - ly);
-                let len = dx.hypot(dy);
-                let mut travelled = spacing - self.carry;
-                while travelled <= len {
-                    let t = travelled / len;
-                    self.dab(lx + dx * t, ly + dy * t, size, pressure);
-                    travelled += spacing;
-                }
-                self.carry = (len - (travelled - spacing)).max(0.0);
-                self.last_dab = Some((sx, sy));
-            }
+        for d in self.walk.to(&self.params, sx, sy, pressure) {
+            self.dab(d.x, d.y, d.size, d.pressure);
         }
         self.flush()
     }
@@ -363,6 +382,18 @@ mod tests {
         s.add_point(120.0, 50.0, 1.0).unwrap();
         assert_eq!(s.result().get_pixel(120, 50)[3], 0, "le trait lissé n'a pas encore rattrapé le curseur");
         assert_eq!(s.result().get_pixel(25, 50)[3], 255);
+    }
+
+    #[test]
+    fn a_pressed_stroke_thickens_smoothly() {
+        let p = BrushParams { size_from_pressure: true, size: 40.0, ..hard() };
+        let mut s = PaintStroke::new(blank(), PaintKind::Pencil, p, None);
+        s.add_point(20.0, 50.0, 0.1).unwrap();
+        s.add_point(180.0, 50.0, 1.0).unwrap();
+        let height = |x: u32| (0..100).filter(|&y| s.result().get_pixel(x, y)[3] > 0).count() as i32;
+        let heights: Vec<i32> = (30..170).map(height).collect();
+        assert!(heights[0] < 12 && heights[139] > 32, "{heights:?}");
+        assert!(heights.windows(2).all(|w| (w[1] - w[0]).abs() <= 4), "pas de marche : {heights:?}");
     }
 
     #[test]

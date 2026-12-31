@@ -8,7 +8,7 @@ use openpics_core::blend::{BlendMode, composite};
 use openpics_core::selection::value as selection_value;
 use openpics_core::{CoreError, TILE_SIZE, TileGrid, TileKey};
 
-use crate::brush::{BrushParams, PaintKind, dab_coverage};
+use crate::brush::{BrushParams, PaintKind, Walk, dab_coverage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetouchKind {
@@ -82,8 +82,7 @@ pub struct RetouchStroke {
     /// Correcteur localisé : l'éclairage de destination vient du pourtour du dab, pas de son intérieur
     /// (qui contient justement la tache à effacer).
     ring_lighting: bool,
-    last_dab: Option<(f32, f32)>,
-    carry: f32,
+    walk: Walk,
 }
 
 impl RetouchStroke {
@@ -105,8 +104,7 @@ impl RetouchStroke {
             offset,
             pickup: None,
             ring_lighting: false,
-            last_dab: None,
-            carry: 0.0,
+            walk: Walk::default(),
         }
     }
 
@@ -122,30 +120,8 @@ impl RetouchStroke {
         if !x.is_finite() || !y.is_finite() {
             return Ok(());
         }
-        let pressure = if pressure.is_finite() { pressure.clamp(0.0, 1.0) } else { 1.0 };
-        let size = if self.params.size_from_pressure {
-            (self.params.size * pressure.max(0.05)).max(1.0)
-        } else {
-            self.params.size
-        };
-        let spacing = (size * self.params.spacing).max(0.5);
-        match self.last_dab {
-            None => {
-                self.dab(x, y, size)?;
-                self.last_dab = Some((x, y));
-            }
-            Some((lx, ly)) => {
-                let (dx, dy) = (x - lx, y - ly);
-                let len = dx.hypot(dy);
-                let mut travelled = spacing - self.carry;
-                while travelled <= len {
-                    let t = travelled / len;
-                    self.dab(lx + dx * t, ly + dy * t, size)?;
-                    travelled += spacing;
-                }
-                self.carry = (len - (travelled - spacing)).max(0.0);
-                self.last_dab = Some((x, y));
-            }
+        for d in self.walk.to(&self.params, x, y, pressure) {
+            self.dab(d.x, d.y, d.size)?;
         }
         Ok(())
     }

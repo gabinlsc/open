@@ -49,7 +49,7 @@ fn mouse(bench: &Bench, v: &serde_json::Value) -> String {
     for e in v.as_array().into_iter().flatten() {
         let n = |k: &str| e[k].as_f64().unwrap_or(0.0);
         let on = |k: &str| e[k].as_bool().unwrap_or(false);
-        let p = Pointer { x: n("x"), y: n("y"), pressure: 1.0, shift: on("shift"), alt: on("alt") };
+        let p = Pointer { x: n("x"), y: n("y"), pressure: 1.0, shift: on("shift"), alt: on("alt"), eraser: false };
         cursor = bench.mouse(e["kind"].as_str().unwrap_or(""), &p, on("ctrl"), n("notches"));
     }
     cursor.to_owned()

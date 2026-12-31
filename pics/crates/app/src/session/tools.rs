@@ -16,6 +16,8 @@ pub struct Pointer {
     pub pressure: f32,
     pub shift: bool,
     pub alt: bool,
+    /// Stylet retourné : on efface.
+    pub eraser: bool,
 }
 
 impl Pointer {

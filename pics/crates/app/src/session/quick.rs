@@ -490,11 +490,13 @@ fn auto_adjust(adj: &mut Adjustment, rgba: &[u8]) {
     // Un gris moyen trop bleu ou trop orangé trahit la lumière ambiante : on en corrige une partie seulement.
     let cast = (mean[0] - mean[2]) / (mean[0] + mean[2]).max(0.05);
     let chroma = (chroma / f64::from(n) / 255.0) as f32;
+    // De 0 (photo normale) à 1 (photo voilée : tous les tons tassés au même endroit). Là, il faut y aller franchement.
+    let veil = ((0.62 - spread) / 0.25).clamp(0.0, 1.0);
     for (id, v) in [
-        ("contrast", ((0.92 - spread) * 0.8).clamp(0.0, 0.5)),
+        ("contrast", ((0.92 - spread) * 0.8).clamp(0.0, 0.5 + 0.35 * veil)),
         ("highlights", if hi > 0.97 && mid > 0.5 { -0.2 } else { 0.0 }),
         ("shadows", ((0.3 - at(0.25)) * 0.8).clamp(0.0, 0.3)),
-        ("color", ((0.3 - chroma) * 0.8).clamp(0.0, 0.25)),
+        ("color", ((0.3 - chroma) * (0.8 + 1.8 * veil)).clamp(0.0, 0.25 + 0.4 * veil)),
         ("warmth", if cast.abs() < 0.08 { 0.0 } else { (-cast * 0.5).clamp(-0.2, 0.25) }),
     ] {
         adj.set(id, v);
@@ -503,6 +505,9 @@ fn auto_adjust(adj: &mut Adjustment, rgba: &[u8]) {
     // moyen équilibré, de loin. Une scène de nuit reste une scène de nuit, et une photo claire (neige, ciel, portrait au
     // soleil) n'est assombrie que si elle est vraiment trop claire.
     let target = if mid < 0.48 { mid + (0.48 - mid) * 0.35 } else { mid - (mid - 0.6).max(0.0) * 0.3 };
+    // Sous un voile, le ton moyen reprend la place qu'il aurait si les tons allaient du noir au blanc.
+    let unveiled = (0.06 + (mid - lo) / spread * 0.86).clamp(0.3, 0.82);
+    let target = target + (unveiled - target) * 0.75 * veil;
     let sample: Vec<[f32; 3]> = rgba
         .chunks_exact(4)
         .filter(|p| p[3] > 128)

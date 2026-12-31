@@ -124,9 +124,9 @@ impl Session {
     }
 
     /// Commence à peindre dans le masque du calque actif, créé au besoin.
-    fn mask_down(&mut self, p: &Pointer, at: (f64, f64)) -> Result<(), SessionError> {
+    fn mask_down(&mut self, p: &Pointer, at: (f64, f64), tool: Tool) -> Result<(), SessionError> {
         let id = self.active_layer_id()?;
-        let hide = self.tool == Tool::MaskHide;
+        let hide = tool == Tool::MaskHide;
         let e = self.entry()?;
         let layer = e.doc.layer(id)?;
         if layer.locks.blocks_painting() {
@@ -147,7 +147,7 @@ impl Session {
             doc.layer_mut(id)?.mask = Some(openpics_core::Mask::new(base.clone()));
         }
         let kind = StrokeKind::Paint(PaintStroke::new(base, PaintKind::Brush, brush, selection));
-        self.stroke = Some(ActiveStroke { layer: id, target: Target::Mask { created }, tool: self.tool, kind });
+        self.stroke = Some(ActiveStroke { layer: id, target: Target::Mask { created }, tool, kind });
         self.paint_move(p, at)
     }
 
@@ -188,9 +188,15 @@ impl Session {
     }
 
     pub(super) fn paint_down(&mut self, p: &Pointer, at: (f64, f64)) -> Result<(), SessionError> {
-        let tool = self.tool;
+        // Stylet retourné : la gomme, ou l'inverse du pinceau de détourage.
+        let tool = match self.tool {
+            Tool::Brush | Tool::Pencil if p.eraser => Tool::Eraser,
+            Tool::MaskHide if p.eraser => Tool::MaskReveal,
+            Tool::MaskReveal if p.eraser => Tool::MaskHide,
+            tool => tool,
+        };
         if matches!(tool, Tool::MaskHide | Tool::MaskReveal) {
-            return self.mask_down(p, at);
+            return self.mask_down(p, at, tool);
         }
         // Alt + clic définit la source du tampon et du correcteur (et ne peint pas).
         if matches!(tool, Tool::CloneStamp | Tool::Heal) && p.alt {
@@ -559,6 +565,31 @@ mod tests {
         assert_eq!(px(&s, 40, 50), [255, 255, 255, 255]);
         s.redo().unwrap();
         assert_eq!(px(&s, 40, 50), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_pen_draws_with_its_pressure_and_erases_when_turned_over() {
+        let mut s = session();
+        options(&mut s, |o| {
+            o.foreground = "#ff0000".into();
+            o.size = 20.0;
+            o.hardness = 1.0;
+        });
+        s.set_tool(Tool::Brush);
+        let pen = |x: f64, y: f64, pressure: f32, eraser: bool| Pointer { pressure, eraser, ..at(x, y) };
+        let mut stroke = |y: f64, pressure: f32, eraser: bool| {
+            s.pointer_down(&pen(20.0, y, pressure, eraser)).unwrap();
+            s.pointer_move(&pen(60.0, y, pressure, eraser)).unwrap();
+            s.pointer_up(&pen(60.0, y, pressure, eraser)).unwrap();
+            (0..100).filter(|&row| px(&s, 40, row) == [255, 0, 0, 255]).count()
+        };
+        let light = stroke(20.0, 0.25, false);
+        assert!((3..=6).contains(&light), "{light}");
+        let both = stroke(60.0, 1.0, false);
+        assert!((17..=21).contains(&(both - light)), "{both}");
+        assert_eq!(stroke(60.0, 1.0, true), light, "la gomme a retiré le gros trait");
+        assert_eq!(s.snapshot().history.names.last().unwrap(), "Gomme");
+        assert_eq!(s.tool, Tool::Brush, "l'outil choisi ne change pas");
     }
 
     #[test]

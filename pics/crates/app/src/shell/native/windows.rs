@@ -14,21 +14,28 @@ use std::sync::mpsc::Sender;
 use openpics_core::Vec2;
 use raw_window_handle::{HasWindowHandle, RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
 use tauri::Manager;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{ScreenToClient, ValidateRect};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_MENU,
+    GetDoubleClickTime, GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_MENU,
+    VK_SHIFT,
+};
+use windows_sys::Win32::UI::Input::Pointer::{
+    GetPointerDeviceRects, GetPointerPenInfo, GetPointerPenInfoHistory, GetPointerType, POINTER_FLAG_CANCELED,
+    POINTER_FLAG_INCONTACT, POINTER_PEN_INFO,
 };
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW,
     HWND_TOP, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE,
-    IDC_SIZEWE, LoadCursorW, MA_NOACTIVATE, RegisterClassExW, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor, SetWindowLongPtrW, SetWindowPos, WM_CAPTURECHANGED, WM_DROPFILES,
-    WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR,
-    WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_ACCEPTFILES, WS_VISIBLE,
+    IDC_SIZEWE, LoadCursorW, MA_NOACTIVATE, PA_NOACTIVATE, PEN_FLAG_BARREL, PEN_FLAG_ERASER, PEN_FLAG_INVERTED,
+    PEN_MASK_PRESSURE, PT_PEN, RegisterClassExW, RemovePropW, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor, SetPropW, SetWindowLongPtrW, SetWindowPos, WM_CAPTURECHANGED,
+    WM_DROPFILES, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
+    WM_POINTERACTIVATE, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE,
+    WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_ACCEPTFILES, WS_VISIBLE,
 };
 
 use crate::dto::CanvasRect;
@@ -42,6 +49,14 @@ const MK_CONTROL: usize = 0x0008;
 const MK_SHIFT: usize = 0x0004;
 /// Défini dans `Win32_UI_Controls`, un module entier pour une seule constante.
 const WM_MOUSELEAVE: u32 = 0x02A3;
+/// Réglage du stylet lu par Windows sur la fenêtre : ni « appui long = clic droit », qui retarde chaque trait, ni ronds
+/// sous la pointe, ni gestes rapides.
+const PEN_SERVICE: &str = "MicrosoftTabletPenServiceProperty";
+const PEN_SERVICE_QUIET: usize = 0x1 | 0x8 | 0x10 | 0x1_0000;
+/// Positions intermédiaires relues d'un coup quand l'appli a pris du retard.
+const PEN_HISTORY: u32 = 64;
+/// En pixels : la main qui tapote deux fois ne retombe pas exactement au même endroit.
+const DOUBLE_TAP_DISTANCE: f64 = 12.0;
 
 pub struct Canvas {
     hwnd: isize,
@@ -104,6 +119,7 @@ impl Canvas {
                 return Err("CreateWindowExW a échoué".into());
             }
             DragAcceptFiles(hwnd, 1);
+            SetPropW(hwnd, wide(PEN_SERVICE).as_ptr(), PEN_SERVICE_QUIET as *mut c_void);
             hwnd
         };
 
@@ -208,6 +224,18 @@ struct Input {
     gestures: Gestures,
     /// Windows nous préviendra quand la souris sortira (à redemander à chaque entrée).
     tracking: bool,
+    pen: Pen,
+}
+
+/// Où en est le stylet.
+#[derive(Default)]
+struct Pen {
+    /// La pointe touche : les mouvements de souris que Windows en déduit sont ignorés.
+    down: bool,
+    /// Appuyé avec le bouton du stylet : c'est un clic droit.
+    menu: bool,
+    /// Dernier appui (heure et position), pour reconnaître un double.
+    last: Option<(u32, f64, f64)>,
 }
 
 fn cursor_name(hint: CursorHint) -> *const u16 {
@@ -226,7 +254,7 @@ fn cursor_name(hint: CursorHint) -> *const u16 {
 
 impl Input {
     fn new(shared: Shared) -> Self {
-        Self { gestures: Gestures::new(shared.clone()), shared, tracking: false }
+        Self { gestures: Gestures::new(shared.clone()), shared, tracking: false, pen: Pen::default() }
     }
 
     /// Garde ou rend la souris selon qu'un bouton est tenu.
@@ -241,10 +269,89 @@ impl Input {
         }
     }
 
+    /// Stylet : sa pression, sa gomme et son bouton, qu'un message de souris ne dit pas. `None` pour un doigt, que Windows
+    /// transforme alors en souris.
+    fn pen(&mut self, hwnd: HWND, msg: u32, wp: WPARAM) -> Option<LRESULT> {
+        let id = (wp & 0xFFFF) as u32;
+        let mut info = POINTER_PEN_INFO::default();
+        let mut kind = 0;
+        // SAFETY: `kind` et `info` sont des structures valides ; `id` vient du message.
+        if unsafe { GetPointerType(id, &mut kind) } == 0
+            || kind != PT_PEN
+            || unsafe { GetPointerPenInfo(id, &mut info) } == 0
+        {
+            return None;
+        }
+        let p = pen_pointer(hwnd, &info);
+        match msg {
+            WM_POINTERDOWN => {
+                self.pen.down = true;
+                self.pen.menu = info.penFlags & PEN_FLAG_BARREL != 0;
+                if self.pen.menu {
+                    return Some(0);
+                }
+                let time = info.pointerInfo.dwTime;
+                // SAFETY: simple lecture d'un réglage.
+                let delay = unsafe { GetDoubleClickTime() };
+                let twice = self.pen.last.take().is_some_and(|(t, x, y)| {
+                    time.wrapping_sub(t) <= delay && (p.x - x).hypot(p.y - y) < DOUBLE_TAP_DISTANCE
+                });
+                if twice {
+                    self.gestures.double(&p);
+                } else {
+                    self.pen.last = Some((time, p.x, p.y));
+                    self.gestures.down(&p);
+                }
+            }
+            WM_POINTERUPDATE => {
+                if self.pen.menu {
+                    return Some(0);
+                }
+                let touching = info.pointerInfo.pointerFlags & POINTER_FLAG_INCONTACT != 0;
+                if touching && info.pointerInfo.historyCount > 1 {
+                    let mut count = info.pointerInfo.historyCount.min(PEN_HISTORY);
+                    let mut points = vec![POINTER_PEN_INFO::default(); count as usize];
+                    // SAFETY: `points` a bien `count` cases.
+                    if unsafe { GetPointerPenInfoHistory(id, &mut count, points.as_mut_ptr()) } != 0 {
+                        // Windows donne le plus récent d'abord ; le dernier est `info`, traité ci-dessous.
+                        points.truncate(count.min(PEN_HISTORY) as usize);
+                        for old in points.iter().skip(1).rev() {
+                            self.gestures.moved(&pen_pointer(hwnd, old));
+                        }
+                    }
+                }
+                self.gestures.moved(&p);
+            }
+            WM_POINTERUP => {
+                self.pen.down = false;
+                if std::mem::take(&mut self.pen.menu) {
+                    self.gestures.menu(&p);
+                } else if info.pointerInfo.pointerFlags & POINTER_FLAG_CANCELED != 0 {
+                    self.gestures.lost();
+                } else {
+                    self.gestures.up(&p);
+                }
+            }
+            _ => return None,
+        }
+        Some(0)
+    }
+
     fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
         let notches = || f64::from(((wp >> 16) & 0xFFFF) as u16 as i16) / 120.0;
         match msg {
+            WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP => return self.pen(hwnd, msg, wp),
+            WM_POINTERACTIVATE => return Some(PA_NOACTIVATE as LRESULT),
+            WM_POINTERCAPTURECHANGED if self.pen.down => {
+                self.pen = Pen::default();
+                self.gestures.lost();
+            }
+            WM_POINTERLEAVE if !self.pen.down => {
+                self.gestures.leave();
+                return None;
+            }
+            WM_MOUSEMOVE | WM_MOUSELEAVE if self.pen.down => {}
             WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as LRESULT),
             WM_ERASEBKGND => return Some(1),
             WM_PAINT => {
@@ -338,7 +445,48 @@ impl Input {
 fn pointer(x: i32, y: i32, wp: WPARAM) -> Pointer {
     // SAFETY: lecture d'un état de touche.
     let alt = unsafe { GetKeyState(i32::from(VK_MENU)) } < 0;
-    Pointer { x: f64::from(x), y: f64::from(y), pressure: 1.0, shift: wp & MK_SHIFT != 0, alt }
+    Pointer { x: f64::from(x), y: f64::from(y), pressure: 1.0, shift: wp & MK_SHIFT != 0, alt, eraser: false }
+}
+
+fn pen_pointer(hwnd: HWND, info: &POINTER_PEN_INFO) -> Pointer {
+    let mut origin = POINT { x: 0, y: 0 };
+    // SAFETY: `origin` est un POINT valide ; lecture de l'état de deux touches.
+    let (shift, alt) = unsafe {
+        ScreenToClient(hwnd, &mut origin);
+        (GetKeyState(i32::from(VK_SHIFT)) < 0, GetKeyState(i32::from(VK_MENU)) < 0)
+    };
+    let (x, y) = pen_position(info);
+    // Un stylet sans capteur de pression écrit comme une souris.
+    let pressure = if info.penMask & PEN_MASK_PRESSURE != 0 { info.pressure as f32 / 1024.0 } else { 1.0 };
+    Pointer {
+        x: x + f64::from(origin.x),
+        y: y + f64::from(origin.y),
+        pressure,
+        shift,
+        alt,
+        eraser: info.penFlags & (PEN_FLAG_ERASER | PEN_FLAG_INVERTED) != 0,
+    }
+}
+
+/// Position à l'écran, plus fine que le pixel quand la tablette le permet : un trait lent reste lisse.
+fn pen_position(info: &POINTER_PEN_INFO) -> (f64, f64) {
+    let at = &info.pointerInfo;
+    let pixel = (f64::from(at.ptPixelLocation.x), f64::from(at.ptPixelLocation.y));
+    let empty = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    let (mut tablet, mut screen) = (empty, empty);
+    // SAFETY: les deux RECT sont valides ; la poignée vient de Windows, qui refuse celles qu'il ne connaît pas.
+    if unsafe { GetPointerDeviceRects(at.sourceDevice, &mut tablet, &mut screen) } == 0 {
+        return pixel;
+    }
+    let scale = |v: i32, t0: i32, t1: i32, s0: i32, s1: i32| {
+        f64::from(s0) + f64::from(v - t0) * f64::from(s1 - s0) / f64::from((t1 - t0).max(1))
+    };
+    let fine = (
+        scale(at.ptHimetricLocation.x, tablet.left, tablet.right, screen.left, screen.right),
+        scale(at.ptHimetricLocation.y, tablet.top, tablet.bottom, screen.top, screen.bottom),
+    );
+    // Certaines tablettes annoncent des dimensions fausses : on ne garde la mesure fine que si elle confirme le pixel.
+    if (fine.0 - pixel.0).abs() <= 1.5 && (fine.1 - pixel.1).abs() <= 1.5 { fine } else { pixel }
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -351,6 +499,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_NCDESTROY => {
+                RemovePropW(hwnd, wide(PEN_SERVICE).as_ptr());
                 let ptr = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut Input;
                 if !ptr.is_null() {
                     drop(Box::from_raw(ptr));

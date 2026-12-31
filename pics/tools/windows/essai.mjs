@@ -1,7 +1,7 @@
 // Pilote l'appli installée : l'interface par WebView2, l'image par la vraie souris de Windows.
 // Usage : node essai.mjs <dossier des captures>   (lancé par essai.ps1)
 import { execFileSync } from "node:child_process";
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
 
@@ -47,11 +47,13 @@ p.on("pageerror", (e) => verifier("erreur de page", false, e.message));
 const moteur = (nom, args) => p.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a ?? {}), [nom, args]);
 const etat = () => moteur("app_snapshot");
 const calqueActif = (e) => e.layers.find((l) => l.id === e.activeLayerId);
-/** Geste de souris sur l'image, en fractions de sa zone. */
-const glisser = async (points) => {
+/** Geste de souris sur l'image, en fractions de sa zone ; ou de stylet, avec sa pression (0 à 1024) et ses drapeaux. */
+const glisser = async (points, stylet) => {
   const r = await p.locator(".canvas-host").boundingBox();
   const finesse = await p.evaluate(() => devicePixelRatio);
-  powershell("souris.ps1", ...points.flatMap(([x, y]) => [Math.round((r.x + x * r.width) * finesse), Math.round((r.y + y * r.height) * finesse)]));
+  const pixels = points.flatMap(([x, y]) => [Math.round((r.x + x * r.width) * finesse), Math.round((r.y + y * r.height) * finesse)]);
+  if (stylet) powershell("stylet.ps1", ...stylet, ...pixels);
+  else powershell("souris.ps1", ...pixels);
   await attendre(500);
 };
 const etape = async (nom, faire) => {
@@ -94,6 +96,33 @@ await etape("peindre", async () => {
   await glisser([[0.3, 0.3], [0.5, 0.5], [0.7, 0.3]]);
   verifier("trait à la souris", (await etat()).history.names.length === n + 1);
   await capture("2-peindre");
+});
+await etape("stylet", async () => {
+  // Le BMP se compare octet par octet, sans rien décoder.
+  const image = async () => {
+    const fichier = path.join(sortie, "stylet.bmp");
+    await moteur("export_write", { options: { format: "bmp", width: null, quality: 90 }, path: fichier });
+    return readFileSync(fichier);
+  };
+  const ecart = (a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 8 ? 1 : 0), 0);
+  const trait = async (y, pression, drapeaux = 0) => {
+    const avant = await image();
+    await glisser([[0.35, y], [0.65, y]], [pression, drapeaux]);
+    return ecart(avant, await image());
+  };
+  const [leger, appuye] = [await trait(0.2, 200), await trait(0.8, 1000)];
+  console.log("stylet : trait léger", leger, "trait appuyé", appuye);
+  verifier("le stylet dessine", leger > 100, leger);
+  verifier("le trait s'épaissit quand on appuie", appuye > 2.5 * leger, [leger, appuye]);
+  await capture("2-stylet");
+  const gomme = await trait(0.8, 1000, 6);
+  verifier("la gomme du stylet efface", gomme > 0.7 * appuye && (await etat()).history.names.at(-1) === "Gomme", [gomme, (await etat()).history.names.at(-1)]);
+  const n = (await etat()).history.names.length;
+  await glisser([[0.35, 0.6], [0.65, 0.6]], [600, 1]);
+  verifier("le bouton du stylet ne dessine pas", (await etat()).history.names.length === n);
+  await p.keyboard.press("Escape");
+  await glisser([[0.3, 0.65], [0.7, 0.65]]);
+  verifier("la souris marche encore après le stylet", (await etat()).history.names.length === n + 1);
 });
 await etape("texte", async () => {
   await p.click(".rail >> text=Texte");

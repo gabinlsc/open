@@ -1,0 +1,26 @@
+[package]
+name = "openvids-media"
+description = "Fichiers d'OpenVids : analyser, décoder à l'image près, vignettes, formes d'onde, encoder. Tout passe par FFmpeg."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+openvids-core.workspace = true
+# Photos, HEIC et projets OpenPics : la lecture de Pics, telle quelle.
+openpics-core = { path = "../../../pics/crates/core" }
+openpics-io = { path = "../../../pics/crates/io" }
+# Déclarations C seulement : tout ce qui est `unsafe` reste dans ce crate.
+ffmpeg-sys-next = { version = "=8.1.0", default-features = false, features = ["avcodec", "avformat", "swscale", "swresample"] }
+libc = "0.2"
+thiserror.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

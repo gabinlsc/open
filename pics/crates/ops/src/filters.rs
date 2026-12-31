@@ -327,6 +327,36 @@ fn luma(p: Px) -> f32 {
     0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2]
 }
 
+/// Vignette : assombrit les bords (`amount` > 0) ou les éclaircit (< 0) ; `reach` = 0 ne touche que les coins.
+pub fn vignette(b: &Buf, amount: f32, reach: f32) -> Buf {
+    let (cx, cy) = (b.w as f32 / 2.0, b.h as f32 / 2.0);
+    let start = 0.95 - 0.8 * reach;
+    b.map(|x, y| {
+        let p = b.d[y * b.w + x];
+        // 1 dans les coins, 0 au centre, en suivant les proportions de l'image.
+        let d = ((x as f32 + 0.5 - cx) / cx).hypot((y as f32 + 0.5 - cy) / cy) / std::f32::consts::SQRT_2;
+        let t = ((d - start) / (1.0 - start)).clamp(0.0, 1.0);
+        let k = t * t * (3.0 - 2.0 * t) * amount.abs();
+        let to = if amount >= 0.0 { 0.0 } else { p[3] };
+        [p[0] + (to - p[0]) * k, p[1] + (to - p[1]) * k, p[2] + (to - p[2]) * k, p[3]]
+    })
+}
+
+/// Halo : les zones claires débordent doucement (fusion « écran » avec une copie floue).
+pub fn glow(b: &Buf, radius: f32, strength: f32) -> Buf {
+    let soft = gaussian_blur(b, radius);
+    b.map(|x, y| {
+        let (o, s) = (b.d[y * b.w + x], soft.d[y * b.w + x]);
+        std::array::from_fn(|i| {
+            if i == 3 || o[3] <= 0.0 {
+                return o[i];
+            }
+            let (c, l) = (o[i] / o[3], (s[i] / s[3].max(1e-6)).powi(2));
+            (c + (1.0 - (1.0 - c) * (1.0 - l) - c) * strength).clamp(0.0, 1.0) * o[3]
+        })
+    })
+}
+
 /// Relief : gris moyen modulé par la pente de luminance dans la direction `angle_deg`.
 pub fn emboss(b: &Buf, angle_deg: f32, height: f32) -> Buf {
     let (dx, dy) = (angle_deg.to_radians().cos(), -angle_deg.to_radians().sin());
@@ -646,6 +676,20 @@ pub static REGISTRY: &[FilterDef] = &[
         run: |b, v| spherize(b, v[0]),
     },
     FilterDef {
+        id: "vignette",
+        label: "Vignette",
+        category: Category::Stylize,
+        params: &[ps("amount", "Force", -1.0, 1.0, 0.5), ps("reach", "Étendue", 0.0, 1.0, 0.5)],
+        run: |b, v| vignette(b, v[0], v[1]),
+    },
+    FilterDef {
+        id: "glow",
+        label: "Halo lumineux",
+        category: Category::Stylize,
+        params: &[ps("radius", "Rayon (px)", 1.0, 100.0, 18.0), ps("strength", "Force", 0.0, 1.0, 0.5)],
+        run: |b, v| glow(b, v[0], v[1]),
+    },
+    FilterDef {
         id: "emboss",
         label: "Relief",
         category: Category::Stylize,
@@ -740,6 +784,12 @@ impl FilterDef {
         self.params.iter().map(|s| s.default).collect()
     }
 
+    /// Valeurs à employer sur une copie réduite de l'image (`k` = échelle) pour obtenir le même effet à l'œil.
+    pub fn scaled_values(&self, values: &[f32], k: f32) -> Vec<f32> {
+        let v = self.clamp_values(values);
+        self.params.iter().zip(v).map(|(s, v)| if s.label.ends_with("(px)") { v * k } else { v }).collect()
+    }
+
     pub fn apply(&self, src: &TileGrid, values: &[f32]) -> Result<TileGrid, CoreError> {
         (self.run)(&Buf::from_grid(src), &self.clamp_values(values)).into_grid()
     }
@@ -748,6 +798,17 @@ impl FilterDef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vignette_darkens_corners_only_and_glow_lifts_neighbours() {
+        let g = filled(64, 64, |x, _| if x < 32 { [90, 90, 90, 255] } else { [250, 250, 250, 255] });
+        let v = find("vignette").unwrap().apply(&g, &[0.8, 0.5]).unwrap();
+        assert!(v.get_pixel(0, 0)[0] < 40 && v.get_pixel(30, 32)[0] >= 89);
+        assert!(find("vignette").unwrap().apply(&g, &[-0.8, 0.5]).unwrap().get_pixel(0, 0)[0] > 180);
+        let l = find("glow").unwrap().apply(&g, &[6.0, 1.0]).unwrap();
+        assert!(l.get_pixel(30, 32)[0] > l.get_pixel(2, 32)[0] + 20, "la lumière déborde à côté");
+        assert_eq!(find("glow").unwrap().scaled_values(&[20.0, 0.5], 0.25), vec![5.0, 0.5]);
+    }
 
     fn filled(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> TileGrid {
         let mut g = TileGrid::new(w, h).unwrap();

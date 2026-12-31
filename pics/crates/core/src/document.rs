@@ -7,6 +7,7 @@ use crate::blend::BlendMode;
 use crate::error::CoreError;
 use crate::geom::Size;
 use crate::history::{Command, History};
+use crate::placed::ImageModel;
 use crate::styles::LayerStyle;
 use crate::text::TextModel;
 use crate::tile::TileGrid;
@@ -124,6 +125,8 @@ pub enum LayerKind {
     Text(Box<TextModel>),
     /// Forme vectorielle : idem, les pixels sont le rendu du modèle.
     Shape(Box<VectorModel>),
+    /// Image posée : la source est gardée entière, les pixels sont son rendu à la place voulue.
+    Image(Box<ImageModel>),
 }
 
 /// Calque raster ou groupe (un groupe n'a pas de pixels propres : sa grille reste vide). Les réglages, textes
@@ -182,9 +185,21 @@ impl Layer {
         matches!(self.kind, LayerKind::Raster)
     }
 
-    /// Vrai si le calque porte des pixels (raster, texte, forme) ; faux pour un groupe ou un réglage.
+    /// Vrai si l'on peut peindre ou filtrer : des pixels, ou une image posée (elle devient alors des pixels).
+    pub fn is_paintable(&self) -> bool {
+        matches!(self.kind, LayerKind::Raster | LayerKind::Image(_))
+    }
+
+    /// Vrai si le calque porte des pixels (raster, image, texte, forme) ; faux pour un groupe ou un réglage.
     pub fn has_pixels(&self) -> bool {
-        matches!(self.kind, LayerKind::Raster | LayerKind::Text(_) | LayerKind::Shape(_))
+        !matches!(self.kind, LayerKind::Group { .. } | LayerKind::Adjustment(_))
+    }
+
+    pub fn image(&self) -> Option<&ImageModel> {
+        match &self.kind {
+            LayerKind::Image(i) => Some(i),
+            _ => None,
+        }
     }
 
     pub fn text(&self) -> Option<&TextModel> {

@@ -36,6 +36,9 @@ pub struct TextModel {
     pub origin: (f32, f32),
     /// Texte sur tracé : le texte suit ce chemin (la ligne de base épouse la courbe).
     pub path: Option<Path>,
+    /// Rotation en degrés (sens horaire) autour du centre du bloc.
+    #[serde(default)]
+    pub rotation: f32,
 }
 
 impl Default for TextModel {
@@ -52,6 +55,7 @@ impl Default for TextModel {
             box_width: None,
             origin: (0.0, 0.0),
             path: None,
+            rotation: 0.0,
         }
     }
 }
@@ -65,6 +69,7 @@ impl TextModel {
             size: f(self.size, 1.0, 2000.0, 32.0),
             line_height: f(self.line_height, 0.5, 5.0, 1.25),
             box_width: self.box_width.map(|w| f(w, 1.0, 100_000.0, 400.0)),
+            rotation: f(self.rotation % 360.0, -360.0, 360.0, 0.0),
             origin: (f(self.origin.0, -1e6, 1e6, 0.0), f(self.origin.1, -1e6, 1e6, 0.0)),
             path: self.path.as_ref().map(|p| {
                 crate::vector::VectorModel { paths: vec![p.clone()], ..Default::default() }

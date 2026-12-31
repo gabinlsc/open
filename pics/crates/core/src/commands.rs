@@ -612,6 +612,7 @@ impl SetLayerContent {
             crate::LayerKind::Text(t) => crate::LayerKind::Text(Box::new(t.sanitized())),
             crate::LayerKind::Shape(v) => crate::LayerKind::Shape(Box::new(v.sanitized())),
             crate::LayerKind::Adjustment(a) => crate::LayerKind::Adjustment(Box::new(a.sanitized())),
+            crate::LayerKind::Image(i) => crate::LayerKind::Image(Box::new(i.sanitized())),
             other => other,
         };
         Self { name: name.into(), layer, after: (kind, pixels), before: None }
@@ -639,6 +640,44 @@ impl Command for SetLayerContent {
         layer.kind = kind;
         layer.pixels = pixels;
         Ok(())
+    }
+}
+
+/// Remplace plusieurs calques d'un coup, chacun par sa nouvelle version (même identifiant) : un déplacement de groupe
+/// ou une transformation ne fait qu'une étape d'historique.
+pub struct SetLayers {
+    name: String,
+    layers: Vec<Layer>,
+}
+
+impl SetLayers {
+    pub fn new(name: impl Into<String>, layers: Vec<Layer>) -> Self {
+        Self { name: name.into(), layers }
+    }
+
+    fn swap(&mut self, doc: &mut Document) -> Result<(), CoreError> {
+        // Tout vérifier avant de toucher à quoi que ce soit : jamais d'échange à moitié fait.
+        for l in &self.layers {
+            doc.layer(l.id)?;
+        }
+        for l in &mut self.layers {
+            std::mem::swap(doc.layer_mut(l.id)?, l);
+        }
+        Ok(())
+    }
+}
+
+impl Command for SetLayers {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn apply(&mut self, doc: &mut Document) -> Result<(), CoreError> {
+        self.swap(doc)
+    }
+
+    fn revert(&mut self, doc: &mut Document) -> Result<(), CoreError> {
+        self.swap(doc)
     }
 }
 

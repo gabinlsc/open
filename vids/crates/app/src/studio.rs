@@ -8,7 +8,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use openvids_core::edit::{Done, Mode, Op, Source};
-use openvids_core::{Clip, Content, EditError, Id, Media, MediaKind, Project, Sequence, Time, Track};
+use openvids_core::{
+    Caption, Clip, Content, EditError, Id, Media, MediaKind, Project, Sequence, Time, Track, subtitles,
+};
 use openvids_media::{MediaError, probe};
 
 use crate::dto::*;
@@ -18,6 +20,7 @@ use crate::engine::export::{self, ExportError, ExportSettings};
 use crate::engine::player::Player;
 use crate::engine::sounds::SoundBank;
 use crate::engine::thumbs::{Thumbs, trim_cache, wave};
+use crate::engine::transcribe::transcribe;
 use crate::engine::voice::{self, Voice, VoiceState};
 use crate::engine::{Files, files, level};
 use crate::error::ApiError;
@@ -91,6 +94,8 @@ pub struct Dirs {
     pub recovery: PathBuf,
     /// Voix enregistrées tant que le projet n'a pas encore son propre dossier.
     pub voices: PathBuf,
+    /// Dossier des modèles de transcription livrés avec l'appli.
+    pub models: PathBuf,
 }
 
 /// Voix off en cours.
@@ -133,6 +138,8 @@ pub struct Studio {
     jobs_change: Condvar,
     next_job: AtomicU32,
     take: Mutex<Option<Take>>,
+    /// Demande d'arrêt de la transcription en cours.
+    listening: Mutex<Option<Arc<AtomicBool>>>,
     out: Arc<dyn Out>,
 }
 
@@ -179,6 +186,7 @@ impl Studio {
             jobs_change: Condvar::new(),
             next_job: AtomicU32::new(1),
             take: Mutex::default(),
+            listening: Mutex::default(),
             out,
         });
         let weak = Arc::downgrade(&s);
@@ -618,6 +626,86 @@ impl Studio {
         })?;
         self.changed();
         Ok(done.select.unwrap_or_default())
+    }
+
+    // ─── Sous-titres ────────────────────────────────────────────────────
+
+    /// Écrit les sous-titres à partir de ce qui est dit. Rend leur nombre, ou rien si on l'a arrêté.
+    pub fn transcribe(self: &Arc<Self>, language: Option<String>) -> Result<Option<usize>, ApiError> {
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut now = lock(&self.listening);
+            if now.is_some() {
+                return Err(ApiError::new("speech", "Une transcription est déjà en cours."));
+            }
+            *now = Some(stop.clone());
+        }
+        let (project, id) = {
+            let s = self.session();
+            (s.committed().clone(), s.committed().active)
+        };
+        let (weak, last) = (Arc::downgrade(self), Mutex::new(std::time::Instant::now()));
+        let go = Arc::new(move |p: f64| {
+            let mut last = lock(&last);
+            if last.elapsed() > Duration::from_millis(150) {
+                *last = std::time::Instant::now();
+                if let Some(s) = weak.upgrade() {
+                    s.emit("task:changed", serde_json::json!({ "done": p }));
+                }
+            }
+            !stop.load(Ordering::Acquire)
+        });
+        self.emit("task:changed", serde_json::json!({ "done": 0.0 }));
+        let work = || transcribe(&project, id, &files(&project, &|_| None), &self.dirs.models, language, go);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+        *lock(&self.listening) = None;
+        self.emit("task:changed", serde_json::Value::Null);
+        let Some(heard) = r.unwrap_or(Err(openvids_speech::SpeechError::Failed))? else { return Ok(None) };
+        if heard.items.is_empty() {
+            return Err(ApiError::new("speech", "Personne ne parle dans ce film, ou pas assez fort."));
+        }
+        self.set_captions(id, heard.items).map(Some)
+    }
+
+    pub fn transcribe_stop(&self) {
+        if let Some(s) = &*lock(&self.listening) {
+            s.store(true, Ordering::Release);
+        }
+    }
+
+    fn set_captions(&self, sequence: Id, items: Vec<Caption>) -> Result<usize, ApiError> {
+        let n = items.len();
+        self.session().change("Sous-titres", |p| {
+            // La séquence a pu être fermée pendant l'écoute : c'est la sienne qu'on remplit.
+            let now = std::mem::replace(&mut p.active, sequence);
+            let r = openvids_core::edit::apply(p, Op::SetCaptions { items });
+            p.active = now;
+            r
+        })?;
+        self.changed();
+        Ok(n)
+    }
+
+    pub fn captions_import(&self, path: &Path) -> Result<usize, ApiError> {
+        // Un fichier de sous-titres pèse quelques centaines de Ko : au-delà, c'est autre chose.
+        if std::fs::metadata(path)?.len() > 32 << 20 {
+            return Err(ApiError::new("captions", "Ce fichier ne contient pas de sous-titres."));
+        }
+        let items = subtitles::parse(&subtitles::decode(&std::fs::read(path)?));
+        if items.is_empty() {
+            return Err(ApiError::new("captions", "Ce fichier ne contient pas de sous-titres."));
+        }
+        let id = self.session().committed().active;
+        self.set_captions(id, items)
+    }
+
+    /// `.vtt` ou `.srt`, selon le nom.
+    pub fn captions_export(&self, path: &Path) -> Result<(), ApiError> {
+        let p = self.session().committed().clone();
+        let Some(s) = p.sequence(p.active) else { return Ok(()) };
+        let vtt = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vtt"));
+        let text = if vtt { subtitles::vtt(&s.captions.items) } else { subtitles::srt(&s.captions.items) };
+        Ok(std::fs::write(path, text)?)
     }
 
     fn told_progress(&self) -> impl Fn(f64) -> bool + '_ {

@@ -6,6 +6,8 @@
       "../../ffmpeg/sortie/bin/avutil-60.dll": "avutil-60.dll",
       "../../ffmpeg/sortie/bin/swresample-6.dll": "swresample-6.dll",
       "../../ffmpeg/sortie/bin/swscale-9.dll": "swscale-9.dll",
+      "../../modeles/ggml-base-q5_1.bin": "modeles/ggml-base-q5_1.bin",
+      "../../modeles/ggml-silero-v6.2.0.bin": "modeles/ggml-silero-v6.2.0.bin",
       "../../ffmpeg/sortie/LICENCE-FFmpeg.txt": "LICENCE-FFmpeg.txt"
     }
   }

@@ -3,7 +3,8 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { S, agite, banc, lufs, niveau, bips, couleur, fabriquer, finir, media, page, proche, sonde, suite } from "./banc.mjs";
+import { fileURLToPath } from "node:url";
+import { S, agite, banc, blancs, lufs, niveau, bips, couleur, fabriquer, finir, media, page, proche, sonde, suite } from "./banc.mjs";
 
 const ROUGE = [187, 44, 43];
 const VERT = [45, 157, 75];
@@ -18,6 +19,8 @@ const reglages = async (p) => {
   const s = await p.seq();
   return { path: "", format: "h264", width: s.width, height: s.height, rate: s.rate, videoKbps: 8000, audioKbps: 192, hardware: false, range: null, reframe: "contain" };
 };
+
+const ici = path.dirname(fileURLToPath(import.meta.url));
 
 const parcours = {
   // ─── Étape 1 : le cœur ────────────────────────────────────────────────────
@@ -835,6 +838,126 @@ const parcours = {
     const [av, ap] = [niveau(sale, 7.6, 8.8)[0], niveau(propre, 7.6, 8.8)[0]];
     const [vv, vp] = [niveau(sale, 5.2, 6.8, 180)[0], niveau(propre, 5.2, 6.8, 180)[0]];
     c.vrai("le souffle descend, la voix reste", av - ap > 8 && Math.abs(vv - vp) < 1, JSON.stringify([av, ap, vv, vp]));
+  },
+
+  /** Titres, formes, générique et sous-titres à la main, jusque dans le fichier exporté. */
+  async texte(p, c, dossier) {
+    await p.deposer("rouge.mp4", "vert.mp4");
+    await p.aller_a(1);
+    await p.cliquer(".rail >> text=Texte");
+    await p.cliquer(".model >> text=Grand titre");
+    await p.fill(".side textarea", "Été");
+    await p.keyboard.press("Tab");
+    await p.calme();
+    const clips = async () => (await p.seq()).video.flatMap((x) => x.clips);
+    let titre = (await clips()).find((k) => k.content.kind === "title");
+    c.egal("le titre commence à la tête de lecture", secs(titre.start), 1);
+    // Une étoile, plus loin, en haut à gauche.
+    await p.aller_a(7);
+    await p.cliquer("text=Un autre titre").catch(() => undefined);
+    await p.cliquer('.side button[aria-label="Étoile"]');
+    const forme = (await clips()).find((k) => k.content.kind === "shape");
+    c.vrai("l'étoile est posée", forme && secs(forme.start) === 7);
+    await p.moteur("edit_apply", { op: { op: "set_many", target: { on: "clip", id: forme.id }, values: [["look.x", -30], ["look.y", -25]], t: 7 * S } });
+    // Un sous-titre écrit à la main.
+    await p.touche("Escape");
+    await p.aller_a(3);
+    await p.cliquer('.side >> text="Sous-titres"');
+    await p.cliquer("text=Sous-titre ici");
+    await p.fill(".captions textarea", "Bonjour à tous");
+    await p.keyboard.press("Tab");
+    await p.calme();
+    const st = (await p.seq()).captions.items;
+    c.egal("sous-titre écrit", [st.length, st[0].text, secs(st[0].start), secs(st[0].end)], [1, "Bonjour à tous", 3, 5.5]);
+    // Dans la timeline, on le tire par sa fin, puis on annule.
+    const bande = await p.locator(".tl-line").boundingBox();
+    await p.tirer([bande.x + bande.width - 2, bande.y + 10], [bande.x + bande.width - 2 - 60, bande.y + 10]);
+    const court = (await p.seq()).captions.items[0];
+    c.vrai("raccourci à la souris", secs(court.start) === 3 && court.end < st[0].end - 0.2 * S, secs(court.end));
+    await p.touche("Control+z");
+    const film = path.join(dossier, "texte.mp4");
+    await p.moteur("export_start", { settings: { ...(await reglages(p)), captions: "image", path: film }, sequence: null });
+    await p.fini(film);
+    c.vrai("titre : absent avant, blanc et centré pendant", blancs(film, 0.9, [0.2, 0.3, 0.6, 0.4]) === 0 && blancs(film, 2.5, [0.2, 0.3, 0.6, 0.4]) > 300, [blancs(film, 0.9, [0.2, 0.3, 0.6, 0.4]), blancs(film, 2.5, [0.2, 0.3, 0.6, 0.4])].join());
+    // Le texte est sur un fond presque noir : on compte ses points.
+    const sombre = (f, s) => blancs(f, s, [0.2, 0.8, 0.6, 0.18], (v) => v < 48);
+    c.vrai("sous-titre : en bas, de 3 à 5,5 s, pas une image de plus", [0, 1, 1, 0].every((v, i) => v === (sombre(film, [2.95, 3.02, 5.45, 5.52][i]) > 1000 ? 1 : 0)), [2.95, 3.02, 5.45, 5.52].map((x) => sombre(film, x)).join());
+    const vert = couleur(film, 8, 0.5, 0.5);
+    c.vrai("l'étoile est là où on l'a mise", !proche(couleur(film, 8, 0.2, 0.25), vert, 30) && proche(couleur(film, 8, 0.8, 0.25), vert, 10), JSON.stringify([couleur(film, 8, 0.2, 0.25), vert]));
+    // Un fichier à part, et plus rien dans l'image.
+    const sans = path.join(dossier, "sans.mp4");
+    await p.moteur("export_start", { settings: { ...(await reglages(p)), captions: "file", range: [2 * S, 5 * S], path: sans }, sequence: null });
+    await p.fini(sans);
+    c.egal("fichier SRT à côté, calé sur la partie exportée", readFileSync(path.join(dossier, "sans.srt"), "utf8"), "1\r\n00:00:01,000 --> 00:00:03,000\r\nBonjour à tous\r\n\r\n");
+    c.vrai("rien dans l'image", sombre(sans, 1.5) < 100, sombre(sans, 1.5));
+    // Enregistrer en VTT, tout effacer, rouvrir.
+    const vtt = path.join(dossier, "mes sous-titres.vtt");
+    await p.reponse(vtt);
+    await p.cliquer("text=Enregistrer en fichier…");
+    await p.waitForSelector("text=Sous-titres enregistrés.");
+    c.egal("VTT", readFileSync(vtt, "utf8"), "WEBVTT\n\n00:00:03.000 --> 00:00:05.500\nBonjour à tous\n\n");
+    writeFileSync(path.join(dossier, "autre.srt"), Buffer.from("1\n00:00:00,500 --> 00:00:02,000\n<i>D\xe9j\xe0</i> vu\n\n2\n00:00:02,000 --> 00:00:03,000\nDeux\nlignes\n", "latin1"));
+    await p.deposer(path.join(dossier, "autre.srt"));
+    const lus = (await p.seq()).captions.items;
+    c.egal("SRT déposé, accents d'un vieux fichier compris", lus.map((x) => [x.text, secs(x.start), secs(x.end)]), [["Déjà vu", 0.5, 2], ["Deux\nlignes", 2, 3]]);
+    await p.cliquer('.toast >> text="Annuler"');
+    c.egal("les anciens reviennent d'un clic", (await p.seq()).captions.items.map((x) => x.text), ["Bonjour à tous"]);
+    writeFileSync(path.join(dossier, "faux.srt"), "rien du tout");
+    c.vrai("un faux fichier est refusé avec un message", /sous-titres/.test(await p.refus("captions_import", { path: path.join(dossier, "faux.srt") })));
+    // Un générique défile de bas en haut.
+    await p.cliquer('.side >> text="Titres"');
+    await p.aller_a(0);
+    await p.moteur("edit_apply", { op: { op: "remove", ids: [titre.id], ripple: false } }).catch(() => undefined);
+    await p.touche("Escape");
+    await p.cliquer(".model >> text=Générique");
+    titre = (await clips()).find((k) => k.content.kind === "title" && k.content.title.roll);
+    const gen = path.join(dossier, "gen.mp4");
+    await p.moteur("export_start", { settings: { ...(await reglages(p)), captions: "none", path: gen }, sequence: null });
+    await p.fini(gen);
+    const [haut, pied] = [[0.2, 0, 0.6, 0.4], [0.2, 0.5, 0.6, 0.25]];
+    const vu = [1.5, 8.5].map((x) => [blancs(gen, x, haut), blancs(gen, x, pied)]);
+    c.vrai("le générique monte", titre && vu[0][1] > vu[0][0] && vu[1][0] > vu[1][1], JSON.stringify(vu));
+  },
+
+  /** Quelqu'un parle : Vids écrit, sur l'ordinateur, avec les bonnes dates. */
+  async parole(p, c, dossier) {
+    const dit = (s) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
+    await p.deposer(path.join(ici, "medias/parole-fr.ogg"), "musique.wav");
+    await p.cliquer(".rail >> text=Texte");
+    await p.cliquer('.side >> text="Sous-titres"');
+    await p.click(".side .btn.primary");
+    await p.waitForSelector(".toast >> text=sous-titres en place", { timeout: 120000 });
+    await p.calme();
+    const s = await p.seq();
+    const mots = dit(s.captions.items.map((x) => x.text).join(" "));
+    const attendu = dit("Bonjour à tous. Aujourd'hui, nous allons couper une vidéo en trois minutes, sans rien installer d'autre. Ensuite, on ajoute une musique, un titre, et le film est prêt à être partagé avec toute la famille.");
+    const justes = attendu.filter((m) => mots.includes(m)).length / attendu.length;
+    c.vrai("neuf mots sur dix, au moins, sont justes", justes >= 0.9, `${justes.toFixed(2)} : ${mots.join(" ")}`);
+    const i = s.captions.items;
+    c.vrai("le premier arrive quand on se met à parler", Math.abs(secs(i[0].start) - 1.58) < 0.15 && Math.abs(secs(i.at(-1).end) - 13.2) < 0.4, JSON.stringify(i.map((x) => [secs(x.start), secs(x.end)])));
+    c.vrai("deux lignes au plus, sans chevauchement", i.every((x, n) => x.text.split("\n").length <= 2 && (n === 0 || i[n - 1].end <= x.start)));
+    // On corrige, on annule tout.
+    await p.fill(".captions li:first-child textarea", "Bonjour à toutes et à tous !");
+    await p.keyboard.press("Tab");
+    await p.calme();
+    c.egal("corrigé", (await p.seq()).captions.items[0].text, "Bonjour à toutes et à tous !");
+    await p.touche("Control+z", 2);
+    c.egal("annulé d'un coup", (await p.seq()).captions.items.length, 0);
+    // On arrête en route : rien n'est écrit.
+    await p.click(".side .btn.primary");
+    await p.click('.toast >> text="Arrêter"');
+    await p.waitForFunction(() => !document.querySelector(".toast .bar"), null, { timeout: 60000 });
+    c.egal("arrêté : rien d'écrit", (await p.seq()).captions.items.length, 0);
+    // L'anglais est reconnu tout seul.
+    await p.moteur("project_new", { name: "" });
+    await p.deposer(path.join(ici, "medias/parole-en.ogg"));
+    await p.moteur("transcribe", { language: null });
+    const en = dit((await p.seq()).captions.items.map((x) => x.text).join(" ")).join(" ");
+    c.vrai("de l'anglais", /today we are going to cut a video in (3|three) minutes/.test(en), en);
+    // Un film muet le dit clairement.
+    await p.moteur("project_new", { name: "" });
+    await p.deposer("photo.png");
+    c.vrai("personne ne parle : un message clair", /Personne ne parle/.test(await p.refus("transcribe", { language: null })));
   },
 
   /** Voix off : on parle pendant que le film défile ; la voix se pose où l'on était, sur une piste libre. */

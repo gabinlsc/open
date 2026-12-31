@@ -76,6 +76,7 @@ export async function takePaths(paths: string[], where?: { mode: Mode; at: numbe
   if (project) return leaving(() => void openProject(project));
   const captions = paths.filter((p) => ["srt", "vtt"].includes(extOf(p)));
   const files = paths.filter((p) => !captions.includes(p));
+  if (captions[0]) await importCaptions(captions[0]);
   if (!files.length) return;
   const s = S();
   const first = isEmpty(s);
@@ -265,6 +266,45 @@ export async function levelOutput(target: number): Promise<void> {
   const near = Math.abs(r[0] - target) < 0.5;
   if (near) say(`${t("Volume du film réglé")} : ${decimal(r[0])} LUFS.`);
   else complain(`${t("Le film est trop faible pour ce niveau. Obtenu")} : ${decimal(r[0])} LUFS.`);
+}
+
+/** Des sous-titres viennent d'arriver : les anciens reviennent d'un clic. */
+function newCaptions(n: number, had: boolean): void {
+  const undo = { label: t("Annuler"), run: () => void S().run(api.undo) };
+  S().set({ notice: { kind: "info", text: n > 1 ? `${n} ${t("sous-titres en place.")}` : t("Un sous-titre en place."), ...(had ? { action: undo } : {}) } });
+}
+
+export async function importCaptions(path: string): Promise<void> {
+  const had = !!seq()?.captions.items.length;
+  const n = await S().run(() => api.captionsImport(path));
+  if (n) newCaptions(n, had);
+}
+
+async function pickCaptions(): Promise<void> {
+  const r = await openDialog({ multiple: false, filters: [{ name: t("Sous-titres"), extensions: ["srt", "vtt"] }] });
+  if (typeof r === "string") await importCaptions(r);
+}
+
+async function saveCaptions(): Promise<void> {
+  const name = (S().snapshot?.name || t("Mon film")).replace(/[<>:"/\\|?*]/g, "-");
+  const path = await saveDialog({
+    defaultPath: `${name}.srt`,
+    filters: [
+      { name: "SRT", extensions: ["srt"] },
+      { name: "WebVTT", extensions: ["vtt"] },
+    ],
+  });
+  if (path && (await S().run(async () => (await api.captionsExport(path), true)))) say(t("Sous-titres enregistrés."));
+}
+
+/** Écrit les sous-titres d'après ce qui est dit. `lang` : code à deux lettres ; vide : la reconnaître. */
+export async function transcribe(lang = S().speech): Promise<void> {
+  if (S().task !== null) return;
+  const had = !!seq()?.captions.items.length;
+  S().set({ task: 0 });
+  const n = await S().run(() => api.transcribe(lang || null));
+  S().set({ task: null });
+  if (n) newCaptions(n, had);
 }
 
 /** Compose d'avance ce qui se lit mal : entre l'entrée et la sortie, ou partout. */
@@ -720,6 +760,9 @@ export const ACTIONS: Record<string, Action> = {
     },
     on: has,
   },
+  "caption.transcribe": { label: "Écrire ce qui est dit", run: () => void transcribe(), on: (s) => has(s) && s.task === null },
+  "caption.import": { label: "Ouvrir des sous-titres…", run: () => void pickCaptions(), on: has },
+  "caption.export": { label: "Enregistrer les sous-titres…", run: () => void saveCaptions(), on: (s) => !!sequence(s)?.captions.items.length },
   "sequence.render": { label: "Préparer la lecture", keys: ["Enter"], run: () => void render(), on: has },
   "view.lights": { label: "Aperçu avec des copies légères", run: () => S().setLights(!S().status?.prefs.proxies) },
   "app.cache": { label: "Vider le cache…", run: () => S().set({ dialog: { kind: "cache" } }) },

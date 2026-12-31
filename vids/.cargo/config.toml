@@ -3,3 +3,5 @@
 TS_RS_EXPORT_DIR = { value = "ui/src/gen", relative = true }
 # FFmpeg construit par ffmpeg/construire.sh (lien ou copie de sortie-linux ou sortie-windows).
 FFMPEG_DIR = { value = "ffmpeg/sortie", relative = true }
+# whisper.cpp ne doit pas viser le processeur de la machine qui fabrique : AVX2 suffit, et l'appli vérifie qu'il est là.
+GGML_NATIVE = "OFF"

@@ -232,6 +232,11 @@ export function couleur(fichier, s, u, v) {
   const i = (Math.floor(v * 180) * 320 + Math.floor(u * 320)) * 3;
   return [...px.subarray(i, i + 3)];
 }
+/** Points presque blancs (ou retenus par `garde`) d'une partie de l'image (x, y, largeur, hauteur de 0 à 1), sur une image réduite à 640 × 360. */
+export function blancs(fichier, s, [x, y, l, h], garde = (v) => v > 225) {
+  const px = lire("ffmpeg", ["-v", "error", "-ss", String(s), "-i", fichier, "-frames:v", "1", "-vf", `scale=640:360:out_range=pc,crop=${l * 640}:${h * 360}:${x * 640}:${y * 360}`, "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+  return px.reduce((n, v) => n + garde(v), 0);
+}
 /** Niveau de chaque voie en dB, filtré à une fréquence ou non, entre deux instants. */
 export function niveau(fichier, de, a, hz) {
   const filtre = `atrim=${de}:${a},${hz ? `bandpass=f=${hz}:w=20,` : ""}astats=metadata=0`;

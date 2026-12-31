@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type ExportSettings, type JobDto } from "../api";
 import { Block, Segments } from "../components/Bits";
 import { Num, Pick, RatePick } from "../components/Fields";
+import type { Captioning } from "../gen/Captioning";
 import type { Fit } from "../gen/Fit";
 import type { Format } from "../gen/Format";
 import type { FrameRate } from "../gen/FrameRate";
@@ -89,12 +90,26 @@ const REFRAME: { id: Fit; label: string }[] = [
   { id: "blur", label: "Fond flou" },
 ];
 
+const CAPTIONS: { id: Captioning; label: string }[] = [
+  { id: "image", label: "Dans l'image" },
+  { id: "file", label: "Fichier SRT" },
+  { id: "none", label: "Aucun" },
+];
+
+/** Où mettre les sous-titres, quand il y en a. */
+function CaptionPick({ value, onChange }: { value: Captioning; onChange: (v: Captioning) => void }) {
+  return <Segments label={t("Sous-titres")} value={value} options={CAPTIONS.map((c) => ({ id: c.id, label: t(c.label) }))} onChange={onChange} />;
+}
+const captioned = (s: Sequence | undefined | null) => !!s?.captions.items.length;
+const usual = (s: Sequence | undefined | null): Captioning => (s?.captions.hidden ? "none" : "image");
+
 export function ExportSimple() {
   const seq = useStore(sequence);
   const hardware = useStore((s) => s.status?.prefs.hardware ?? true);
   const [picked, setUse] = useState<Use | null>(null);
   const [level, setLevel] = useState<Level>("normal");
   const [reframe, setReframe] = useState<Fit>("cover");
+  const [captions, setCaptions] = useState<Captioning>(usual(seq));
   const long = seq ? lengthOf(seq) : 0;
   const use = picked ?? (seq ? DEFAULT_USE(seq) : "youtube");
   const [w, h] = seq ? sizeFor(use, seq) : [1920, 1080];
@@ -109,6 +124,7 @@ export function ExportSimple() {
     range: null,
     reframe,
     hardware,
+    captions,
   };
   const weight = useEstimate(settings, long);
   if (!seq || !settings) return null;
@@ -132,6 +148,11 @@ export function ExportSimple() {
       {other && (
         <Block title={t("Le film n'a pas cette forme")}>
           <Segments label={t("Cadrage")} value={reframe} options={REFRAME.map((r) => ({ id: r.id, label: t(r.label) }))} onChange={setReframe} />
+        </Block>
+      )}
+      {captioned(seq) && (
+        <Block title={t("Sous-titres")}>
+          <CaptionPick value={captions} onChange={setCaptions} />
         </Block>
       )}
       <Block title={t("Qualité")}>
@@ -224,6 +245,7 @@ export function ExportFull() {
   const [kbps, setKbps] = useState<number | null>(null);
   const [audio, setAudio] = useState(256);
   const [reframe, setReframe] = useState<Fit>("contain");
+  const [captions, setCaptions] = useState<Captioning>(usual(seq));
   const [part, setPart] = useState<"all" | "marks">(seq?.markIn != null || seq?.markOut != null ? "marks" : "all");
   const [fast, setFast] = useState(hardware);
   const [w, h] = size ?? (seq ? [even(seq.width), even(seq.height)] : [1920, 1080]);
@@ -231,7 +253,7 @@ export function ExportFull() {
   const long = seq ? lengthOf(seq) : 0;
   const range: [number, number] | null = seq && part === "marks" ? [seq.markIn ?? 0, Math.min(long, seq.markOut ?? long)] : null;
   const length = range ? Math.max(0, range[1] - range[0]) : long;
-  const settings: ExportSettings = { path: "", format, width: w, height: h, rate: r, videoKbps: kbps ?? bitrate(w, h, r, "high", format), audioKbps: audio, range, reframe, hardware: fast };
+  const settings: ExportSettings = { path: "", format, width: w, height: h, rate: r, videoKbps: kbps ?? bitrate(w, h, r, "high", format), audioKbps: audio, range, reframe, hardware: fast, captions };
   const weight = useEstimate(settings, length);
   const encoder = encoders?.find(([f]) => f === format)?.[1];
   if (!seq) return null;
@@ -263,6 +285,12 @@ export function ExportFull() {
         </>
       )}
       {!["wav", "flac", "prores", "dnxhr"].includes(format) && <Num label={t("Débit son (kbit/s)")} value={audio} min={64} max={512} onChange={setAudio} />}
+      {captioned(seq) && (
+        <div className="row between">
+          {t("Sous-titres")}
+          <CaptionPick value={captions} onChange={setCaptions} />
+        </div>
+      )}
       {marked && (
         <Segments
           label={t("Partie")}

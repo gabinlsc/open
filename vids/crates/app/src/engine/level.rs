@@ -68,6 +68,7 @@ pub fn set_output(p: &mut Project, id: Id, gain: f64) {
 }
 
 /// Cherche le réglage qui amène la séquence à `target` LUFS. `Ok(None)` : arrêté ; `Err(())` : rien à entendre.
+#[allow(clippy::result_unit_err)]
 pub fn output(p: &Project, id: Id, files: &Files, target: f64, go: &dyn Fn(f64) -> bool) -> Result<Option<Level>, ()> {
     let sounds = SoundBank::default();
     sounds.set_files(files);

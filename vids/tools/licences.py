@@ -44,6 +44,9 @@ for f in sorted((racine / "ffmpeg/licences").glob("*.txt")):
     nom, _, reste = f.read_text(errors="replace").partition("\n")
     licence, _, texte = reste.partition("\n")
     entrees.append((nom.strip(), licence.strip(), [texte.strip()]))
+entrees.append(("whisper.cpp et ggml", "MIT", [(racine / "modeles/LICENCE-whisper.cpp.txt").read_text().strip()]))
+entrees.append(("Whisper base, modèle de transcription", "MIT", [(racine / "modeles/LICENCE-Whisper.txt").read_text().strip()]))
+entrees.append(("Silero VAD, détecteur de voix", "MIT", [(racine / "modeles/LICENCE-Silero.txt").read_text().strip()]))
 entrees.append(("Onest, police de caractères", "OFL-1.1", [(racine / "ui/public/fonts/OFL-Onest.txt").read_text().strip()]))
 entrees.sort(key=lambda e: e[0].lower())
 

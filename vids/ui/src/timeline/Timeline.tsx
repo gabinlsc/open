@@ -12,11 +12,14 @@ import { head, onHead, playing } from "../playhead";
 import { project, sequence, useStore, type Cargo } from "../store";
 import { SECOND, frameAt, frameLength, short, snapFrame, ticks, timecode, timeOf } from "../time";
 import { draw } from "./art";
+import { Icon } from "../components/Icons";
 import { Headers } from "./Headers";
 import { anchors, beforeAt, heightOf, rowAt, rows, rulerStep, snap, twins, type Row } from "./layout";
 import { onMedia } from "./media";
 
 const RULER = 26;
+/** Bande des sous-titres, quand il y en a. */
+const LINES = 24;
 /** La partie dessinée dépasse l'écran de chaque côté, par paquets : faire défiler ne redessine pas à chaque pixel. */
 const CHUNK = 512;
 
@@ -31,6 +34,7 @@ type Drag =
   | { kind: "scrub" }
   | { kind: "pan"; left: number; top: number }
   | { kind: "marker"; id: number }
+  | { kind: "caption"; id: number; part: "body" | "start" | "end" }
   | { kind: "mark"; edge: "in" | "out" };
 
 interface Held {
@@ -211,6 +215,22 @@ export function Timeline() {
         const to = snapFrame(Math.max(0, snap(raw, [m.t], anchors(q, new Set(), head()).filter((x) => x !== m.t), tolerance).dt + m.t), r);
         h.op = { op: "patch_marker", id: m.id, t: to, name: m.name, color: m.color };
         say(e, timecode(to, r));
+        return preview(h.op);
+      }
+      case "caption": {
+        const all = q.captions.items;
+        const i = all.findIndex((x) => x.id === d.id);
+        const c = all[i];
+        if (!c) return;
+        const edges = d.part === "body" ? [c.start, c.end] : [d.part === "start" ? c.start : c.end];
+        const dt = snap(raw, edges, anchors(q, new Set(), head()), tolerance).dt;
+        // Entre ses voisins : un sous-titre n'en recouvre pas un autre.
+        const [min, max] = [all[i - 1]?.end ?? 0, all[i + 1]?.start ?? Infinity];
+        const least = frameLength(r);
+        const start = d.part === "end" ? c.start : snapFrame(Math.max(min, Math.min(c.start + dt, d.part === "start" ? c.end - least : max - (c.end - c.start))), r);
+        const end = d.part === "start" ? c.end : d.part === "body" ? start + c.end - c.start : snapFrame(Math.min(max, Math.max(c.end + dt, c.start + least)), r);
+        h.op = { op: "patch_caption", id: c.id, start, end, text: c.text };
+        say(e, d.part === "body" ? timecode(start, r) : short(end - start));
         return preview(h.op);
       }
       case "mark": {
@@ -482,6 +502,7 @@ export function Timeline() {
   }, []);
 
   if (!seq || !p) return null;
+  const lined = seq.captions.items.length > 0;
   const marked = seq.markIn !== null || seq.markOut !== null;
   const [ma, mb] = [seq.markIn ?? 0, seq.markOut ?? Math.max(long, seq.markIn ?? 0)];
   return (
@@ -508,6 +529,33 @@ export function Timeline() {
               />
             ))}
           </div>
+          {lined && (
+            <>
+              <div className="tl-corner tl-lines-head" style={{ top: RULER, height: LINES }}>
+                <button
+                  className={seq.captions.hidden ? "off" : ""}
+                  aria-pressed={!seq.captions.hidden}
+                  aria-label={t("Afficher les sous-titres")}
+                  title={t("Afficher les sous-titres")}
+                  onClick={() => void useStore.getState().edit({ op: "patch_sequence", id: seq.id, patch: { captionsHidden: !seq.captions.hidden } })}
+                >
+                  <Icon name={seq.captions.hidden ? "hidden" : "eye"} size={15} />
+                  {expert && t("Sous-titres")}
+                </button>
+              </div>
+              <div className={seq.captions.hidden ? "tl-lines off" : "tl-lines"} style={{ top: RULER, height: LINES }} onPointerDown={onLane}>
+                {seq.captions.items.map((c) =>
+                  px(c.end) < win.from || px(c.start) > win.to ? null : (
+                    <div key={c.id} className="tl-line" data-caption={c.id} title={c.text} style={{ left: px(c.start), width: Math.max(3, px(c.end) - px(c.start) - 1) }} onPointerDown={(e) => e.button === 0 && start(e, { kind: "caption", id: c.id, part: "body" }, () => seek(c.start, "program"))}>
+                      {c.text.replace(/\n/g, " ")}
+                      <i className="grip start" onPointerDown={(e) => e.button === 0 && start(e, { kind: "caption", id: c.id, part: "start" })} />
+                      <i className="grip end" onPointerDown={(e) => e.button === 0 && start(e, { kind: "caption", id: c.id, part: "end" })} />
+                    </div>
+                  ),
+                )}
+              </div>
+            </>
+          )}
           <Headers rows={list} height={heightOf(list)} expert={expert} onHeight={(id, h) => setHeights((x) => ({ ...x, [id]: h }))} />
           <div ref={lanes} className="tl-lanes" style={{ height: Math.max(heightOf(list), 40) }} onPointerDown={onLane} onContextMenu={(e) => menu(e, "gap")}>
             {list.map((row) => (
@@ -540,7 +588,7 @@ export function Timeline() {
             {box && <div className="tl-box" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
             {line !== null && <div className="tl-snap" style={{ left: px(line) }} />}
           </div>
-          <div ref={needle} className="needle" style={{ left: side, height: RULER + Math.max(heightOf(list), 40) }}>
+          <div ref={needle} className="needle" style={{ left: side, height: RULER + (lined ? LINES : 0) + Math.max(heightOf(list), 40) }}>
             <i />
           </div>
         </div>

@@ -147,6 +147,14 @@ fn spawn_autosave(studio: Arc<Studio>) {
     });
 }
 
+/// Les modèles de transcription sont posés à côté du programme ; en développement, dans le dépôt.
+fn models(exe: Option<&Path>) -> PathBuf {
+    let name = Path::new("modeles");
+    let near = exe.map(|d| d.join(name)).unwrap_or_default();
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(name);
+    if cfg!(debug_assertions) && !near.exists() { here } else { near }
+}
+
 fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>> {
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
     let default_dir = app.path().app_config_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -158,7 +166,8 @@ fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>
     let prefs = Prefs::load(&prefs_path);
     let render = Arc::new(Mutex::new(None));
     let bridge = Arc::new(Bridge { app: app.handle().clone(), render: render.clone() });
-    let dirs = Dirs { cache, recovery: base.join("secours"), voices: base.join("voix") };
+    let dirs =
+        Dirs { cache, recovery: base.join("secours"), voices: base.join("voix"), models: models(exe_dir.as_deref()) };
     let studio = Studio::new(dirs, prefs.hardware, cfg!(not(feature = "bench")), bridge);
     studio.player.set_volume(prefs.volume);
     studio.set_lights(prefs.proxies);
@@ -253,6 +262,10 @@ fn commands(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
         commands::render_stop,
         commands::cache_size,
         commands::cache_clear,
+        commands::transcribe,
+        commands::transcribe_stop,
+        commands::captions_import,
+        commands::captions_export,
         commands::mic_list,
         commands::voice_start,
         commands::voice_state,

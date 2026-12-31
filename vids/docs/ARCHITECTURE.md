@@ -10,6 +10,7 @@ Même socle que Pics : Rust, Tauri 2, React, wgpu, GPL-3.0-only, image dans une 
 | `media` | FFmpeg : analyser, décoder à l'image près, vignettes, formes d'onde, proxys, encoder. Images fixes par `openpics-io` (HEIC, profils de couleur, `.ocv`). | `core` |
 | `sound` | Mélange à l'échantillon près, effets, mesure LUFS. Pur. | `core` |
 | `gpu` | Assemblage d'une image avec wgpu : couleurs, effets, transitions, texte ; présentation et relecture. | `core` |
+| `speech` | Transcription sur l'ordinateur : Silero repère les voix, Whisper écrit (whisper.cpp, MIT). Modèles pris à la fabrication par `modeles/telecharger.sh`, empreinte contrôlée. | `core` |
 | `app` | Session, lecture, export, commandes, coque Tauri. | tout |
 
 Pas d'`unwrap` ni de `panic` hors tests (`clippy` en `deny`). Les erreurs portent un message lisible, traduit dans l'interface.
@@ -65,4 +66,4 @@ Pics garde ses étiquettes `vX.Y.Z` et la « dernière version » de GitHub, don
 
 ## 8. Essais
 
-Le banc de Pics est repris : la vraie interface, dans un navigateur, sur le vrai moteur sans fenêtre (lavapipe pour l'image, horloge simulée pour le son). Les parcours font ce que ferait une personne, puis **relisent le fichier exporté** : durée, nombre d'images, cadence, décalage entre le son et l'image, couleur de quelques pixels. Les médias d'essai sont fabriqués par `tools/medias` et ne sont pas dans git.
+Le banc de Pics est repris : la vraie interface, dans un navigateur, sur le vrai moteur sans fenêtre (lavapipe pour l'image, horloge simulée pour le son). Les parcours font ce que ferait une personne, puis **relisent le fichier exporté** : durée, nombre d'images, cadence, décalage entre le son et l'image, couleur de quelques pixels. Les médias d'essai sont fabriqués par `tools/medias.sh` et ne sont pas dans git, sauf deux phrases de 45 Ko lues par une voix de synthèse.

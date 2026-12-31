@@ -78,6 +78,7 @@ export function App() {
       <ContextMenu />
       <Carried />
       <Importing />
+      <Listening />
       <Toast />
     </div>
   );
@@ -144,6 +145,7 @@ function useEngine() {
         }
         get().set({ jobs });
       }),
+      events.task((task) => get().set({ task: task?.done ?? null })),
       events.backstage((backstage) => get().set({ backstage })),
       events.gpuError((gpuError) => get().set({ gpuError })),
       events.quit(() => {
@@ -272,6 +274,23 @@ function Importing() {
           <i style={{ width: `${(v.done / v.total) * 100}%` }} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** La transcription dure : on la suit et on l'arrête d'où qu'on soit. */
+function Listening() {
+  const done = useStore((s) => s.task);
+  if (done === null) return null;
+  return (
+    <div className="toast" role="status">
+      <div className="toast-text">
+        {`${t("Vids écoute votre film")} ${Math.floor(done * 100)} %`}
+        <div className="bar">
+          <i style={{ width: `${done * 100}%` }} />
+        </div>
+      </div>
+      <button className="toast-action" onClick={() => void api.transcribeStop()}>{t("Arrêter")}</button>
     </div>
   );
 }

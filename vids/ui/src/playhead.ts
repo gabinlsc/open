@@ -25,8 +25,24 @@ function wake() {
   if (!frame && typeof requestAnimationFrame !== "undefined") frame = requestAnimationFrame(loop);
 }
 
+/** Dernier déplacement demandé : les nouvelles parties avant lui ne doivent pas ramener la tête en arrière. */
+let asked: { which: Which; t: number; until: number } | null = null;
+let held: ReturnType<typeof setTimeout> | undefined;
+
+/** Nouvelle d'avant le dernier déplacement ? Si le moteur insiste, c'est lui qui a raison. */
+function stale(tick: Tick): boolean {
+  clearTimeout(held);
+  if (!asked || asked.which !== tick.monitor) return false;
+  const left = asked.until - performance.now();
+  const near = SECOND / 500 + Math.abs(tick.speed ?? 0) * SECOND * 0.4;
+  if (left <= 0 || Math.abs(tick.t - asked.t) <= near) return (asked = null) !== null;
+  held = setTimeout(() => ((asked = null), onTick(tick)), left);
+  return true;
+}
+
 export function onTick(tick: Tick): void {
   last = tick;
+  if (stale(tick)) return;
   heads[tick.monitor] = { t: tick.t, speed: tick.speed, at: performance.now() };
   const other = tick.monitor === "program" ? "source" : "program";
   heads[other].speed = null;
@@ -36,6 +52,7 @@ export function onTick(tick: Tick): void {
 /** Position dite par le moteur, sans attendre qu'il la confirme : la tête suit la souris. */
 export function setHead(which: Which, t: number): void {
   heads[which] = { t: Math.max(0, t), speed: null, at: performance.now() };
+  asked = { which, t: heads[which].t, until: performance.now() + 400 };
   wake();
 }
 

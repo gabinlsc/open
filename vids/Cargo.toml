@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/media", "crates/sound", "crates/gpu", "crates/app"]
+members = ["crates/core", "crates/media", "crates/sound", "crates/gpu", "crates/speech", "crates/app"]
 # L'app Tauri exige WebView2 (Windows) : les autres crates se construisent et se testent partout.
-default-members = ["crates/core", "crates/media", "crates/sound", "crates/gpu"]
+default-members = ["crates/core", "crates/media", "crates/sound", "crates/gpu", "crates/speech"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,7 @@ openvids-core = { path = "crates/core" }
 openvids-media = { path = "crates/media" }
 openvids-sound = { path = "crates/sound" }
 openvids-gpu = { path = "crates/gpu" }
+openvids-speech = { path = "crates/speech" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "2"

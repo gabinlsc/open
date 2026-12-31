@@ -26,6 +26,11 @@ impl From<openvids_core::file::FileError> for ApiError {
         ApiError::new("file", e)
     }
 }
+impl From<openvids_speech::SpeechError> for ApiError {
+    fn from(e: openvids_speech::SpeechError) -> Self {
+        ApiError::new("speech", e)
+    }
+}
 impl From<openvids_media::MediaError> for ApiError {
     fn from(e: openvids_media::MediaError) -> Self {
         ApiError::new("media", e)

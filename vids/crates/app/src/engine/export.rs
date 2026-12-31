@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use openvids_core::plan::{Item, Layer, Picture, What, needs, picture};
-use openvids_core::{Clip, Fit, FrameRate, Id, Project, Time};
+use openvids_core::{Caption, Clip, Fit, FrameRate, Id, Project, Time, subtitles};
 use openvids_gpu::{Compositor, GpuError, Images, PlanesData, Reading, Source};
 use openvids_media::{
     AudioCodec, AudioSettings, Container, Encoder, MediaError, Planes, Settings, VideoCodec, VideoSettings,
@@ -86,6 +86,18 @@ impl Format {
     }
 }
 
+/// Où vont les sous-titres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Captioning {
+    #[default]
+    Image,
+    /// Un fichier SRT à côté de la vidéo.
+    File,
+    None,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
@@ -103,6 +115,7 @@ pub struct ExportSettings {
     pub reframe: Fit,
     /// Essayer l'encodeur de la carte graphique.
     pub hardware: bool,
+    pub captions: Captioning,
 }
 
 impl Default for ExportSettings {
@@ -118,6 +131,7 @@ impl Default for ExportSettings {
             range: None,
             reframe: Fit::Blur,
             hardware: true,
+            captions: Captioning::Image,
         }
     }
 }
@@ -210,14 +224,50 @@ pub fn run(
     }
     let hardware =
         if set.hardware { set.format.parts().1.and_then(|c| hardware_encoders(c).first().copied()) } else { None };
+    let mut dressed = Project::clone(project);
+    if let Some(s) = dressed.sequence_mut(sequence) {
+        s.captions.hidden = set.captions != Captioning::Image;
+    }
+    let project = &Arc::new(dressed);
     let gpu = &mut None;
-    match attempt(project, sequence, files, steady, set, hardware, gpu, go) {
+    let done = match attempt(project, sequence, files, steady, set, hardware, gpu, go) {
         // L'encodeur de la carte a lâché en route : on recommence en logiciel plutôt que d'échouer.
         Err(ExportError::Media(e)) if hardware.is_some() && !matches!(e, MediaError::DiskFull) => {
             attempt(project, sequence, files, steady, set, None, gpu, go)
         }
         other => other,
+    }?;
+    if set.captions == Captioning::File {
+        beside(project, sequence, set, &done).map_err(|e| match e.kind() {
+            std::io::ErrorKind::StorageFull => MediaError::DiskFull,
+            std::io::ErrorKind::PermissionDenied => MediaError::Denied,
+            _ => MediaError::Write,
+        })?;
     }
+    Ok(done)
+}
+
+/// Les sous-titres de la partie exportée, à côté de la vidéo et sous le même nom.
+fn beside(project: &Project, sequence: Id, set: &ExportSettings, video: &Path) -> std::io::Result<()> {
+    let Some(s) = project.sequence(sequence) else { return Ok(()) };
+    let (a, b) = set.range.unwrap_or((Time::ZERO, s.duration()));
+    let kept = s.captions.items.iter().filter(|c| c.start < b && c.end > a);
+    let items: Vec<_> =
+        kept.map(|c| Caption { start: c.start.max(a) - a, end: c.end.min(b) - a, ..c.clone() }).collect();
+    if items.is_empty() {
+        return Ok(());
+    }
+    let text = subtitles::srt(&items);
+    let mut path = video.with_extension("srt");
+    // Un autre fichier porte déjà ce nom : peut-être celui qu'on a importé. On n'y touche pas.
+    if path.exists() && std::fs::read(&path).ok().as_deref() != Some(text.as_bytes()) {
+        let stem = video.file_stem().unwrap_or_default().to_string_lossy();
+        path = (2..1000)
+            .map(|n| video.with_file_name(format!("{stem} {n}.srt")))
+            .find(|p| !p.exists())
+            .ok_or(std::io::ErrorKind::AlreadyExists)?;
+    }
+    std::fs::write(path, text)
 }
 
 /// Compose un morceau pour le cache de rendu. `gpu` sert d'un morceau à l'autre.

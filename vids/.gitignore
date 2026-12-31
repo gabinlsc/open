@@ -15,4 +15,5 @@ tools/*/node_modules/
 sortie/
 captures/
 portable/
-modeles/
+# Modèles téléchargés par modeles/telecharger.sh
+modeles/*.bin

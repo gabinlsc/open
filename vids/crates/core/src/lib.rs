@@ -9,6 +9,7 @@ pub mod model;
 pub mod param;
 pub mod place;
 pub mod plan;
+pub mod subtitles;
 pub mod time;
 
 pub use edit::{Done, EditError, Op};

@@ -32,8 +32,6 @@ export type Dialog =
   | { kind: "cache" }
   | { kind: "silences" }
   | { kind: "scenes" }
-  | { kind: "record" }
-  | { kind: "transcribe" }
   | null;
 
 export interface Notice {
@@ -74,6 +72,10 @@ export interface UiState {
   notice: Notice | null;
   busy: number;
   importing: { done: number; total: number } | null;
+  /** Transcription en cours : de 0 à 1. */
+  task: number | null;
+  /** Langue parlée dans le film ; vide : la reconnaître. */
+  speech: string;
   jobs: JobDto[];
   /** Un projet neuf est ouvert exprès : on ne montre plus l'accueil. */
   started: boolean;
@@ -148,6 +150,8 @@ export const useStore = create<UiState>()((set, get) => ({
   notice: null,
   busy: 0,
   importing: null,
+  task: null,
+  speech: "",
   jobs: [],
   started: false,
 

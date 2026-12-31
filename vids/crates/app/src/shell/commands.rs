@@ -223,6 +223,32 @@ pub async fn media_import(
     heavy(move || Ok(studio.import(&paths, mode.map(|m| (m, at.unwrap_or_default())), bin)?)).await
 }
 
+// ─── Sous-titres ────────────────────────────────────────────────────────────
+
+/// Rend le nombre de sous-titres écrits ; rien : arrêté en route.
+#[tauri::command]
+pub async fn transcribe(shared: State<'_, Shared>, language: Option<String>) -> Reply<Option<usize>> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.transcribe(language)).await
+}
+
+#[tauri::command]
+pub fn transcribe_stop(shared: State<'_, Shared>) {
+    shared.studio.transcribe_stop();
+}
+
+#[tauri::command]
+pub async fn captions_import(shared: State<'_, Shared>, path: String) -> Reply<usize> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.captions_import(&PathBuf::from(path))).await
+}
+
+#[tauri::command]
+pub async fn captions_export(shared: State<'_, Shared>, path: String) -> Reply<()> {
+    let studio = shared.studio.clone();
+    heavy(move || studio.captions_export(&PathBuf::from(path))).await
+}
+
 // ─── Voix off et volume ─────────────────────────────────────────────────────
 
 #[tauri::command]

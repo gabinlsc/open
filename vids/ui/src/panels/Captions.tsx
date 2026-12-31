@@ -3,7 +3,9 @@ import { runAction, seek } from "../actions";
 import { api } from "../api";
 import { Block, Switch, Tiny } from "../components/Bits";
 import { Icon } from "../components/Icons";
+import { Pick } from "../components/Fields";
 import { Slider } from "../components/Slider";
+import { lengthOf } from "../model";
 import type { Caption } from "../gen/Caption";
 import { t } from "../i18n";
 import { head, useHead } from "../playhead";
@@ -18,13 +20,14 @@ export function Captions() {
   const seq = useStore(sequence);
   const now = useHead((time) => seq?.captions.items.find((c) => c.start <= time && time < c.end)?.id ?? null);
   const [style, setStyle] = useState(false);
+  const long = seq ? lengthOf(seq) : 0;
   if (!seq) return null;
   const { items, hidden, bottom } = seq.captions;
   const look = { op: "caption_style" as const, style: seq.captions.style, bottom };
   return (
     <>
       <div className="row between">
-        <button className="btn secondary small" disabled={now !== null} onClick={() => runAction("caption.add")}>
+        <button className="btn secondary small" disabled={now !== null || long === 0} onClick={() => runAction("caption.add")}>
           <Icon name="plus" size={16} />
           {t("Sous-titre ici")}
         </button>
@@ -34,7 +37,7 @@ export function Captions() {
         </span>
       </div>
       {items.length === 0 ? (
-        <p className="hint">{t("Placez la tête de lecture où quelqu'un parle, ajoutez un sous-titre et écrivez.")}</p>
+        <Listen />
       ) : (
         <>
           <ol className="captions">
@@ -42,7 +45,11 @@ export function Captions() {
               <Line key={c.id} item={c} on={c.id === now} last={c === items[items.length - 1]} />
             ))}
           </ol>
-          <button className="btn ghost small start" aria-expanded={style} onClick={() => setStyle(!style)}>{style ? t("Cacher l'allure") : t("Régler l'allure")}</button>
+          <div className="row wrap">
+            <button className="btn ghost small" onClick={() => runAction("caption.export")}>{t("Enregistrer en fichier…")}</button>
+            <button className="btn ghost small" onClick={() => runAction("caption.import")}>{t("Remplacer par un fichier…")}</button>
+            <button className="btn ghost small" aria-expanded={style} onClick={() => setStyle(!style)}>{style ? t("Cacher l'allure") : t("Régler l'allure")}</button>
+          </div>
           {style && (
             <>
               <TypeFields title={seq.captions.style} send={(p) => edit({ ...look, style: { ...look.style, ...p } })} peek={(p) => api.preview({ ...look, style: { ...look.style, ...p } }, true)} />
@@ -54,6 +61,40 @@ export function Captions() {
         </>
       )}
     </>
+  );
+}
+
+/** Langues les mieux entendues par le modèle livré. */
+const LANGS: [string, string][] = [
+  ["", "Reconnaître la langue"],
+  ["fr", "Français"],
+  ["en", "Anglais"],
+  ["es", "Espagnol"],
+  ["de", "Allemand"],
+  ["it", "Italien"],
+  ["pt", "Portugais"],
+  ["nl", "Néerlandais"],
+  ["pl", "Polonais"],
+  ["ru", "Russe"],
+  ["uk", "Ukrainien"],
+  ["tr", "Turc"],
+  ["ar", "Arabe"],
+  ["zh", "Chinois"],
+  ["ja", "Japonais"],
+  ["ko", "Coréen"],
+];
+
+function Listen() {
+  const busy = useStore((s) => s.task !== null);
+  const speech = useStore((s) => s.speech);
+  const empty = useStore((s) => !lengthOf(sequence(s)!));
+  return (
+    <div className="listen">
+      <p>{t("Vids écoute votre film et écrit ce qui est dit. Tout se passe sur votre ordinateur.")}</p>
+      <Pick label={t("Langue parlée")} value={speech} options={LANGS.map(([id, label]) => ({ id, label: t(label, "langue") }))} onChange={(v) => useStore.getState().set({ speech: v })} />
+      <button className="btn primary wide" disabled={busy || empty} onClick={() => runAction("caption.transcribe")}>{t("Écrire ce qui est dit")}</button>
+      <button className="btn ghost small" disabled={empty} onClick={() => runAction("caption.import")}>{t("J'ai déjà un fichier de sous-titres")}</button>
+    </div>
   );
 }
 

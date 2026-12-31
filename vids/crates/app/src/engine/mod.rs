@@ -10,6 +10,7 @@ pub mod sounds;
 pub mod steady;
 pub mod sync;
 pub mod thumbs;
+pub mod transcribe;
 pub mod voice;
 
 use std::collections::HashMap;

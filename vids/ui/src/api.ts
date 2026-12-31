@@ -54,6 +54,10 @@ export const api = {
   fonts: () => call<string[]>("fonts_list"),
 
   mics: () => call<string[]>("mic_list"),
+  transcribe: (language: string | null) => call<number | null>("transcribe", { language }),
+  transcribeStop: () => call<void>("transcribe_stop"),
+  captionsImport: (path: string) => call<number>("captions_import", { path }),
+  captionsExport: (path: string) => call<void>("captions_export", { path }),
   voiceStart: (mic: string | null, at: number, heard: boolean) => call<void>("voice_start", { mic, at: Math.round(at), heard }),
   voiceState: () => call<VoiceState>("voice_state"),
   voiceStop: (keep: boolean) => call<number[]>("voice_stop", { keep }),
@@ -124,6 +128,7 @@ export const events = {
   tick: on<Tick>("play:tick"),
   importing: on<{ done: number; total: number }>("import:progress"),
   exports: on<JobDto[]>("export:changed"),
+  task: on<{ done: number } | null>("task:changed"),
   backstage: on<Backstage>("backstage:changed"),
   gpuError: on<string>("gpu:error"),
   dropped: on<string[]>("files:dropped"),

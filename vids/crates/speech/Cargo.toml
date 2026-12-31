@@ -1,0 +1,17 @@
+[package]
+name = "openvids-speech"
+description = "Transcription d'OpenVids : de la voix aux mots datés, sur l'ordinateur, avec Whisper."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+openvids-core.workspace = true
+thiserror.workspace = true
+whisper-rs = { version = "0.16", default-features = false, features = ["raw-api"] }
+
+[lints]
+workspace = true

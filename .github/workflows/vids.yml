@@ -138,6 +138,9 @@ jobs:
         working-directory: vids/ui
       - run: cargo build -p openvids-app --example banc --no-default-features --features bench
       - run: npm install --no-save --prefix tools/parcours playwright@1 && npx --prefix tools/parcours playwright install --with-deps chromium
+      - name: Modèles de transcription, contrôlés par leur empreinte
+        shell: bash
+        run: modeles/telecharger.sh
       - run: mkdir -p captures && node tools/parcours/parcours.mjs
         env:
           CAPTURES: captures
@@ -186,9 +189,12 @@ jobs:
           "LIBCLANG_PATH=$env:ProgramFiles\LLVM\bin" >> $env:GITHUB_ENV
       - run: npm ci && npm run build
         working-directory: vids/ui
+      - name: Modèles de transcription, contrôlés par leur empreinte
+        shell: bash
+        run: modeles/telecharger.sh
       - run: cargo clippy -p openvids-app --all-targets -- -D warnings
       - name: Tests sous Windows (temps, fichiers, sessions)
-        run: cargo test -p openvids-core -p openvids-media -p openvids-sound
+        run: cargo test -p openvids-core -p openvids-media -p openvids-sound -p openvids-speech
       - name: Installeurs NSIS et MSI
         working-directory: vids/crates/app
         run: ../../ui/node_modules/.bin/tauri build

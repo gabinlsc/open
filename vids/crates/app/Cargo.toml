@@ -30,6 +30,7 @@ openvids-core.workspace = true
 openvids-media.workspace = true
 openvids-sound.workspace = true
 openvids-gpu.workspace = true
+openvids-speech.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

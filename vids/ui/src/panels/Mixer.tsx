@@ -186,6 +186,7 @@ export function Mixer() {
       <div className="channels">
         {seq.audio.map((x, i) => strip(x.id, x.name || `A${i + 1}`, ofTrack(x), x))}
         {strip("master", t("Sortie"), master, null)}
+        <div className="lufs-box">
         <dl ref={lufs} className="lufs">
           <dt title={t("Sur 0,4 seconde")}>{t("Instant")}</dt>
           <dd className="nums">–</dd>
@@ -203,6 +204,7 @@ export function Mixer() {
           <option value={-16}>{t("Podcast, −16 LUFS")}</option>
           <option value={-23}>{t("Télévision, −23 LUFS")}</option>
         </select>
+        </div>
       </div>
       {chosen && (
         <div className="panel-pad">

@@ -1095,6 +1095,71 @@ const parcours = {
     c.vrai("un fichier étranger est refusé sans casse", (await p.seq()).name === "Loin");
   },
 
+  /** Raccourcis à soi, palette, espaces de travail : gardés d'une fois sur l'autre. */
+  async confort(p, c) {
+    await p.deposer("rouge.mp4");
+    await p.expert();
+    await p.touche("Control+Alt+k");
+    await p.fill(".modal .find", "ajouter un marqueur");
+    c.egal("la recherche isole un raccourci", await p.locator(".shortcuts tr").count(), 1);
+    await p.cliquer(".shortcuts tr >> text=Modifier");
+    await p.touche("Control+Shift+y");
+    c.vrai("la nouvelle touche s'affiche", /Y/.test(await p.textContent(".shortcuts tr kbd")));
+    await p.touche("Escape");
+    await p.aller_a(2);
+    await p.touche("Control+Shift+y");
+    c.egal("elle pose un marqueur", (await p.seq()).markers.map((m) => secs(m.t)), [2]);
+    await p.aller_a(3);
+    await p.touche("m");
+    c.egal("l'ancienne ne fait plus rien", (await p.seq()).markers.length, 1);
+    // La palette trouve une commande par quelques lettres.
+    await p.touche("Control+Shift+p");
+    await p.keyboard.type("couper toutes");
+    c.vrai("une commande au moins", (await p.locator(".palette-list li").count()) >= 1);
+    await p.touche("Enter");
+    c.egal("elle s'exécute", (await p.seq()).video[0].clips.length, 2);
+    // Un espace de travail : on ferme l'historique, on enregistre, on change, on revient.
+    const onglets = () => p.locator(".group-tabs button").allTextContents();
+    const tous = await onglets();
+    await p.menu("Fenêtre", "Historique");
+    const mien = await onglets();
+    c.egal("panneau fermé", tous.length - mien.length, 1);
+    await p.menu("Fenêtre", "Enregistrer cet espace…");
+    await p.fill(".modal input", "Chez moi");
+    await p.touche("Enter");
+    await p.menu("Fenêtre", "Espace Couleur");
+    c.vrai("autre espace, autres panneaux", JSON.stringify(await onglets()) !== JSON.stringify(mien));
+    await p.aller();
+    await p.waitForSelector(".menubar");
+    await p.menu("Fenêtre", "Chez moi");
+    c.egal("l'espace enregistré revient après un redémarrage", await onglets(), mien);
+    await p.touche("Control+Alt+k");
+    await p.cliquer(".modal >> text=Tout remettre comme au départ");
+    await p.touche("Escape");
+    await p.aller_a(4);
+    await p.touche("m");
+    c.egal("raccourcis d'origine remis", (await p.seq()).markers.length, 2);
+  },
+
+  /** La file d'export, dans tous les formats d'un coup. */
+  async file(p, c, dossier) {
+    await p.deposer("rouge.mp4", "vert.mp4");
+    await p.expert();
+    const base = { ...(await reglages(p)), captions: "none", width: 640, height: 360, range: [5 * S, 7 * S] };
+    const voulu = { h265: ["mp4", "hevc", "aac"], av1: ["mp4", "av1", "aac"], webm: ["webm", "vp9", "opus"], prores: ["mov", "prores", "pcm_s16le"], dnxhr: ["mov", "dnxhd", "pcm_s16le"], m4a: ["m4a", null, "aac"], mp3: ["mp3", null, "mp3"], wav: ["wav", null, "pcm_s16le"], flac: ["flac", null, "flac"] };
+    for (const [format, [ext]] of Object.entries(voulu)) await p.moteur("export_start", { settings: { ...base, format, path: path.join(dossier, `${format}.${ext}`) }, sequence: null });
+    await p.touche("Control+m");
+    c.egal("neuf exports dans la file", await p.locator(".job").count(), 9);
+    for (const [format, [ext, image, son]] of Object.entries(voulu)) {
+      const f = path.join(dossier, `${format}.${ext}`);
+      await p.fini(f);
+      const x = sonde(f);
+      c.vrai(`${format} : codecs`, (x.video?.codec ?? null) === image && x.son.codec.replace("s24", "s16") === son, JSON.stringify([x.video?.codec, x.son?.codec]));
+      c.vrai(`${format} : durée`, Math.abs(x.duree - 2) < 0.07 && (!image || x.video.images === 60), JSON.stringify([x.duree, x.video?.images]));
+      if (image) c.vrai(`${format} : couleurs et coupe`, proche(couleur(f, 0.5, 0.5, 0.3), ROUGE, 6) && proche(couleur(f, 1.5, 0.5, 0.3), VERT, 6), JSON.stringify([couleur(f, 0.5, 0.5, 0.3), couleur(f, 1.5, 0.5, 0.3)]));
+    }
+  },
+
   /** GIF et suite d'images. */
   async images(p, c, dossier) {
     await p.deposer("rouge.mp4", "vert.mp4");

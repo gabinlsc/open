@@ -175,11 +175,13 @@ export function FindPics({ file }: { file: string }) {
   };
   return (
     <Modal title={t("OpenPics est introuvable")} onClose={close}>
+      <div className="form">
       <p>{t("OpenPics est l'éditeur d'images de la même famille, libre lui aussi. S'il est déjà sur cet ordinateur, montrez-le une fois : Vids s'en souviendra.")}</p>
       <p className="hint">{t("L'image est prête. Dès que vous l'enregistrerez dans OpenPics, elle changera dans le film.")}</p>
       <div className="actions">
         <button className="btn secondary" onClick={() => void api.reveal(file)}>{t("Voir le fichier")}</button>
         <button className="btn" onClick={() => void pick()}>{t("Montrer OpenPics…")}</button>
+      </div>
       </div>
     </Modal>
   );

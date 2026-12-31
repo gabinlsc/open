@@ -6,13 +6,13 @@ Tenu à jour à chaque étape. Si la session s'interrompt, tout repart d'ici.
 
 | Étape | État |
 |---|---|
-| Socle (FFmpeg, logo, CI) | fait ; essais Windows de GitHub à passer au vert |
+| Socle (FFmpeg, logo, CI) | fait ; Vids s'installe, monte et exporte sur les Windows de GitHub |
 | 1. Le cœur | fait |
 | 2. Le montage pro | fait |
 | 3. L'image | fait |
 | 4. Le son | fait |
 | 5. Le texte | fait |
-| 6. Le confort des pros | à faire (formats d'export déjà là) |
+| 6. Le confort des pros | fait |
 | Site, spot, README, 0.1.0 | à faire |
 
 ## Essayé
@@ -24,10 +24,12 @@ Tout passe par la vraie interface et le vrai moteur, puis le fichier exporté es
 - **Étape 3** : `cadre` (images clés, fond vert, masque animé, fusion), `couleurs` (ambiance, avant et après, copie, LUT, fondu), `vrais` (stabilisation, HDR HLG de téléphone).
 - **Étape 4** : `son` (musique qui s'efface, volume, fondus, courbe, −14 LUFS relus par un autre logiciel, souffle retiré), `voix` (voix off).
 - **Étape 5** : `texte` (titre, forme, générique, sous-titres à la main, SRT et VTT dans les deux sens, incrustés ou à côté), `parole` (transcription en français et en anglais : mots, dates, arrêt, film muet).
+- **Étape 6** : `cherche` (plans, silences), `retouche` (aller-retour avec OpenPics, joué par un faux programme qui récrit le vrai `.ocv`), `echange` (XML, OTIO, EDL : le montage repart, revient, et donne le même film), `images` (GIF, suite de PNG), `confort` (raccourcis à soi, palette, espaces de travail), `file` (neuf formats d'un coup, codecs, durée et couleurs relus).
+- **Windows (GitHub)** : installeurs NSIS et MSI, version portable, sur Windows Server 2022 et 2025. Image composée, lecture, montage, export, désinstallation. Defender ne signale rien.
 
 ## Pas essayé
 
-Il n'y a ici ni Windows, ni carte graphique, ni haut-parleur.
+Il n'y a ici ni carte graphique, ni haut-parleur, ni Windows autre que celui des machines de GitHub, sans carte graphique non plus.
 
 - La lecture sur une vraie carte graphique, et sa fluidité en 4K.
 - Le décodage D3D11VA, et les encodeurs NVENC, Quick Sync, AMF.
@@ -50,7 +52,16 @@ Il n'y a ici ni Windows, ni carte graphique, ni haut-parleur.
 - Voix off : chaque prise est un fichier WAV, rangé à côté du projet (« <nom> - voix ») ou dans les données de l'appli tant que le projet n'est pas enregistré. Mettre en pause arrête la prise.
 - Transcription : Silero repère les voix, Whisper « base » réduit à 5 bits écrit (60 Mo dans l'installeur, 16 langues proposées). Le modèle « small » écrit mieux mais pèse 190 Mo.
 - Processeur sans AVX2 (avant 2013 environ) : la transcription le dit et s'arrête là, le reste marche.
+- Retouche dans OpenPics : l'image part en `.ocv`, le format d'OpenPics ; Vids regarde le fichier chaque seconde et le relit quand il ne bouge plus.
+- Silences : seuil proposé d'après le niveau de la voix et du fond ; la musique ne compte pas et ne bouge pas.
+- Plans : coupes franches seulement. Un fondu enchaîné n'est pas reconnu, un flash n'est pas pris pour une coupe.
+- Échanges : ce qui ne passe pas est dit avant d'enregistrer. Un montage reçu s'ouvre dans une séquence de plus.
+
+## À essayer ailleurs
+
+- Ouvrir nos XML, OTIO et EDL dans d'autres logiciels de montage : ils sont relus ici par Vids seul, et écrits d'après la documentation des formats.
+- OpenPics installé par le Microsoft Store : il devrait s'ouvrir par l'association du `.ocv`, sans l'avoir vu faire.
 
 ## À suivre
 
-- Étape 6, puis le site, le spot et les README.
+- Le site, le spot et les README.

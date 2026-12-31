@@ -770,7 +770,7 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
   margin: 6px 0 0;
   padding: 10px 14px;
   border-radius: 12px;
-  background: var(--sunk, var(--surface-2));
+  background: var(--soft);
 }
 .stays li {
   display: flex;
@@ -778,3 +778,4 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
   gap: 16px;
   padding: 3px 0;
 }
+.modal:focus { outline: none; }

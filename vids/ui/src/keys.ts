@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 // Doit rester cohérent avec `Chord` de openpics-core (forme canonique « Ctrl+Alt+Shift+Touche »).
 
 const CODE_KEYS: Record<string, string> = {
@@ -60,5 +62,14 @@ export function buildLookup(bindings: Record<string, string[] | undefined>): Map
 
 /** Affichage lisible : « Ctrl+Shift+Z » reste tel quel, on se contente de remplacer les noms de touches verbeux. */
 export function prettyChord(chord: string): string {
-  return chord.replace("ArrowLeft", "←").replace("ArrowRight", "→").replace("ArrowUp", "↑").replace("ArrowDown", "↓");
+  return chord
+    .replace("ArrowLeft", "←")
+    .replace("ArrowRight", "→")
+    .replace("ArrowUp", "↑")
+    .replace("ArrowDown", "↓")
+    .replace("Shift", t("Maj"))
+    .replace("Delete", t("Suppr"))
+    .replace("Backspace", t("Retour arrière"))
+    .replace("Enter", t("Entrée"))
+    .replace("Space", t("Espace", "touche"));
 }

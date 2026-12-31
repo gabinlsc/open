@@ -1,0 +1,81 @@
+<!doctype html><meta charset="utf-8"><title>Rushs</title><style>body{margin:0;background:#000}canvas{display:block}</style><canvas id="c"></canvas>
+<script id="commun" type="x">
+precision highp float;uniform vec2 R;uniform float T;
+float h1(float n){return fract(sin(n*127.1)*43758.5453);}
+float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float n1(float x){float i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(h1(i),h1(i+1.),f);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float f1(float x){float s=0.,a=.5;for(int i=0;i<6;i++){s+=a*n1(x);x=x*2.03+7.1;a*=.5;}return s;}
+float f2(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n2(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
+float pic(float x){float s=0.,a=.5;for(int i=0;i<6;i++){float v=1.-abs(2.*n1(x)-1.);s+=a*v*v;x=x*2.07+5.3;a*=.48;}return s;}
+float px(){return 1.5/R.y;}
+float sous(float y,float l){return smoothstep(px(),-px(),y-l);}
+vec3 fin(vec3 c,vec2 f){vec2 v=f/R-.5;c*=1.-.55*dot(v,v);c+=(h2(f+fract(T)*91.7)-.5)*.022;return c;}
+float disque(vec2 p,float r){return smoothstep(r+px(),r-px(),length(p));}
+</script>
+<script type="x" id="mer">
+// Coucher de soleil : le soleil descend, la mer brille, un voilier passe.
+vec3 ciel(vec2 p,vec2 s){float y=clamp((p.y-.02)/.62,0.,1.);vec3 c=mix(vec3(1.,.62,.36),vec3(.93,.42,.42),smoothstep(0.,.3,y));c=mix(c,vec3(.45,.29,.52),smoothstep(.2,.65,y));c=mix(c,vec3(.17,.17,.38),smoothstep(.55,1.1,y));
+float d=length(p-s);c+=vec3(1.,.6,.25)*exp(-d*5.)*.55;float n=f2(vec2(p.x*1.6-T*.012,p.y*7.)+2.);n=smoothstep(.48,.78,n)*smoothstep(.02,.2,p.y);c=mix(c,mix(vec3(1.,.6,.45),vec3(.42,.25,.45),y),n*.65);return c;}
+void main(){vec2 f=gl_FragCoord.xy,p=(f-.5*R)/R.y;p.y+=.12;vec2 s=vec2(.22,.115-T*.004);vec3 c;
+if(p.y>0.){c=ciel(p,s);c=mix(c,vec3(1.,.93,.72),disque(p-s,.062));float l=.018+.035*pic(p.x*1.3+4.)*smoothstep(-.1,-.75,p.x);l*=smoothstep(-.02,-.5,p.x);c=mix(c,mix(vec3(.42,.25,.42),vec3(.85,.46,.42),.35),sous(p.y,l));}
+else{float z=.06/(-p.y+.006);vec2 q=vec2(p.x*z*9.,z*22.+T*.55);float o=f2(q*vec2(.55,1.))-.5;float o2=f2(q*vec2(1.7,2.6)+T*.3)-.5;vec2 r=vec2(p.x+o*.05,-p.y*.9+(o*.22+o2*.12)*smoothstep(0.,-.4,p.y)+.012);c=ciel(r,s)*vec3(.62,.6,.72);c=mix(c,vec3(.11,.13,.29),smoothstep(0.,-.5,p.y)*.75);
+float g=exp(-pow((p.x-s.x+o*.09)/(.035+.22*-p.y),2.));float e=smoothstep(.02,.24,o2+o*.6);c+=vec3(1.,.72,.42)*g*(.22+e*1.1)*(1.-.55*smoothstep(0.,-.5,p.y));}
+vec2 b=p-vec2(-.42+T*.017,.012+.0025*sin(T*1.7));b.x*=1.;float a=.03*sin(T*1.1);b=mat2(cos(a),-sin(a),sin(a),cos(a))*b;
+float v=step(0.,b.y-.012)*step(b.y,.15)*smoothstep(px(),0.,b.x-(.062*(1.-(b.y-.012)/.138)))*step(0.004,b.x);float v2=step(0.,b.y-.016)*step(b.y,.125)*smoothstep(px(),0.,-b.x-(.042*(1.-(b.y-.016)/.109)))*step(b.x,-.001);
+c=mix(c,vec3(.98,.86,.76),v);c=mix(c,vec3(.88,.64,.6),v2);float k=step(-.012,b.y)*step(b.y,.009)*smoothstep(px(),0.,abs(b.x-.004)-(.055+b.y*1.2));c=mix(c,vec3(.2,.11,.2),k);
+for(int i=0;i<5;i++){float j=float(i);vec2 o=p-vec2(-.1+j*.045+T*.02,.3+.028*sin(j*2.4)+.006*sin(T+j));float w=.012+.004*sin(T*6.+j*1.7);float y=abs(o.x)*(.55+.3*sin(T*6.+j*1.7))-o.x*o.x*22.;c=mix(c,vec3(.24,.14,.27),smoothstep(.0018,.0005,abs(o.y-y))*step(abs(o.x),w));}
+gl_FragColor=vec4(fin(c,f),1.);}
+</script>
+<script type="x" id="montagne">
+// Au petit matin : des crêtes qui glissent l'une devant l'autre, la brume entre elles.
+void main(){vec2 f=gl_FragCoord.xy,p=(f-.5*R)/R.y;float y=p.y+.5;vec3 c=mix(vec3(.99,.84,.66),vec3(.56,.72,.86),smoothstep(.45,1.05,y));vec2 s=vec2(-.35,.27);c+=vec3(1.,.75,.4)*exp(-length(p-s)*4.)*.42;c=min(c,vec3(1.,.95,.8));c=mix(c,vec3(1.02,1.,.95),disque(p-s,.05));
+float nu=smoothstep(.5,.8,f2(vec2(p.x*1.3+T*.02,p.y*5.+9.)));c=mix(c,vec3(1.,.95,.9),nu*.6*smoothstep(.55,.8,y));
+for(int i=0;i<6;i++){float k=float(i)/5.;float v=T*mix(.006,.075,k*k);float x=p.x*mix(1.5,2.3,k)+v*2.+float(i)*13.7;float l=mix(.63,.1,k)+mix(.3,.17,k)*(pic(x*.8)-.38);
+vec3 loin=vec3(.72,.76,.85),pres=vec3(.09,.2,.24);vec3 m=mix(loin,pres,pow(k,1.15));
+if(i<3){float ne=smoothstep(.0,.07,y-l+.105+.05*(f1(x*7.)-.5)+.03*sin(x*31.))*(1.-k*.9);float pente=pic(x*.8+.012+.05*(f1(y*22.+x*5.)-.5))-pic(x*.8-.012+.05*(f1(y*22.+x*5.)-.5));float om=smoothstep(-.02,.02,-pente);m=mix(m,mix(vec3(1.,.93,.87),vec3(.74,.78,.9),om),ne);}
+if(i>2){float a=(k-.45)*.11;float q=x*mix(34.,17.,(k-.6)*2.5);float id=floor(q);float fx=abs(fract(q)-.5)*2.;float ht=a*(.55+.7*h1(id+float(i)*9.));float se=fract((y-l)/ht*4.);l+=ht*max(0.,1.-fx*(1.1+.25*se))-.004;}
+float b=sous(y,l);c=mix(c,m,b);float br=smoothstep(l-.02,l-.22,y)*(1.-k)*.95+.25*(1.-k)*b;br*=.7+.5*f2(vec2(p.x*2.+T*.03+float(i),y*3.));c=mix(c,vec3(.99,.88,.78),clamp(br,0.,.9)*b);}
+gl_FragColor=vec4(fin(c,f),1.);}
+</script>
+<script type="x" id="dunes">
+// Le désert en fin de journée : arêtes nettes, ombres longues, vent sur le sable.
+void main(){vec2 f=gl_FragCoord.xy,p=(f-.5*R)/R.y;float y=p.y+.5;vec3 c=mix(vec3(1.,.86,.68),vec3(.42,.66,.8),smoothstep(.42,1.05,y));c=mix(c,vec3(1.,.96,.9),smoothstep(.55,.85,f2(vec2(p.x*.9-T*.015,p.y*8.)))*.5*smoothstep(.5,.75,y));
+for(int i=0;i<5;i++){float k=float(i)/4.;float d=T*mix(.004,.05,k);float x=p.x*mix(1.4,.75,k)+d+float(i)*3.77;float w=x*1.7+.35*sin(x*1.1+float(i));float t=fract(w),a=floor(w);float hh=mix(.6,1.,h1(a+float(i)*5.));float g=t<.62?smoothstep(0.,1.,t/.62):1.-smoothstep(0.,1.,(t-.62)/.38);
+float l=mix(.56,.06,k)+mix(.07,.2,k)*g*hh;float cr=.62+.12*sin((l-y)*mix(26.,9.,k)+x*2.)*smoothstep(0.,.1,l-y);float o=smoothstep(cr-.012,cr+.012,t)*(1.-smoothstep(.78,1.,t));
+vec3 cl=mix(vec3(.98,.74,.52),vec3(.95,.55,.27),k),omb=mix(vec3(.82,.56,.5),vec3(.5,.2,.2),k);vec3 m=mix(cl,omb,o);float ri=sin((l-y)*mix(420.,150.,k)+4.*f2(vec2(x*7.,y*9.))+x*20.);m*=1.+.055*ri*k*(1.-.6*o)+.1*(f2(vec2(x*5.,y*14.))-.5);m=mix(m,vec3(1.,.84,.68),smoothstep(.0,-.0,1.)*0.+(1.-k)*.35);
+c=mix(c,m,sous(y,l));float ve=smoothstep(.05,0.,abs(y-l-.008))*smoothstep(.5,.85,n2(vec2(x*9.-T*2.2,y*30.)))*k;c=mix(c,vec3(1.,.85,.66),ve*.5);}
+for(int i=0;i<4;i++){float j=float(i);vec2 q=p-vec2(.16-T*.011+j*.052,-.012+.004*sin(j*1.9)+.0015*sin(T*4.+j));float corps=smoothstep(.0015,0.,length(q*vec2(.75,1.)-vec2(0.,.019))-.0105);float bo=smoothstep(.0015,0.,length((q-vec2(.001,.031))*vec2(1.2,.8))-.006);float co=smoothstep(.0014,0.,abs(q.x+.013+.18*(q.y-.02))-.0022)*step(.018,q.y)*step(q.y,.039);float te=smoothstep(.0014,0.,length((q-vec2(-.0195,.0385))*vec2(.6,1.))-.0032);float ja=0.;for(int n=0;n<4;n++){float xx=-.0085+float(n)*.0055+.0025*sin(T*4.+j+float(n)*1.6)*(1.-(q.y+.004)/.02);ja=max(ja,smoothstep(.0012,0.,abs(q.x-xx)-.0011)*step(-.004,q.y)*step(q.y,.017));}c=mix(c,vec3(.3,.13,.14),max(max(max(corps,bo),max(co,te)),ja));}
+gl_FragColor=vec4(fin(c,f),1.);}
+</script>
+<script type="x" id="nuit">
+// La nuit au bord du lac : étoiles, aurore, une tente allumée.
+vec3 ciel(vec2 p){vec3 c=mix(vec3(.1,.2,.33),vec3(.02,.035,.1),smoothstep(0.,.75,p.y));
+for(int i=0;i<3;i++){float k=float(i);vec2 g=p*mat2(cos(T*.004),-sin(T*.004),sin(T*.004),cos(T*.004))*(26.+k*22.);vec2 d=floor(g),r=fract(g)-.5;float h=h2(d+k*31.);vec2 o=(vec2(h2(d+7.),h2(d+13.))-.5)*.7;float t=.65+.35*sin(T*(1.+3.*h)+h*40.);c+=step(.86,h)*vec3(.85,.92,1.)*smoothstep(.09,.0,length(r-o))*t*(1.-k*.22);}
+float x=p.x*1.3+.25*f1(p.x*2.+T*.12)+T*.015;float ri=f1(x*3.+T*.05);float b=.3+.12*sin(x*2.2+T*.12)+.1*ri;float a=smoothstep(b-.03,b+.01,p.y)*exp(-max(0.,p.y-b)*6.5);a*=.45+.9*n1(x*34.+T*.7)*n1(x*11.-T*.3);c+=mix(vec3(.15,.95,.6),vec3(.55,.3,.95),smoothstep(b,b+.35,p.y))*a*.75;return c;}
+float cr(float x){return .1+.17*(pic(x*1.25+2.)-.25);}
+void main(){vec2 f=gl_FragCoord.xy,p=(f-.5*R)/R.y;p.y+=.13;vec3 c;float m=abs(p.y);vec2 q=vec2(p.x,m);if(p.y<0.){float z=.05/(-p.y+.01);float o=f2(vec2(p.x*z*8.,z*20.+T*.3))-.5;q.x+=o*.035;q.y+=o*.05*smoothstep(0.,-.3,p.y);}
+c=ciel(q);float l=cr(q.x);c=mix(c,mix(vec3(.055,.1,.17),vec3(.09,.15,.24),smoothstep(l-.12,l,q.y)),sous(q.y,l));float xx=q.x*30.;float ar=.018+.045*h1(floor(xx))*(1.-abs(fract(xx)-.5)*2.)+.02*f1(q.x*3.);c=mix(c,vec3(.02,.045,.07),sous(q.y,ar));
+if(p.y<0.)c*=vec3(.6,.68,.8);
+float bord=-.2+.07*sin(p.x*1.9+.6)+.012*f1(p.x*14.);vec3 rive=vec3(.03,.05,.06)+.02*f2(p*24.);
+vec2 t=(p-vec2(-.42,-.222))*1.15;float fl=.93+.07*sin(T*3.)*n1(T*2.);c+=vec3(1.,.55,.2)*exp(-length((t-vec2(0.,.05))*vec2(1.,1.3))*7.)*.34*fl;float te=sous(t.y,.15-abs(t.x)*1.08)*step(0.,t.y);vec3 to=mix(vec3(1.,.7,.3),vec3(.93,.38,.16),smoothstep(.0,.14,length(t-vec2(.01,.03))))*fl;to*=1.-.35*smoothstep(.003,.0,abs(abs(t.x)-.045*(1.-t.y/.15)-.0));c=mix(c,to,te);float po=sous(t.y,.1-abs(t.x)*2.3)*step(0.,t.y);c=mix(c,vec3(1.,.88,.55)*fl,po*.8);
+vec2 g=t-vec2(.005,.0);float pe=max(smoothstep(.002,0.,length(g-vec2(.0,.056))-.0095),smoothstep(.002,0.,length((g-vec2(0.,.02))*vec2(1.,.55))-.016));c=mix(c,vec3(.25,.09,.06),pe*step(0.,t.y));
+rive+=vec3(1.,.5,.2)*exp(-length((t-vec2(0.,.0))*vec2(.8,3.))*7.)*.22*fl;c=mix(c,rive,sous(p.y,bord));
+gl_FragColor=vec4(fin(c,f),1.);}
+</script>
+<script type="x" id="ballon">
+// Filmé au téléphone, debout : un ballon monte au-dessus des collines.
+void main(){vec2 f=gl_FragCoord.xy,p=(f-.5*R)/R.y;p+=.004*vec2(sin(T*1.9)+.6*sin(T*3.1),cos(T*1.5));float y=p.y+.5;vec3 c=mix(vec3(.86,.94,.97),vec3(.25,.56,.86),smoothstep(.2,1.,y));float nu=smoothstep(.5,.75,f2(vec2(p.x*3.+T*.03,p.y*5.+4.)));c=mix(c,vec3(1.),nu*.85*smoothstep(.25,.5,y));
+for(int i=0;i<4;i++){float k=float(i)/3.;float x=p.x*2.2+float(i)*4.1+T*.01*k;float l=mix(.27,.07,k)+.05*sin(x*1.8+k*3.)+.018*f1(x*5.);vec3 m=mix(vec3(.6,.78,.72),vec3(.25,.5,.24),k);m*=1.+.2*(f2(vec2(x*9.,y*40.))-.5);c=mix(c,m,sous(y,l));}
+for(int i=0;i<3;i++){float j=float(i);float e=j<.5?1.:(j<1.5?.36:.24);vec2 o=j<.5?vec2(.015+.02*sin(T*.4),.02+T*.021):(j<1.5?vec2(-.19,.21+T*.009):vec2(.2,.1+T*.012));vec2 q=(p-o)/e;float r=length(q*vec2(1.,q.y<0.?.86:1.));float bx=.135*sqrt(max(0.,1.-pow(q.y/.135,2.)));float bas=smoothstep(-.2,-.03,q.y);float la=q.y<0.?mix(.028,.135,smoothstep(-.205,-.0,q.y)*.92+.08*bas):bx;float en=smoothstep(px()/e,-px()/e,abs(q.x)-la)*step(-.205,q.y)*step(q.y,.135);
+float u=clamp(q.x/max(la,.001),-1.,1.);float qu=asin(u)/3.14159*8.;float ba=mod(floor(qu+.5+j),3.);vec3 co=ba<.5?vec3(.98,.76,.2):(ba<1.5?vec3(.86,.25,.24):vec3(.98,.93,.85));if(abs(q.y-.02)<.018)co=vec3(.35,.16,.42);co*=.72+.38*sqrt(max(0.,1.-pow(u+.35,2.)*.6));c=mix(c,co,en);
+float ni=smoothstep(px()/e,0.,abs(q.x)-.021)*step(-.262,q.y)*step(q.y,-.232);c=mix(c,vec3(.42,.25,.13),ni);float co2=smoothstep(px()/e+.0008,0.,abs(abs(q.x)-.0195)-.0008)*step(-.233,q.y)*step(q.y,-.2);c=mix(c,vec3(.3,.2,.15),co2);float fl=smoothstep(.012,0.,length((q-vec2(0.,-.212))*vec2(1.6,1.)))*step(.55,sin(T*1.3+j*2.));c+=vec3(1.,.6,.2)*fl;}
+gl_FragColor=vec4(fin(c,f),1.);}
+</script>
+<script>
+const c=document.getElementById("c"),g=c.getContext("webgl",{preserveDrawingBuffer:true});
+window.scene=(nom,w,h)=>{c.width=w;c.height=h;const sh=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))throw new Error(nom+" : "+g.getShaderInfoLog(x));return x};
+const p=g.createProgram();g.attachShader(p,sh(g.VERTEX_SHADER,"attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}"));g.attachShader(p,sh(g.FRAGMENT_SHADER,document.getElementById("commun").textContent+document.getElementById(nom).textContent));g.linkProgram(p);g.useProgram(p);
+g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);const a=g.getAttribLocation(p,"a");g.enableVertexAttribArray(a);g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);g.viewport(0,0,w,h);
+g.uniform2f(g.getUniformLocation(p,"R"),w,h);const t=g.getUniformLocation(p,"T");window.image=async s=>{g.uniform1f(t,s);g.drawArrays(g.TRIANGLES,0,3);const b=await new Promise(r=>c.toBlob(r,"image/jpeg",.97));const u=new Uint8Array(await b.arrayBuffer());let o="";for(let i=0;i<u.length;i+=32768)o+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(o)}};
+</script>

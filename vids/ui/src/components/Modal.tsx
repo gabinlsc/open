@@ -14,9 +14,18 @@ export function Modal({ title, onClose, children, wide }: Props) {
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const first = ref.current?.querySelector<HTMLElement>("input, select, button, [tabindex]");
-    first?.focus();
+    (first ?? ref.current)?.focus();
     return () => previous?.focus?.();
   }, []);
+
+  // Le contenu peut changer en route et emporter le focus avec lui : Échap ferme quand même.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !ref.current?.contains(document.activeElement)) onClose();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -41,7 +50,7 @@ export function Modal({ title, onClose, children, wide }: Props) {
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className={wide ? "modal wide" : "modal"} role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}>
+      <div ref={ref} className={wide ? "modal wide" : "modal"} role="dialog" tabIndex={-1} aria-modal="true" aria-label={title} onKeyDown={onKeyDown}>
         <h2>{title}</h2>
         {children}
       </div>

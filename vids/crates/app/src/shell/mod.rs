@@ -140,7 +140,9 @@ impl AppShared {
 /// Copie de secours toutes les 15 s, et contrôle des fichiers du montage.
 fn spawn_autosave(studio: Arc<Studio>) {
     std::thread::spawn(move || {
-        for n in 1u32.. {
+        let mut n = 0_u32;
+        loop {
+            n = n.wrapping_add(1);
             std::thread::sleep(std::time::Duration::from_secs(1));
             studio.check_images();
             if n % 15 == 0 {

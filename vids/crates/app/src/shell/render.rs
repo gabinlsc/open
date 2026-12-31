@@ -27,6 +27,12 @@ pub enum RenderMsg {
     Stop,
 }
 
+/// Images dessinées depuis le départ, et si la dernière a tout ce qu'il lui faut : le banc attend ainsi l'image juste.
+#[cfg(feature = "bench")]
+pub static DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(feature = "bench")]
+pub static COMPLETE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 /// Là où l'image arrive : une vraie fenêtre, ou rien, pour le banc.
 pub enum Surface {
     Window(Screen),
@@ -142,6 +148,8 @@ fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, stu
         let screens = studio.screens();
         let visible: Vec<Which> = Which::ALL.into_iter().filter(|w| screens.visible.get(w.index()) == Some(&true)).collect();
         Painter::prepare(studio, &visible);
+        #[cfg(feature = "bench")]
+        let mut all_complete = true;
         for w in Which::ALL {
             let i = w.index();
             let asked = snapshots.iter().any(|s| s.0 == w) || shots.iter().any(|s| s.0 == w);
@@ -157,6 +165,14 @@ fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, stu
                     _ => false,
                 };
                 let same = same_tex && last.view == Some(p.view) && last.strokes == p.strokes && last.size == size;
+                #[cfg(feature = "bench")]
+                {
+                    use std::sync::atomic::Ordering::Relaxed;
+                    all_complete &= p.complete;
+                    if !same {
+                        DRAWN.fetch_add(1, Relaxed);
+                    }
+                }
                 if let Surface::Window(s) = surface {
                     if !same || (forced && !playing) {
                         painter.gpu.resize(s, size.0, size.1);
@@ -182,6 +198,8 @@ fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, stu
                 }
             }
         }
+        #[cfg(feature = "bench")]
+        COMPLETE.store(all_complete, std::sync::atomic::Ordering::Relaxed);
         for (w, k, reply) in shots {
             let _ = reply.send(painter.shot(w, k));
         }

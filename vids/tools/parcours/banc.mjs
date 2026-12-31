@@ -1,0 +1,216 @@
+// Ouvre la vraie interface branchée sur le vrai moteur (exemple `banc` de l'appli), et la pilote comme une personne.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ici = path.dirname(fileURLToPath(import.meta.url));
+export const racine = path.resolve(ici, "../..");
+export const cible = process.env.CARGO_TARGET_DIR ?? path.join(racine, "target");
+const medias = path.join(cible, "medias");
+export const media = (nom) => path.join(medias, nom);
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+/** Une seconde, en tops. */
+export const S = 705_600_000;
+
+export function fabriquer() {
+  const r = spawnSync("bash", [path.join(racine, "tools/medias.sh"), medias], { stdio: ["ignore", "ignore", "inherit"] });
+  if (r.status !== 0) throw new Error("médias d'essai non fabriqués");
+}
+
+/** Un banc neuf : préférences et récents vides, dans un dossier jeté à la fin. */
+export async function banc(port, prefs) {
+  const programme = path.join(cible, "debug/examples/banc");
+  if (!existsSync(programme)) throw new Error(`banc absent : ${programme} (voir tools/README.md)`);
+  // Un lien, pas une copie : en mode test, le programme pèse plusieurs centaines de Mo.
+  const dossier = mkdtempSync(path.join(cible, "banc-"));
+  linkSync(programme, path.join(dossier, "banc"));
+  writeFileSync(path.join(dossier, "portable"), "");
+  mkdirSync(path.join(dossier, "data"));
+  if (prefs) writeFileSync(path.join(dossier, "data/prefs.json"), JSON.stringify(prefs));
+  let p;
+  const lancer = async () => {
+    const env = { ...process.env };
+    const lib = path.join(racine, "ffmpeg/sortie/lib");
+    if (process.platform === "linux") env.LD_LIBRARY_PATH = [lib, env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+    p = spawn(path.join(dossier, "banc"), [path.join(racine, "ui/dist"), String(port)], { cwd: dossier, env });
+    p.stderr.on("data", (d) => process.stderr.write(d));
+    await new Promise((bon, mauvais) => {
+      p.stdout.on("data", (d) => String(d).includes("prêt") && bon());
+      p.on("exit", (code) => mauvais(new Error(`le banc s'est arrêté (${code})`)));
+    });
+  };
+  const tuer = (signal) =>
+    new Promise((fini) => {
+      p.removeAllListeners("exit");
+      if (p.exitCode !== null || p.signalCode !== null) return fini();
+      p.on("exit", fini);
+      p.kill(signal);
+    });
+  await lancer();
+  return {
+    port,
+    dossier,
+    arrete: () => p.exitCode !== null || p.signalCode !== null,
+    /** Coupe net, comme une panne de courant, et relance. */
+    async planter() {
+      await tuer("SIGKILL");
+      await lancer();
+    },
+    async fermer() {
+      await tuer();
+      rmSync(dossier, { recursive: true, force: true });
+    },
+  };
+}
+
+let navigateur = null;
+
+export async function page(port, o = {}) {
+  navigateur ??= chromium.launch(); // la promesse, pas son résultat : plusieurs pages s'ouvrent à la fois
+  const contexte = await (await navigateur).newContext({
+    viewport: o.taille ?? { width: 1440, height: 860 },
+    locale: o.langue ?? "fr-FR",
+    colorScheme: o.sombre ? "dark" : "light",
+    deviceScaleFactor: o.finesse ?? 1,
+  });
+  const p = await contexte.newPage();
+  p.setDefaultTimeout(8000);
+  p.erreurs = [];
+  p.on("pageerror", (e) => p.erreurs.push(e.message));
+  // Un refus du moteur (400) arrive à l'interface, qui le montre : ce n'est pas une panne.
+  p.on("console", (m) => m.type() === "error" && !m.text().includes("400") && p.erreurs.push(m.text()));
+  p.aller = async () => {
+    await p.goto(`http://127.0.0.1:${port}/`);
+    await p.waitForSelector(".appbar");
+  };
+  await p.aller();
+
+  p.calme = async () => {
+    await p.evaluate(() => window.__calme());
+    await p.waitForTimeout(60);
+    await p.evaluate(() => window.__calme());
+  };
+  p.moteur = (nom, args) => p.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a ?? {}), [nom, args]);
+  p.etat = () => p.moteur("project_state");
+  /** La séquence ouverte. */
+  p.seq = async () => {
+    const { project } = await p.etat();
+    return project.sequences.find((s) => s.id === project.active);
+  };
+  /** Prépare la réponse de la prochaine boîte de fichiers du système. */
+  p.reponse = (r) => p.evaluate((x) => window.__fichiers.push(x), r);
+  /** Dépose des fichiers, comme depuis l'explorateur. */
+  p.deposer = async (...noms) => {
+    await p.evaluate((x) => window.__deposer(x), noms.map((n) => (path.isAbsolute(n) ? n : media(n))));
+    await p.waitForTimeout(150);
+    await p.waitForFunction(() => !document.querySelector(".toast .bar"));
+    await p.calme();
+  };
+  p.cliquer = async (cible, options) => {
+    await p.click(cible, options);
+    await p.calme();
+  };
+  p.touche = async (t, n = 1) => {
+    for (let i = 0; i < n; i++) await p.keyboard.press(t);
+    await p.calme();
+  };
+  /** Le `n`-ième clip d'une piste (0 : la première), vidéo ou son. */
+  p.clip = async (n = 0, piste = 0, genre = "video") => {
+    const s = await p.seq();
+    return (s[genre][piste]?.clips ?? [])[n];
+  };
+  p.boite = async (id) => p.locator(`[data-clip="${id}"]`).boundingBox();
+  /** Tire de (x0, y0) à (x1, y1) à l'écran. */
+  p.tirer = async (de, a, o = {}) => {
+    for (const k of o.touches ?? []) await p.keyboard.down(k);
+    await p.mouse.move(...de);
+    await p.mouse.down();
+    await p.mouse.move(de[0] + (a[0] - de[0]) / 3, de[1] + (a[1] - de[1]) / 3, { steps: 3 });
+    await p.mouse.move(...a, { steps: 6 });
+    if (o.avant) await o.avant();
+    await p.mouse.up();
+    for (const k of o.touches ?? []) await p.keyboard.up(k);
+    await p.calme();
+  };
+  /** Amène la tête de lecture à cet instant (secondes). */
+  p.aller_a = async (s, monitor = "program") => {
+    await p.moteur("seek", { monitor, t: Math.round(s * S) });
+    await p.calme();
+  };
+  /** Couleur [r, v, b] de l'image du montage à cet endroit (fractions). */
+  p.pixel = (u, v, monitor = "program") =>
+    p.evaluate(
+      async ([u, v, monitor]) => {
+        const buf = await window.__TAURI_INTERNALS__.invoke("view_shot", { monitor, width: 320 });
+        const d = new DataView(buf);
+        const [w, h] = [d.getUint32(0, true), d.getUint32(4, true)];
+        const i = 8 + (Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))) * 4;
+        return [...new Uint8Array(buf, i, 3)];
+      },
+      [u, v, monitor],
+    );
+  /** Règle un curseur en tapant sa valeur. */
+  p.regler = async (nom, valeur, dans = "") => {
+    const champ = p.locator(`${dans} .slider`, { has: p.locator(`.slider-name:text-is("${nom}")`) }).first().locator(".slider-value");
+    await champ.click();
+    await champ.fill(String(valeur));
+    await champ.press("Enter");
+    await p.calme();
+  };
+  p.expert = async (on = true) => {
+    if ((await p.getAttribute(".expert", "aria-checked")) !== String(on)) await p.cliquer(".expert");
+  };
+  /** Exporte par l'interface du mode Simple et attend la fin. */
+  p.exporter = async (fichier) => {
+    await p.cliquer(".rail >> text=Exporter");
+    await p.reponse(fichier);
+    await p.click(".side >> text=Exporter la vidéo");
+    await p.waitForSelector(".job.done, .job.failed", { timeout: 60000 });
+  };
+  p.fermerPage = () => contexte.close();
+  return p;
+}
+
+export async function finir() {
+  await (await navigateur)?.close();
+  navigateur = null;
+}
+
+// ─── Contrôle des fichiers produits ─────────────────────────────────────────
+
+const lire = (outil, args) => {
+  const r = spawnSync(outil, args, { maxBuffer: 1 << 28 });
+  if (r.status !== 0) throw new Error(`${outil} : ${r.stderr}`);
+  return r.stdout;
+};
+/** Flux, durée, nombre d'images, cadence. */
+export function sonde(fichier) {
+  const j = JSON.parse(lire("ffprobe", ["-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", fichier]));
+  const v = j.streams.find((s) => s.codec_type === "video");
+  const a = j.streams.find((s) => s.codec_type === "audio");
+  return { duree: Number(j.format.duration), octets: Number(j.format.size), video: v && { codec: v.codec_name, w: v.width, h: v.height, cadence: v.avg_frame_rate, images: Number(v.nb_read_frames), couleur: [v.color_space, v.color_transfer, v.color_primaries, v.color_range], debut: Number(v.start_time) }, son: a && { codec: a.codec_name, hz: Number(a.sample_rate), voies: a.channels, debut: Number(a.start_time) } };
+}
+/** Couleur d'un point d'une image du fichier. */
+export function couleur(fichier, s, u, v) {
+  const px = lire("ffmpeg", ["-v", "error", "-ss", String(s), "-i", fichier, "-frames:v", "1", "-vf", "scale=320:180:out_range=pc:in_color_matrix=bt709", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+  const i = (Math.floor(v * 180) * 320 + Math.floor(u * 320)) * 3;
+  return [...px.subarray(i, i + 3)];
+}
+/** Instants (secondes) où le son démarre après un silence. */
+export function bips(fichier, seuil = 0.1) {
+  const b = lire("ffmpeg", ["-v", "error", "-i", fichier, "-ac", "1", "-ar", "8000", "-f", "f32le", "-"]);
+  const f = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.byteLength & ~3)));
+  const out = [];
+  let quiet = 1e9;
+  f.forEach((x, i) => {
+    if (Math.abs(x) > seuil) {
+      if (quiet > 800) out.push(i / 8000);
+      quiet = 0;
+    } else quiet++;
+  });
+  return out;
+}
+export const proche = (a, b, ecart = 12) => a.every((x, i) => Math.abs(x - b[i]) <= ecart);

@@ -92,7 +92,8 @@ fn serve(bench: &Bench, dir: &Path, mut s: TcpStream) -> std::io::Result<()> {
         } else if path == "/@poll" {
             let events = bench.poll();
             let events: Vec<String> = events.iter().map(|(n, p)| format!("[{n:?},{p}]")).collect();
-            let body = format!("[{}]", events.join(","));
+            let (drawn, complete) = bench.drawn();
+            let body = format!("{{\"drawn\":{drawn},\"complete\":{complete},\"events\":[{}]}}", events.join(","));
             answer(&mut s, 200, "application/json", body.as_bytes())?;
         } else if let Some((kind, data)) = page(dir, &path) {
             answer(&mut s, 200, &kind, &data)?;

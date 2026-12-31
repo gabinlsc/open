@@ -2,10 +2,13 @@
 
 use std::sync::Arc;
 
+use openvids_core::effects::{EffectSpec, Named};
 use openvids_core::history::HistoryView;
-use openvids_core::{Id, Project, Time};
+use openvids_core::{Blend, Id, Project, Time};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::prefs::Prefs;
 
 /// Projet et état d'enregistrement : tout ce que l'interface affiche en découle.
 #[derive(Debug, Clone, Serialize, TS)]

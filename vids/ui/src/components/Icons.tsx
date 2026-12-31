@@ -1,0 +1,116 @@
+import type { SVGProps } from "react";
+
+const base: SVGProps<SVGSVGElement> = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+  focusable: false,
+};
+
+const PATHS = {
+  crop: "M7 2.5V17h14.5M2.5 7H17v14.5",
+  eyedropper: "m13.5 6.5 4 4M12 5l7 7M15 8l2.4-2.4a2 2 0 0 1 2.9 0 2 2 0 0 1 0 2.9L18 11M14 9.5l-8 8L4 20l2.5-2 8-8",
+  undo: "M8.5 5 4 9.5 8.5 14M4 9.5h10a5.5 5.5 0 0 1 0 11h-3.5",
+  redo: "M15.5 5 20 9.5 15.5 14M20 9.5H10a5.5 5.5 0 0 0 0 11h3.5",
+  compare: "M12 3v18M10 6H4.5v12H10M14 6h5.5v12H14",
+  fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  minus: "M5 12h14",
+  plus: "M12 5v14M5 12h14",
+  image: "M4 5h16v14H4zM4 16l4.5-4.5 4 4L15 13l5 5M15.5 9.2v.1",
+  duplicate: "M8 8h12v12H8zM16 8V4H4v12h4",
+  trash: "M4.5 7h15M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",
+  eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6",
+  lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+  text: "M5 7V4.5h14V7M12 4.5v15M9 19.5h6",
+  export: "M12 15V3.5M7.5 8 12 3.5 16.5 8M4 14v6h16v-6",
+  wand: "m4 20 11-11M13 7l4 4M17 3v3M21 7h-3M20 4l-1.5 1.5M9 4v2M5 8h2",
+  flipH: "M12 3v18M9 7 3.5 17H9zM15 7l5.5 10H15z",
+  flipV: "M3 12h18M7 9 17 3.5V9zM7 15l10 5.5V15z",
+  fill: "M3.5 5h17v14h-17zM7 12h10M7 12l2-2M7 12l2 2M17 12l-2-2M17 12l-2 2",
+  contain: "M3.5 5h17v14h-17zM7.5 8.5h9v7h-9z",
+  more: "M5.5 12v.1M12 12v.1M18.5 12v.1",
+  chevron: "m8 10 4 4 4-4",
+  folder: "M3.5 6h6l2 2.5h9V19h-17z",
+  open: "M3.5 19V6h6l2 2.5h7V11M3.5 19l3-8h15l-3 8z",
+  bold: "M7 4.5h6a3.7 3.7 0 0 1 0 7.5H7zM7 12h7a3.8 3.8 0 0 1 0 7.5H7z",
+  italic: "M10 4.5h7M7 19.5h7M14 4.5l-4 15",
+  textLeft: "M4 6h16M4 12h10M4 18h13",
+  textCenter: "M4 6h16M7 12h10M5.5 18h13",
+  textRight: "M4 6h16M10 12h10M7 18h13",
+  swap: "M4 8h14l-3.5-3.5M20 16H6l3.5 3.5",
+  check: "m5 12.5 4.5 4.5L19 7",
+  mask: "M4 5h16v14H4zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7",
+  copy: "M8 8h12v12H8zM16 8V4H4v12h4",
+  paste: "M8 5H5v15h14V5h-3M8 3.5h8v3.5H8zM8.5 12h7M8.5 15.5h5",
+  rotateLeft: "M4 5v5h5M4.5 10a8 8 0 1 1-.3 4.5",
+  rotateRight: "M20 5v5h-5M19.5 10a8 8 0 1 0 .3 4.5",
+  hidden: "M4 4l16 16M9.5 5.9A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.7M6 7.7A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4-.9",
+  unlock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 6.8-1.2",
+  film: "M4 5h16v14H4zM8 5v14M16 5v14M4 9.7h4M4 14.3h4M16 9.7h4M16 14.3h4",
+  music: "M9 17.5V5.5l10-2v12M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M19 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0",
+  sound: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11",
+  mute: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5",
+  scissors: "M6.5 3.8a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4M6.5 14.8a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4M8.8 8 20 17.5M8.8 16 20 6.5",
+  sliders: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4",
+  mic: "M12 3.5a3 3 0 0 0-3 3V11a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3",
+  start: "M6 5v14M19 5.5v13L9 12z",
+  end: "M18 5v14M5 5.5v13L15 12z",
+  prev: "M15.5 6v12L7 12z",
+  next: "M8.5 6v12l8.5-6z",
+  markIn: "M14 5H9v14h5",
+  markOut: "M10 5h5v14h-5",
+  loop: "M4 12a6 6 0 0 1 6-6h8M15 3l3 3-3 3M20 12a6 6 0 0 1-6 6H6M9 21l-3-3 3-3",
+  marker: "M6.5 4h11v11L12 20l-5.5-5z",
+  magnet: "M5 4h4.5v7a2.5 2.5 0 0 0 5 0V4H19v7a7 7 0 0 1-14 0zM5 7.5h4.5M14.5 7.5H19",
+  link: "M10 14a3.8 3.8 0 0 0 5.4 0l3-3A3.8 3.8 0 0 0 13 5.6l-1 1M14 10a3.8 3.8 0 0 0-5.4 0l-3 3A3.8 3.8 0 0 0 11 18.4l1-1",
+  arrow: "M6 3.5 19 12l-6 1.5L10 19.5z",
+  track: "M4 12h13M13 7.5l4.5 4.5-4.5 4.5M20.5 5v14",
+  ripple: "M8 5H5v14h3M12 12h8M16.5 8.5 20 12l-3.5 3.5",
+  roll: "M12 4v16M8.5 8.5 5 12l3.5 3.5M15.5 8.5 19 12l-3.5 3.5",
+  stretch: "M4 5v14M20 5v14M7.5 12h9M10 9l-3 3 3 3M14 9l3 3-3 3",
+  razor: "M5 8.5 14.5 4l4.5 9.5-9.5 4.5zM4 21h16M9.5 10.5l4.5-2",
+  slip: "M4 6h16v12H4zM8 12h8M10 9.7 7.7 12l2.3 2.3M14 9.7l2.3 2.3-2.3 2.3",
+  slide: "M8 6h8v12H8zM4.5 9 2 12l2.5 3M19.5 9l2.5 3-2.5 3",
+  hand: "M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V13m0-4.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.7-2.3L4 14.5a1.5 1.5 0 0 1 2.3-1.9L8 15",
+  zoom: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M20 20l-4.9-4.9M10.5 8v5M8 10.5h5",
+  insert: "M4 5h16M4 19h16M12 8.5v7M8.8 12.3 12 15.5l3.2-3.2",
+  overwrite: "M4 19h16v-5H4zM12 3.5v7M8.8 7.3 12 10.5l3.2-3.2",
+  speed: "M4.5 17a8.5 8.5 0 1 1 15 0M12 13.5l4-4.5",
+  freeze: "M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5",
+  key: "M12 4.5 19.5 12 12 19.5 4.5 12z",
+  gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M19.5 12h2M2.5 12h2M12 2.5v2M12 19.5v2M17.3 6.7l1.4-1.4M5.3 18.7l1.4-1.4M17.3 17.3l1.4 1.4M5.3 5.3l1.4 1.4",
+  captions: "M3.5 5.5h17v13h-17zM7 11.5h4M13.5 11.5H17M7 15h7M16 15h1",
+  camera: "M4 7.5h4l1.5-2.5h5L16 7.5h4V19H4zM12 10a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4",
+  nest: "M4 6h16M4 18h16M7 10h10v4H7z",
+  stabilize: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M9 12h6M12 9v6",
+  drop: "M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5",
+  list: "M8 6h12M8 12h12M8 18h12M4 6v.1M4 12v.1M4 18v.1",
+  grid: "M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z",
+  search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M20 20l-4.9-4.9",
+  rect: "M4 6h16v12H4z",
+  ellipse: "M12 5.5c4.7 0 8.5 2.9 8.5 6.5s-3.8 6.5-8.5 6.5S3.5 15.6 3.5 12 7.3 5.5 12 5.5",
+  path: "M5 18 8 6l10 3-3 10z",
+  triangle: "M12 5 20.5 19h-17z",
+  star: "m12 3.5 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.9 6.7 19.9l1.2-6-4.5-4.1 6-.7z",
+  shapeArrow: "M4 12h15M13 6l6 6-6 6",
+  line: "M4 18 20 6",
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => (
+  <svg {...base} width={size} height={size}>
+    <path d={PATHS[name]} />
+  </svg>
+);
+
+/** Lecture et pause sont pleins : ce sont les boutons qu'on cherche. */
+export const PlayIcon = ({ on, size = 22 }: { on: boolean; size?: number }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false">
+    {on ? <path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z" /> : <path d="M7.500 4.800c0-.8.900-1.300 1.600-.9l11 7.200c.6.400.6 1.300 0 1.700l-11 7.200c-.7.500-1.600 0-1.600-.8z" />}
+  </svg>
+);

@@ -21,8 +21,8 @@
       return window.__fichiers.shift() ?? null;
     }
     if (cmd.startsWith("plugin:")) return null;
-    if (cmd === "view_set_canvas") place(args.rect);
-    if (cmd === "view_set_canvas_visible") canvas.style.visibility = args.visible ? "visible" : "hidden";
+    if (cmd === "view_set") place(args.monitor, args.rect);
+    if (cmd === "view_visible") for (const m of monitors) m.canvas.style.visibility = args.visible ? "visible" : "hidden";
     asked += 1;
     const r = await post(`/@cmd/${cmd}`, args).finally(() => (asked -= 1));
     if (!r.ok) throw await r.json();
@@ -45,56 +45,71 @@
   };
   window.__emettre = emit;
 
-  const canvas = document.createElement("canvas");
-  canvas.id = "natif";
-  Object.assign(canvas.style, { position: "fixed", zIndex: 40, display: "none" });
-  const ctx = canvas.getContext("2d");
-  document.addEventListener("DOMContentLoaded", () => document.body.appendChild(canvas));
   const dpr = () => window.devicePixelRatio || 1;
-  let rect = null;
-  const place = (r) => {
-    rect = r;
-    canvas.style.display = r.width && r.height ? "block" : "none";
-    for (const [k, v] of [["left", r.x], ["top", r.y], ["width", r.width], ["height", r.height]]) canvas.style[k] = `${v / dpr()}px`;
-  };
+  const monitors = ["program", "source"].map((name) => {
+    const canvas = document.createElement("canvas");
+    canvas.id = `natif-${name}`;
+    Object.assign(canvas.style, { position: "fixed", zIndex: 40, display: "none" });
+    document.addEventListener("DOMContentLoaded", () => document.body.appendChild(canvas));
+    return { name, canvas, ctx: canvas.getContext("2d"), rect: null };
+  });
   let shown = -1;
+  const place = (name, r) => {
+    const m = monitors.find((x) => x.name === name);
+    m.rect = r;
+    m.canvas.style.display = r.width && r.height ? "block" : "none";
+    for (const [k, v] of [["left", r.x], ["top", r.y], ["width", r.width], ["height", r.height]]) m.canvas.style[k] = `${v / dpr()}px`;
+    shown = -1;
+  };
   let busy = false;
+  let last = { drawn: 0, complete: true };
+  const poll = async () => {
+    const r = await (await fetch("/@poll")).json();
+    for (const [name, payload] of r.events) emit(name, payload);
+    last = r;
+    return r.events.length;
+  };
   const tick = async () => {
     if (busy) return;
     busy = true;
     try {
-      const { drawn, events } = await (await fetch("/@poll")).json();
-      for (const [name, payload] of events) emit(name, payload);
-      if (drawn !== shown && rect?.width) {
-        const buf = await (await post("/@cmd/view_canvas_snapshot")).arrayBuffer();
-        const v = new DataView(buf);
-        const [w, h] = [v.getUint32(0, true), v.getUint32(4, true)];
-        if (w * h * 4 + 8 === buf.byteLength) {
-          canvas.width = w;
-          canvas.height = h;
-          ctx.putImageData(new ImageData(new Uint8ClampedArray(buf, 8), w, h), 0, 0);
-          shown = drawn;
+      await poll();
+      if (last.drawn !== shown) {
+        const now = last.drawn;
+        for (const m of monitors) {
+          if (!m.rect?.width) continue;
+          const buf = await (await post("/@cmd/view_snapshot", { monitor: m.name })).arrayBuffer();
+          const v = new DataView(buf);
+          const [w, h] = [v.getUint32(0, true), v.getUint32(4, true)];
+          if (w * h * 4 + 8 !== buf.byteLength) continue;
+          if (m.canvas.width !== w) m.canvas.width = w;
+          if (m.canvas.height !== h) m.canvas.height = h;
+          m.ctx.putImageData(new ImageData(new Uint8ClampedArray(buf, 8), w, h), 0, 0);
         }
+        // Une place changée pendant la lecture a remis le compteur à -1 : on relira.
+        if (shown !== -1 || now >= 0) shown = now;
       }
     } catch {
       /* le banc s'arrête */
     }
     busy = false;
   };
-  setInterval(tick, 30);
+  const loop = () => void tick().then(() => setTimeout(loop, 25));
+  loop();
   // Vrai quand tout ce qui a été demandé est à l'écran.
   window.__calme = async () => {
     const end = Date.now() + 45000;
-    while (queue.length || sending) await new Promise((r) => setTimeout(r, 10));
-    for (;;) {
+    let still = 0;
+    while (still < 2) {
+      while (queue.length || sending || busy || asked) await new Promise((r) => setTimeout(r, 8));
       const before = shown;
-      while (busy) await new Promise((r) => setTimeout(r, 5));
       await tick();
-      const { drawn, events } = await (await fetch("/@poll")).json();
-      for (const [name, payload] of events) emit(name, payload);
-      if (!asked && (drawn === shown || !rect?.width) && before === shown && !events.length) return true;
-      if (Date.now() > end) throw new Error("l'écran ne se calme pas");
+      const quiet = !asked && !queue.length && last.complete && before === shown && last.drawn === shown && !last.events.length;
+      still = quiet ? still + 1 : 0;
+      if (Date.now() > end) throw new Error(`l'écran ne se calme pas : ${JSON.stringify({ asked, before, shown, last })}`);
+      await new Promise((r) => setTimeout(r, 12));
     }
+    return true;
   };
 
   const queue = [];
@@ -102,26 +117,33 @@
   const flush = async () => {
     if (sending) return;
     sending = true;
-    while (queue.length) canvas.style.cursor = await (await post("/@mouse", queue.splice(0))).text();
+    while (queue.length) {
+      const list = queue.splice(0);
+      const cursor = await (await post("/@mouse", list)).text();
+      monitors.find((m) => m.name === list[list.length - 1].monitor).canvas.style.cursor = cursor;
+    }
     sending = false;
   };
-  const send = (kind, e, extra) => {
-    const r = canvas.getBoundingClientRect();
-    queue.push({ kind, x: Math.round((e.clientX - r.left) * dpr()), y: Math.round((e.clientY - r.top) * dpr()), shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, ...extra });
-    void flush();
-  };
-  canvas.addEventListener("pointerdown", (e) => {
-    canvas.setPointerCapture(e.pointerId);
-    if (e.button === 1) send("hand_down", e);
-  });
-  // Comme Windows : le second clic d'un double-clic arrive sous un autre nom.
-  canvas.addEventListener("mousedown", (e) => {
-    e.preventDefault();
-    if (e.button === 0) send(e.detail % 2 === 0 ? "double" : "down", e);
-  });
-  canvas.addEventListener("pointerup", (e) => (e.button === 0 ? send("up", e) : e.button === 1 ? send("hand_up", e) : 0));
-  canvas.addEventListener("pointermove", (e) => send("move", e));
-  canvas.addEventListener("pointerleave", (e) => send("leave", e));
-  canvas.addEventListener("contextmenu", (e) => (e.preventDefault(), send("menu", e)));
-  canvas.addEventListener("wheel", (e) => (e.preventDefault(), send("wheel", e, { notches: -e.deltaY / 100 })), { passive: false });
+  for (const { name, canvas } of monitors) {
+    const send = (kind, e, extra) => {
+      const r = canvas.getBoundingClientRect();
+      queue.push({ monitor: name, kind, x: Math.round((e.clientX - r.left) * dpr()), y: Math.round((e.clientY - r.top) * dpr()), shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, ...extra });
+      void flush();
+    };
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      if (e.button === 1) send("hand_down", e);
+    });
+    // Comme Windows : le second clic d'un double-clic arrive sous un autre nom.
+    canvas.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      if (e.button === 0) send(e.detail % 2 === 0 ? "double" : "down", e);
+    });
+    canvas.addEventListener("pointerup", (e) => (e.button === 0 ? send("up", e) : e.button === 1 ? send("hand_up", e) : 0));
+    canvas.addEventListener("pointermove", (e) => send("move", e));
+    canvas.addEventListener("contextmenu", (e) => (e.preventDefault(), send("menu", e)));
+    canvas.addEventListener("wheel", (e) => (e.preventDefault(), send("wheel", e, { notches: -e.deltaY / 100 })), { passive: false });
+  }
+  // Déposer des fichiers depuis Windows.
+  window.__deposer = (paths) => emit("tauri://drag-drop", { type: "drop", paths, position: { x: 0, y: 0 } });
 })();

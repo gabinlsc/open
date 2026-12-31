@@ -88,6 +88,12 @@ impl Bench {
         self.events.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default()
     }
 
+    /// Nombre d'images dessinées, et si la dernière est complète (rien en cours de décodage).
+    pub fn drawn(&self) -> (u64, bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (super::render::DRAWN.load(Relaxed), super::render::COMPLETE.load(Relaxed))
+    }
+
     /// Un geste de souris sur un moniteur. Rend le nom CSS du curseur à montrer.
     pub fn mouse(&self, which: Which, kind: &str, p: &Pointer, notches: f64) -> &'static str {
         // La croix de la fenêtre.

@@ -14,7 +14,7 @@ import { TopBar } from "./components/TopBar";
 import { Dock } from "./dock/Dock";
 import { t, tm } from "./i18n";
 import { buildLookup, chordFromEvent } from "./keys";
-import { expand, extentOf } from "./model";
+import { expand, extentOf, hasAngles } from "./model";
 import { head, onTick } from "./playhead";
 import { pickColor } from "./panels/Color";
 import { SimplePanel } from "./panels/Simple";
@@ -53,6 +53,7 @@ export function App() {
 
   useEngine();
   useOverlay();
+  useBackstage();
   useKeys();
 
   useEffect(() => {
@@ -143,6 +144,7 @@ function useEngine() {
         }
         get().set({ jobs });
       }),
+      events.backstage((backstage) => get().set({ backstage })),
       events.gpuError((gpuError) => get().set({ gpuError })),
       events.quit(() => {
         const s = get();
@@ -192,7 +194,7 @@ function useOverlay() {
   const overlay = useStore((s): string => {
     const c = current(s);
     const still = !s.expert && (s.space === "sound" || s.space === "export");
-    const angles = sequence(s)?.multicam ?? false;
+    const angles = s.expert && s.cameras && hasAngles(sequence(s));
     const tool: Overlay["tool"] = angles ? "angles" : still ? "none" : s.mask ? "mask" : s.handle;
     return JSON.stringify({ tool, clip: c?.id ?? null, mask: s.mask?.mask ?? null, effect: s.mask?.effect ?? null, guides: s.guides } satisfies Overlay);
   });
@@ -203,6 +205,16 @@ function useOverlay() {
     return q ? `${s.loop} ${q.id} ${q.markIn} ${q.markOut} ${extentOf(q)}` : "";
   });
   useEffect(syncLoop, [range]);
+}
+
+/** Ce qui est rendu dépend du montage : on redemande quand il change, sans suivre chaque pixel d'un geste. */
+function useBackstage() {
+  const project = useStore((s) => (s.expert ? s.snapshot?.project : undefined));
+  useEffect(() => {
+    if (!project) return;
+    const timer = setTimeout(() => void api.backstage().then((backstage) => useStore.getState().set({ backstage }), () => undefined), 200);
+    return () => clearTimeout(timer);
+  }, [project]);
 }
 
 function useKeys() {

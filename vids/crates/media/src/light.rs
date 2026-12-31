@@ -48,15 +48,8 @@ pub fn light(
             let k = (f64::from(SIDE) / f64::from(f.width.min(f.height).max(1))).min(1.0);
             let dim = |v: u32| ((f64::from(v) * k / 2.0).round() as u32 * 2).max(16);
             let (width, height) = (dim(f.width), dim(f.height));
-            let video = VideoSettings {
-                codec: VideoCodec::H264,
-                width,
-                height,
-                rate,
-                kbps: 0,
-                hardware: None,
-                fast: true,
-            };
+            let video =
+                VideoSettings { codec: VideoCodec::H264, width, height, rate, kbps: 0, hardware: None, fast: true };
             let set = Settings { container: Container::Mp4, video: Some(video), audio: None };
             out = Some((Encoder::open_like(to, &set, f)?, Scale(ptr::null_mut()), width, height));
         }

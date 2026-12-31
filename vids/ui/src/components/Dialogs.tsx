@@ -1,16 +1,16 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ACTIONS, chosen, customKeys, extOf, keymap, nameOf, opened, runAction, save } from "../actions";
+import { ACTIONS, chosen, customKeys, extOf, keymap, nameOf, opened, placeSequence, runAction, save } from "../actions";
 import { api, type RecoveryDto } from "../api";
 import type { Part } from "../gen/Part";
-import { comma, decimal, t, tm } from "../i18n";
+import { bytes, comma, decimal, t, tm } from "../i18n";
 import { chordFromEvent, prettyChord } from "../keys";
-import { findClip } from "../model";
+import { findClip, RAMPS, rampKeys } from "../model";
 import { ExportFull } from "../panels/Export";
-import { project, say, sequence, useStore } from "../store";
+import { complain, project, say, sequence, useStore } from "../store";
 import { short } from "../time";
 import { ColorInput } from "./Bits";
-import { Num, RatePick, Secs } from "./Fields";
+import { Num, Pick, RatePick, Secs } from "./Fields";
 import { Modal } from "./Modal";
 
 const close = () => useStore.getState().set({ dialog: null });
@@ -47,6 +47,10 @@ export function Dialogs() {
       return <Rename key={d.title} title={d.title} value={d.value} done={d.done} />;
     case "marker":
       return <MarkerForm id={d.id} />;
+    case "multicam":
+      return <Multicam ids={d.ids} />;
+    case "cache":
+      return <Cache />;
     case "pasteLook":
       return <PasteLook />;
     default:
@@ -137,23 +141,87 @@ function SpeedForm() {
   const [percent, setPercent] = useState(c ? (c.speed.num / c.speed.den) * 100 : 100);
   const [reversed, setReversed] = useState(c?.speed.reversed ?? false);
   const [ripple, setRipple] = useState(true);
+  const [ramp, setRamp] = useState(c?.speed.ramp.length ? "keep" : "");
   if (!c) return null;
   const natural = (c.duration * c.speed.num) / c.speed.den;
   return (
-    <Form title={t("Vitesse et durée")} ok={t("Appliquer")} onOk={() => (close(), void edit({ op: "speed", ids, num: Math.round(percent * 100), den: 10000, reversed, ripple }))}>
+    <Form title={t("Vitesse et durée")} ok={t("Appliquer")} onOk={() => (close(), ramp === "keep" ? null : void edit(ramp ? { op: "ramp", ids, keys: rampKeys(c, ramp) } : { op: "speed", ids, num: Math.round(percent * 100), den: 10000, reversed, ripple }))}>
       <div className="grid2">
-        <Num label={t("Vitesse")} value={percent} min={1} max={10000} unit=" %" digits={2} onChange={setPercent} />
-        <Secs label={t("Durée")} value={Math.round((natural * 100) / percent)} max={360000} onChange={(d) => d > 0 && setPercent(Math.min(10000, Math.max(1, (natural / d) * 100)))} />
+        <Num label={t("Vitesse")} off={!!ramp} value={percent} min={1} max={10000} unit=" %" digits={2} onChange={setPercent} />
+        <Secs label={t("Durée")} off={!!ramp} value={Math.round((natural * 100) / percent)} max={360000} onChange={(d) => d > 0 && setPercent(Math.min(10000, Math.max(1, (natural / d) * 100)))} />
       </div>
+      <Pick
+        label={t("Changer de vitesse en route")}
+        value={ramp}
+        options={[{ id: "", label: t("Non, vitesse constante") }, ...(c.speed.ramp.length ? [{ id: "keep", label: t("Garder la courbe actuelle") }] : []), ...RAMPS.map((r) => ({ id: r.id, label: t(r.label) }))]}
+        onChange={setRamp}
+      />
+      {ramp && <p className="hint">{t("La courbe se règle ensuite dans le panneau Images clés.")}</p>}
       <label className="inline">
-        <input type="checkbox" checked={reversed} onChange={(e) => setReversed(e.target.checked)} />
+        <input type="checkbox" disabled={!!ramp} checked={reversed} onChange={(e) => setReversed(e.target.checked)} />
         {t("Lire à l'envers", "action")}
       </label>
       <label className="inline">
-        <input type="checkbox" checked={ripple} onChange={(e) => setRipple(e.target.checked)} />
+        <input type="checkbox" disabled={!!ramp} checked={ripple || !!ramp} onChange={(e) => setRipple(e.target.checked)} />
         {t("Décaler la suite du montage")}
       </label>
       <p className="hint">{`${t("Durée actuelle :")} ${short(c.duration, comma())}, ${decimal((c.speed.num / c.speed.den) * 100, 0)} %`}</p>
+    </Form>
+  );
+}
+
+type How = "sound" | "in" | "start";
+/** Plusieurs caméras, un seul montage : on les cale, puis on choisit laquelle on voit. */
+function Multicam({ ids }: { ids: number[] }) {
+  const media = (useStore(project)?.media ?? []).filter((m) => ids.includes(m.id) && m.kind === "video");
+  const [name, setName] = useState(t("Multicaméra"));
+  const [how, setHow] = useState<How>(media.every((m) => m.audio) ? "sound" : "in");
+  const go = async () => {
+    close();
+    const s = useStore.getState();
+    // Celle qui a du son en premier : c'est elle qu'on entendra.
+    const list = [...media].sort((a, b) => Number(!!b.audio) - Number(!!a.audio));
+    let at: (number | null)[] = list.map((m) => (how === "in" ? -(m.markIn ?? 0) : 0));
+    if (how === "sound") {
+      const found = await s.run(() => api.align(list.map((m) => m.id)));
+      if (!found) return;
+      at = found;
+      const lost = list.filter((_, i) => at[i] === null);
+      if (lost.length) complain(`${t("Caméras posées au début, faute d'un son qui ressemble à celui des autres :")} ${lost.map((m) => m.name).join(", ")}`);
+    }
+    if (!(await edit({ op: "add_multicam", name: name.trim(), angles: list.map((m, i) => [m.id, at[i] ?? 0]) }))) return;
+    const now = await api.state();
+    s.apply(now);
+    const made = now.project.sequences[now.project.sequences.length - 1];
+    if (made) placeSequence(made, "append");
+    s.set({ cameras: true });
+  };
+  return (
+    <Form title={t("Séquence multicaméra")} ok={t("Créer")} off={!name.trim() || media.length < 2} onOk={() => void go()}>
+      <input type="text" aria-label={t("Nom")} value={name} onChange={(e) => setName(e.target.value)} />
+      <p className="hint">{media.map((m) => m.name).join(", ")}</p>
+      <Pick
+        label={t("Caler les caméras")}
+        value={how}
+        options={[
+          { id: "sound", label: t("Par leur son") },
+          { id: "in", label: t("Par leur point d'entrée") },
+          { id: "start", label: t("Par leur début") },
+        ]}
+        onChange={(v) => setHow(v as How)}
+      />
+      <p className="hint">{t("Pendant la lecture, cliquez une caméra dans l'image, ou tapez son numéro : le montage se fait tout seul.")}</p>
+    </Form>
+  );
+}
+
+function Cache() {
+  const [size, setSize] = useState<number | null>(null);
+  useEffect(() => void api.cacheSize().then(setSize, () => setSize(0)), []);
+  return (
+    <Form title={t("Vider le cache")} ok={t("Vider")} off={!size} onOk={() => (close(), void useStore.getState().run(api.cacheClear).then(() => say(t("Le cache est vide."))))}>
+      <p>{size === null ? t("Calcul en cours") : `${t("Copies légères et passages préparés :")} ${bytes(size)}`}</p>
+      <p className="hint">{t("Vos vidéos et vos projets ne sont pas touchés. Vids refait ce qu'il lui faut.")}</p>
     </Form>
   );
 }

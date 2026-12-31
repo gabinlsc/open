@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { addAbove, customKeys, keymap, openSource, placeMedia, removeMedia } from "../actions";
+import { addAbove, customKeys, keymap, openSource, placeMedia, placeSequence, removeMedia } from "../actions";
 import { api } from "../api";
 import { t } from "../i18n";
 import { clipAt, findClip, tracksOf } from "../model";
@@ -29,7 +29,7 @@ function entries(at: ContextAt): Item[] {
       if (!s.expert) return go("clip.split", "edit.duplicate", "edit.delete", null, ...(f.video ? ["clip.freeze", "clip.reverse"] : []), "clip.link", null, "edit.cut", "edit.copy", "edit.paste");
       const labels: Item[] = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ label: LABELS[n]!, checked: c.label === n, onSelect: () => void edit({ op: "patch", ids: s.selection, patch: { label: c.label === n ? 255 : n } }) }));
       return [
-        ...go("edit.cut", "edit.copy", "edit.paste_look", "edit.duplicate", null, "edit.delete", "edit.ripple_delete", null, "clip.split", "clip.speed", ...(f.video ? ["clip.freeze"] : []), "clip.link", "clip.group", "clip.ungroup", "clip.nest", null, "clip.enable", "clip.rename", "clip.reset", ...(c.content.kind === "media" ? ["clip.match"] : []), null),
+        ...go("edit.cut", "edit.copy", "edit.paste_look", "edit.duplicate", null, "edit.delete", "edit.ripple_delete", null, "clip.split", "clip.speed", ...(f.video ? ["clip.freeze"] : []), "clip.link", "clip.group", "clip.ungroup", "clip.sync", "clip.nest", null, "clip.enable", "clip.rename", "clip.reset", ...(c.content.kind === "media" ? ["clip.match"] : []), null),
         ...labels.slice(0, 4),
       ];
     }
@@ -67,6 +67,7 @@ function entries(at: ContextAt): Item[] {
         { label: "Ajouter à la fin du montage", onSelect: () => placeMedia(ids, "append") },
         { label: "Insérer à la tête de lecture", onSelect: () => placeMedia(ids, "insert") },
         SEP,
+        ...(s.expert ? [...go("media.multicam", "media.light"), SEP] : []),
         ...bins,
         ...(m.bin !== null ? [{ label: "Sortir du dossier", onSelect: () => void edit({ op: "to_bin", ids, bin: null }) }] : []),
         ...(bins.length || m.bin !== null ? [SEP] : []),
@@ -81,6 +82,18 @@ function entries(at: ContextAt): Item[] {
       return [
         { label: "Renommer…", onSelect: () => s.set({ dialog: { kind: "rename", title: t("Renommer"), value: b.name, done: (name) => void edit({ op: "rename_bin", id: b.id, name }) } }) },
         { label: "Supprimer le dossier", onSelect: () => void edit({ op: "remove_bin", id: b.id }) },
+      ];
+    }
+    case "sequence": {
+      const x = p.sequences.find((y) => y.id === at.id);
+      if (!x) return [];
+      const here = x.id === q.id;
+      return [
+        { label: "Ouvrir", onSelect: () => void edit({ op: "open_sequence", id: x.id }) },
+        ...(here ? [] : [{ label: "Insérer à la tête de lecture", onSelect: () => placeSequence(x, "insert") }, { label: "Ajouter à la fin du montage", onSelect: () => placeSequence(x, "append") }]),
+        SEP,
+        { label: "Dupliquer", onSelect: () => void edit({ op: "duplicate_sequence", id: x.id }) },
+        { label: "Supprimer", onSelect: () => void edit({ op: "remove_sequence", id: x.id }) },
       ];
     }
     case "monitor":

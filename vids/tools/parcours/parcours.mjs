@@ -3,7 +3,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { S, banc, bips, couleur, fabriquer, finir, media, page, proche, sonde } from "./banc.mjs";
+import { S, banc, bips, couleur, fabriquer, finir, media, page, proche, sonde, suite } from "./banc.mjs";
 
 const ROUGE = [187, 44, 43];
 const VERT = [45, 157, 75];
@@ -327,6 +327,292 @@ const parcours = {
     await p.calme();
     const recule = (await code()).split(":").map(Number);
     c.vrai("J recule", recule[2] * 30 + recule[3] < vite[2] * 30 + vite[3] - 10, recule.join(":"));
+  },
+
+  // ─── Étape 2 : le montage pro ─────────────────────────────────────────────
+
+  /** Points d'entrée et de sortie, insertion et écrasement, trois et quatre points, retirer et extraire. */
+  async points(p, c, dossier) {
+    await p.deposer("rouge.mp4", "vert.mp4");
+    await p.expert();
+    await p.deposer("bleu.mp4");
+    const base = [["rouge", 0, 6], ["vert", 6, 5]];
+    const vue = async (genre = "video") => (await p.seq())[genre][0].clips.map((k) => [k.name.replace(/\..*/, ""), secs(k.start), secs(k.duration)]);
+    c.egal("déposer en Expert range sans poser", await vue(), base);
+    await p.source("bleu");
+    await p.aller_a(1, "source");
+    await p.touche("i");
+    await p.aller_a(2.9666, "source");
+    await p.touche("o");
+    const bleu = (await p.etat()).project.media.find((m) => m.name.startsWith("bleu"));
+    c.vrai("points posés sur la source, sur des images entières", secs(bleu.markIn) === 0.968 && secs(bleu.markOut) === 2.97, JSON.stringify([secs(bleu.markIn), secs(bleu.markOut)]));
+    // Trois points : la tête de lecture du montage donne le troisième.
+    await p.aller_a(2);
+    await p.cliquer('.panel-body .media:has-text("bleu")').catch(() => p.cliquer('.media:has-text("bleu")'));
+    await p.touche(".");
+    let s = await vue();
+    c.egal("écraser", s.map((x) => [x[0], x[1]]), [["rouge", 0], ["bleu", 2], ["rouge", s[2]?.[1]], ["vert", 6]]);
+    c.vrai("deux secondes de bleu, son compris", Math.abs(s[1][2] - 2) < 0.04 && JSON.stringify(await vue("audio")) === JSON.stringify(s), JSON.stringify(s));
+    const ecrase = path.join(dossier, "ecrase.mp4");
+    await p.sortir(ecrase);
+    const im = suite(ecrase);
+    c.egal("image 59 : rouge ; image 60 : bleu dès son point d'entrée", [im[59], im[60][0], Math.abs(im[60][1] - 29) <= 1], [["r", 59], "b", true]);
+    const retour = Math.round(s[2][1] * 30);
+    c.egal("le rouge reprend où il en serait", im[retour], ["r", retour]);
+    c.egal("durée inchangée", im.length, 330);
+    await p.touche("Control+z");
+    await p.touche(",");
+    s = await vue();
+    c.vrai("insérer pousse la suite", s.length === 4 && s[1][0] === "bleu" && Math.abs(s[3][1] - 8) < 0.04 && s[2][2] === 4, JSON.stringify(s));
+    await p.touche("Control+z");
+    // Quatre points : 2 s de source dans 3 s de montage, au ralenti.
+    await p.moteur("edit_apply", { op: { op: "marks", markIn: 2 * S, markOut: 5 * S } });
+    await p.calme();
+    await p.touche(".");
+    s = (await p.seq()).video[0].clips;
+    c.vrai("quatre points : la vitesse s'adapte", secs(s[1].start) === 2 && secs(s[1].duration) === 3 && Math.abs(s[1].speed.num / s[1].speed.den - 2 / 3) < 0.02, JSON.stringify(s[1].speed));
+    await p.touche("Control+z", 2);
+    c.egal("tout annulé", await vue(), base);
+    // Retirer laisse un trou, extraire referme.
+    await p.moteur("edit_apply", { op: { op: "marks", markIn: 4 * S, markOut: 7 * S } });
+    await p.calme();
+    await p.touche(";");
+    c.egal("retirer", await vue(), [["rouge", 0, 4], ["vert", 7, 4]]);
+    await p.touche("Control+z");
+    if ((await p.seq()).markIn === null) await p.touche("Control+z");
+    await p.touche("'");
+    c.egal("extraire", await vue(), [["rouge", 0, 4], ["vert", 4, 4]]);
+    c.egal("le son suit", await vue("audio"), [["rouge", 0, 4], ["vert", 4, 4]]);
+  },
+
+  /** Propagation, compensation, coulissement, déplacement dessous, marqueurs, pistes verrouillées, muettes et solo. */
+  async raccords(p, c, dossier) {
+    await p.deposer("rouge.mp4", "vert.mp4", "bleu.mp4");
+    await p.expert();
+    // De la matière de chaque côté des coupes.
+    for (const [clip, edge, t] of [[0, "end", -2], [1, "start", 1], [1, "end", -1], [2, "start", 1]]) {
+      const s = await p.seq();
+      const k = s.video[0].clips[clip];
+      const lies = [k.id, s.audio[0].clips[clip].id];
+      await p.moteur("edit_apply", { op: { op: "trim", ids: lies, edge, dt: t * S, mode: "ripple" } }).catch((e) => c.vrai("rogner", false, e.message));
+    }
+    await p.calme();
+    await p.touche("\\");
+    let s = await p.seq();
+    c.egal("départ", places(s.video[0]).map((x) => x.map(Math.round)), [[0, 4], [4, 3], [7, 3]]);
+    const [r, v, b] = s.video[0].clips.map((k) => k.id);
+    const zoom = (await p.boite(r)).width / 4;
+    const bas = async (id) => { const q = await p.boite(id); return q.y + q.height - 5; };
+    const image = s.rate.den / s.rate.num;
+    // Compenser : la coupe bouge, la durée du film non.
+    await p.touche("n");
+    let q = await p.boite(v);
+    await p.tirer([q.x + 2, await bas(v)], [q.x + 2 + zoom, await bas(v)]);
+    s = await p.seq();
+    c.vrai("compensation", Math.abs(secs(s.video[0].clips[0].duration) - 5) < 0.15 && s.video[0].clips[1].start === s.video[0].clips[0].duration && Math.abs(secs(s.video[0].clips[2].start) - 7) < 0.04, JSON.stringify(places(s.video[0])));
+    c.egal("le son bouge avec", places(s.audio[0]), places(s.video[0]));
+    await p.touche("Control+z");
+    // Propager : le plan raccourcit, la suite se recolle.
+    await p.touche("b");
+    q = await p.boite(r);
+    await p.tirer([q.x + q.width - 2, await bas(r)], [q.x + q.width - 2 - zoom, await bas(r)]);
+    s = await p.seq();
+    c.vrai("propagation", Math.abs(secs(s.video[0].clips[0].duration) - 3) < 0.15 && s.video[0].clips[1].start === s.video[0].clips[0].duration && Math.abs(secs(s.video[0].clips[1].duration) - 3) < 0.04, JSON.stringify(places(s.video[0])));
+    await p.touche("Control+z");
+    // Coulisser : même place, autre moment du plan.
+    await p.touche("y");
+    q = await p.boite(v);
+    const avant = (await p.seq()).video[0].clips[1];
+    await p.tirer([q.x + 60, await bas(v)], [q.x + 60 - zoom * 0.5, await bas(v)]);
+    s = await p.seq();
+    let k = s.video[0].clips[1];
+    c.vrai("coulissement", k.start === avant.start && k.duration === avant.duration && Math.abs(secs(k.sourceIn - avant.sourceIn) - 0.5) < 0.1, JSON.stringify([secs(k.sourceIn), secs(avant.sourceIn)]));
+    c.egal("le son coulisse aussi", s.audio[0].clips[1].sourceIn, k.sourceIn);
+    await p.touche("Control+z");
+    // Déplacer dessous : le plan garde son contenu, ses voisins s'ajustent.
+    await p.touche("u");
+    q = await p.boite(v);
+    await p.tirer([q.x + 60, await bas(v)], [q.x + 60 + zoom * 0.8, await bas(v)]);
+    s = await p.seq();
+    k = s.video[0].clips;
+    c.vrai("déplacement dessous", Math.abs(secs(k[1].start) - 4.8) < 0.12 && k[1].sourceIn === avant.sourceIn && k[1].duration === avant.duration && k[0].duration === k[1].start && k[2].start === k[1].start + k[1].duration, JSON.stringify(places(s.video[0])));
+    const film = path.join(dossier, "raccords.mp4");
+    await p.sortir(film);
+    const im = suite(film);
+    const f = (t) => Math.round(secs(t) / image);
+    c.egal("l'export suit les coupes à l'image près", [im[f(k[1].start) - 1][0], im[f(k[1].start)], im[f(k[2].start) - 1][0], im[f(k[2].start)][0]], ["r", ["v", f(k[1].sourceIn)], "v", "b"]);
+    c.egal("nombre d'images", im.length, f(k[2].start + k[2].duration));
+    await p.touche("v");
+    // Marqueurs.
+    await p.aller_a(2);
+    await p.touche("m");
+    await p.aller_a(0);
+    await p.touche("Shift+m");
+    c.egal("marqueur retrouvé", await p.evaluate(() => [...document.querySelectorAll(".timecode")].at(-1).value), "00:00:02:00");
+    // Pistes : verrouillée, elle ne bouge plus ; muette, elle disparaît de l'image et du son.
+    s = await p.seq();
+    const [piste, son] = [s.video[0], s.audio[0]];
+    await p.moteur("edit_apply", { op: { op: "patch_track", id: piste.id, patch: { locked: true } } });
+    await p.moteur("edit_apply", { op: { op: "patch_track", id: son.id, patch: { locked: true } } });
+    await p.calme();
+    await p.cliquer(`[data-clip="${b}"]`, { force: true });
+    await p.touche("Delete");
+    c.egal("piste verrouillée : rien ne part", (await p.seq()).video[0].clips.length, 3);
+    await p.moteur("edit_apply", { op: { op: "patch_track", id: piste.id, patch: { locked: false, muted: true } } });
+    await p.aller_a(1);
+    c.vrai("piste muette : image noire", proche(await p.pixel(0.5, 0.1), [0, 0, 0], 4));
+  },
+
+  /** Imbriquer, calque de réglage, vitesse, vitesse variable, image figée, à l'envers. */
+  async vitesses(p, c, dossier) {
+    await p.deposer("rouge.mp4");
+    await p.expert();
+    const id = async () => (await p.seq()).video[0].clips[0].id;
+    const film = path.join(dossier, "v.mp4");
+    const sortir = async (nom) => (await p.sortir(path.join(dossier, nom)), suite(path.join(dossier, nom)));
+    // Deux fois plus vite, à l'envers.
+    await p.cliquer(`[data-clip="${await id()}"]`);
+    await p.touche("Control+r");
+    await p.fill('.modal input >> nth=0', "200");
+    await p.cliquer(".modal >> text=Lire à l'envers");
+    await p.cliquer(".modal .btn:not(.ghost)");
+    let s = await p.seq();
+    c.egal("3 s à l'envers", [secs(s.video[0].clips[0].duration), s.video[0].clips[0].speed.reversed, secs(s.audio[0].clips[0].duration)], [3, true, 3]);
+    let im = await sortir("envers.mp4");
+    c.egal("90 images", im.length, 90);
+    // Images 179, 177… du plan (le carré revient à 0 toutes les 150 images).
+    c.vrai("on remonte deux par deux", [0, 20, 60, 89].every((i) => Math.abs(im[i][1] - ((179 - 2 * i) % 150)) <= 1), JSON.stringify([0, 20, 60, 89].map((i) => im[i])));
+    await p.touche("Control+z");
+    // Ralenti au milieu.
+    await p.cliquer(`[data-clip="${await id()}"]`);
+    await p.touche("Control+r");
+    await p.selectOption(".modal select", "middle");
+    await p.cliquer(".modal .btn:not(.ghost)");
+    s = await p.seq();
+    let k = s.video[0].clips[0];
+    c.vrai("plus long, avec le même contenu", secs(k.duration) > 7 && k.speed.ramp.length === 4 && s.audio[0].clips[0].duration === k.duration, String(secs(k.duration)));
+    im = await sortir("rampe.mp4");
+    const pas = (i) => (im[i + 10][1] - im[i][1] + 150) % 150;
+    const milieu = Math.round(im.length * 0.55);
+    c.vrai("vitesse normale au début", Math.abs(pas(5) - 10) <= 1, String(pas(5)));
+    c.vrai("un tiers au milieu", Math.abs(pas(milieu) - 3) <= 1, String(pas(milieu)));
+    c.vrai("la fin du plan est toujours la fin", Math.abs(im.at(-1)[1] - 29) <= 2, JSON.stringify(im.at(-1)));
+    // La courbe se voit et se règle.
+    await p.cliquer('.group-tabs >> text="Images clés"');
+    c.vrai("courbe de vitesse dans Images clés", await p.isVisible(".keyframes >> text=Vitesse"));
+    await p.touche("Control+z");
+    c.egal("annulé", secs((await p.seq()).video[0].clips[0].duration), 6);
+    // Image figée.
+    await p.aller_a(1);
+    await p.cliquer(`[data-clip="${await id()}"]`);
+    await p.menu("Clip", "Figer l'image ici");
+    s = await p.seq();
+    c.egal("figée 2 s", places(s.video[0]), [[0, 1], [1, 2], [3, 5]]);
+    im = await sortir("figee.mp4");
+    c.egal("la même image, puis la suite", [im[29], im[30], im[60], im[89], im[90]], [["r", 29], ["r", 30], ["r", 30], ["r", 30], ["r", 30]]);
+    await p.touche("Control+z");
+    // Imbriquer, puis un calque de réglage au-dessus.
+    await p.cliquer(`[data-clip="${await id()}"]`);
+    await p.menu("Clip", "Imbriquer dans une séquence…");
+    await p.cliquer(".modal .btn:not(.ghost)");
+    let projet = (await p.etat()).project;
+    c.egal("deux séquences", projet.sequences.length, 2);
+    k = (await p.seq()).video[0].clips[0];
+    c.egal("un clip séquence", k.content.kind, "sequence");
+    await p.aller_a(2);
+    c.vrai("on voit dedans", proche(await p.pixel(0.5, 0.1), ROUGE, 6));
+    await p.dblclick(`[data-clip="${k.id}"]`);
+    await p.calme();
+    c.egal("double-clic : on y entre", (await p.etat()).project.active, k.content.sequence);
+    await p.cliquer(".seq-tabs button >> nth=0");
+    await p.touche("Home");
+    await p.menu("Séquence", "Calque de réglage");
+    s = await p.seq();
+    const calque = s.video[1].clips[0];
+    c.egal("calque posé au-dessus", calque.content.kind, "adjustment");
+    await p.moteur("edit_apply", { op: { op: "add_effect", targets: [{ on: "clip", id: calque.id }], kind: "grade", values: { saturation: -100 }, data: {} } });
+    await p.aller_a(1);
+    const gris = await p.pixel(0.5, 0.1);
+    c.vrai("le calque change ce qui est dessous", Math.max(...gris) - Math.min(...gris) < 6 && gris[0] > 40, JSON.stringify(gris));
+    await p.sortir(film);
+    c.vrai("comme à l'export", proche(couleur(film, 1, 0.5, 0.1), gris, 6), JSON.stringify(couleur(film, 1, 0.5, 0.1)));
+    c.egal("le son de la séquence imbriquée", bips(film).map((t) => Math.round(t * 10) / 10), [0, 1, 2, 3, 4, 5]);
+  },
+
+  /** Deux caméras calées par le son, puis montées au clavier et à la souris. */
+  async cameras(p, c, dossier) {
+    await p.deposer("photo.png");
+    await p.expert();
+    await p.cliquer(`[data-clip="${(await p.clip()).id}"]`);
+    await p.touche("Delete");
+    await p.deposer("camera-b.mp4", "camera-a.mp4");
+    await p.menu("Clip", "Séquence multicaméra…");
+    await p.cliquer(".modal .btn:not(.ghost)");
+    await p.waitForFunction(() => document.querySelectorAll("[data-clip]").length > 0);
+    await p.calme();
+    const multi = (await p.etat()).project.sequences.find((x) => x.multicam);
+    const debut = Object.fromEntries(multi.video.flatMap((x) => x.clips).map((k) => [k.name.replace(/\..*/, ""), secs(k.start)]));
+    c.vrai("calées à l'image près", Math.abs(debut["camera-b"] - debut["camera-a"] - 1.4) < 0.04, JSON.stringify(debut));
+    let s = await p.seq();
+    c.egal("la séquence est posée", s.video[0].clips.map((k) => k.content.kind), ["angle"]);
+    const angle = (t) => s.video[0].clips.find((k) => k.start <= t * S && t * S < k.start + k.duration)?.content.angle;
+    await p.aller_a(3);
+    const autre = angle(3) === 0 ? "2" : "1";
+    await p.touche(autre);
+    s = await p.seq();
+    c.egal("une touche coupe et change de caméra", [s.video[0].clips.length, angle(2.9), angle(3.1)], [2, 2 - Number(autre), Number(autre) - 1]);
+    // La grille : on clique l'autre caméra.
+    await p.aller_a(5);
+    // Toutes les caméras côte à côte : un clic dans l'image monte l'autre.
+    const ecran = await p.locator('[data-monitor="program"]').boundingBox();
+    const grille = await p.pixel(0.25, 0.5);
+    c.vrai("la grille montre les deux", !proche(grille, await p.pixel(0.75, 0.5), 40), JSON.stringify([grille, await p.pixel(0.75, 0.5)]));
+    const vers = angle(5.1) === 0 ? 0.6 : 0.4;
+    await p.mouse.click(ecran.x + ecran.width * vers, ecran.y + ecran.height * 0.5);
+    await p.calme();
+    s = await p.seq();
+    c.egal("un clic aussi", [s.video[0].clips.length, angle(5.1) !== angle(4.9)], [3, true]);
+    const film = path.join(dossier, "cameras.mp4");
+    await p.sortir(film);
+    const a = couleur(film, 2, 0.5, 0.5);
+    const b = couleur(film, 4, 0.5, 0.5);
+    c.vrai("les deux caméras sont dans le film", (proche(a, ROUGE, 8) && proche(b, VERT, 8)) || (proche(a, VERT, 8) && proche(b, ROUGE, 8)), JSON.stringify([a, b]));
+  },
+
+  /** Copies légères et passages préparés : plus fluides à lire, absents du fichier exporté. */
+  async coulisses(p, c) {
+    await p.deposer("lourd.mp4");
+    await p.expert();
+    await p.menu("Préférences", "Aperçu avec des copies légères");
+    await p.waitForSelector(".media .light.ready", { timeout: 60000 });
+    c.vrai("retenu", (await p.moteur("app_status")).prefs.proxies);
+    await p.aller_a(1);
+    c.vrai("mêmes couleurs avec la copie", proche(await p.pixel(0.5, 0.5), BLEU, 6), JSON.stringify(await p.pixel(0.5, 0.5)));
+    await p.waitForSelector(".tl-piece");
+    await p.touche("Enter");
+    await p.waitForSelector(".tl-piece.ready", { timeout: 150000 });
+    await p.waitForFunction(() => !document.querySelector(".tl-piece:not(.ready)"), null, { timeout: 150000 });
+    const poids = await p.moteur("cache_size");
+    c.vrai("le cache pèse quelque chose", poids > 1000, String(poids));
+    await p.touche("Home");
+    await p.keyboard.press("Space");
+    await p.waitForTimeout(1200);
+    c.vrai("le passage préparé a les bonnes couleurs", proche(await p.pixel(0.5, 0.5), BLEU, 6), JSON.stringify(await p.pixel(0.5, 0.5)));
+    await p.keyboard.press("Space");
+    // Un changement dans le montage rend le passage périmé.
+    const id = (await p.clip()).id;
+    await p.moteur("edit_apply", { op: { op: "add_effect", targets: [{ on: "clip", id }], kind: "grade", values: { saturation: -100 }, data: {} } });
+    await p.waitForFunction(() => document.querySelector(".tl-piece:not(.ready)"));
+    await p.touche("Control+z");
+    await p.waitForFunction(() => !document.querySelector(".tl-piece:not(.ready)"));
+    c.vrai("annuler retrouve le passage prêt", true);
+    // Sans l'option, rien ne se refait tout seul une fois le cache vidé.
+    await p.menu("Préférences", "Aperçu avec des copies légères");
+    await p.menu("Préférences", "Vider le cache…");
+    await p.waitForSelector(".modal .btn:not(.ghost):not([disabled])");
+    await p.cliquer(".modal .btn:not(.ghost)");
+    await p.waitForTimeout(300);
+    c.egal("vidé", await p.moteur("cache_size"), 0);
   },
 
   async langue(p, c) {

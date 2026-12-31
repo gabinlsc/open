@@ -110,6 +110,17 @@ fn adopt(b: &mut Bench, sources: &[Source]) {
             _ => None,
         })
     };
+    // Des caméras ou une séquence toute faite : même taille, même cadence.
+    let nested = sources.iter().filter(|s| !s.no_video).find_map(|s| match s.content {
+        Content::Sequence { sequence } | Content::Angle { sequence, .. } => b.project.sequence(sequence).cloned(),
+        _ => None,
+    });
+    if let Some(n) = nested {
+        (b.seq.width, b.seq.height) = (n.width, n.height);
+        super::sequence::retime(&mut b.seq, n.rate);
+        b.seq.auto = false;
+        return;
+    }
     if let Some(v) = videos().filter(|m| m.kind == MediaKind::Video).find_map(|m| m.video.clone()) {
         let (w, h) = (v.width.clamp(16, 8192), v.height.clamp(16, 8192));
         (b.seq.width, b.seq.height) = (w + w % 2, h + h % 2);

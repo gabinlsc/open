@@ -3,6 +3,7 @@ import type { Clip } from "./gen/Clip";
 import type { Ease } from "./gen/Ease";
 import type { EffectSpec } from "./gen/EffectSpec";
 import type { Effect } from "./gen/Effect";
+import type { Key } from "./gen/Key";
 import type { Media } from "./gen/Media";
 import type { Param } from "./gen/Param";
 import type { Project } from "./gen/Project";
@@ -157,6 +158,7 @@ export function animated(c: Clip): { path: string; param: Param }[] {
   };
   add("look", c.look);
   add("sound", c.sound);
+  if (c.speed.ramp.length) out.push({ path: "speed", param: { v: 100, keys: c.speed.ramp.map((k) => ({ ...k, v: k.v * 100 })) } });
   for (const m of c.masks) add(`mask.${m.id}`, m);
   for (const e of c.effects) {
     add(`effect.${e.id}`, e.params);
@@ -180,6 +182,24 @@ export function sourceTime(c: Clip, into: number): number {
   return c.speed.reversed ? c.sourceIn + (c.duration - into) * v : c.sourceIn + into * v;
 }
 
+/** Vitesses variables toutes prêtes : instants de 0 à 1, vitesse (1 : normale). */
+export const RAMPS: { id: string; label: string; keys: [number, number][] }[] = [
+  { id: "middle", label: "Ralenti au milieu", keys: [[0.3, 1], [0.42, 0.3], [0.68, 0.3], [0.8, 1]] },
+  { id: "faster", label: "De plus en plus vite", keys: [[0, 0.5], [1, 2]] },
+  { id: "slower", label: "De plus en plus lent", keys: [[0, 2], [1, 0.5]] },
+  { id: "burst", label: "Accélération au milieu", keys: [[0.3, 1], [0.42, 4], [0.68, 4], [0.8, 1]] },
+];
+/** Images clés d'une vitesse toute prête, posées pour que le clip montre la même portion du média. */
+export function rampKeys(c: Clip, preset: string): Key[] {
+  const shape = RAMPS.find((r) => r.id === preset)?.keys ?? [];
+  const at = (long: number) => shape.map(([k, v]): Key => ({ t: Math.round(c.lead + k * long), v, ease: "smooth" }));
+  const used = c.speed.ramp.length ? Math.abs(rampAdvance(c, c.duration)) : (c.duration * c.speed.num) / c.speed.den;
+  const unit = at(used).map((k) => ({ ...k, t: k.t - c.lead }));
+  let sum = 0;
+  for (let i = 0; i < 200; i++) sum += valueAt({ v: 1, keys: unit }, ((i + 0.5) / 200) * used);
+  return at((used * 200) / sum);
+}
+
 /** Avance dans le média sous une vitesse variable (1 : normale), par petits pas : assez juste pour une vignette. */
 function rampAdvance(c: Clip, into: number): number {
   const steps = 32;
@@ -187,6 +207,9 @@ function rampAdvance(c: Clip, into: number): number {
   for (let i = 0; i < steps; i++) sum += valueAt({ v: 1, keys: c.speed.ramp }, c.lead + ((i + 0.5) / steps) * into);
   return (sum / steps) * into;
 }
+
+/** Clip qui montre une caméra parmi plusieurs. */
+export const hasAngles = (s: Sequence | null | undefined) => !!s?.video.some((x) => x.clips.some((c) => c.content.kind === "angle"));
 
 export type Tint = "film" | "still" | "sound" | "title" | "shape" | "nest" | "adjust";
 export function tintOf(p: Project | undefined, c: Clip, video: boolean): Tint {

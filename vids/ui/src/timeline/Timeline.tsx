@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, type Op } from "../api";
 import { keys, onCargo } from "../cargo";
-import { mediaSource, runAction, seek, view, zoomTo } from "../actions";
+import { mediaSource, sequenceSource, runAction, seek, view, zoomTo } from "../actions";
 import type { Clip } from "../gen/Clip";
 import type { Media } from "../gen/Media";
 import type { Sequence } from "../gen/Sequence";
@@ -419,6 +419,14 @@ export function Timeline() {
     else if (expert && c.content.kind === "media") runAction("clip.match");
   };
 
+  /** Le geste capture la souris : le double-clic arrive ici, pas sur ce qui est dessous. */
+  const double = (e: React.MouseEvent) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-clip], [data-marker]");
+    if (el?.dataset.marker) return useStore.getState().set({ dialog: { kind: "marker", id: Number(el.dataset.marker) } });
+    const c = list.flatMap((r) => r.clips).find((x) => String(x.id) === el?.dataset.clip);
+    if (c && tool === "select") onDouble(c);
+  };
+
   // ─── Ce qu'on apporte d'un autre panneau ──────────────────────────────
   const carried = useRef(false);
   const cargoOp = (c: Cargo, x: number, y: number): Op | null => {
@@ -429,7 +437,8 @@ export function Timeline() {
     const at = Math.max(0, timeAt(x));
     if (c.kind === "media") {
       const hit = snap(0, [at], anchors(q, new Set(), head()), s.snapping ? (8 * SECOND) / zoom : -1);
-      const sources = c.ids.map((id) => mediaSource(id, { no_video: c.video === false, no_audio: c.audio === false }));
+      const nested = s.snapshot?.project.sequences.find((x) => x.id === c.sequence);
+      const sources = nested ? [sequenceSource(nested)] : c.ids.map((id) => mediaSource(id, { no_video: c.video === false, no_audio: c.audio === false }));
       const mode = expert ? (keys.ctrl ? "insert" : "overwrite") : "append";
       return { op: "place", sources, at: snapFrame(hit.at ?? at, q.rate), mode, video: row?.video ? row.track.id : null, audio: row && !row.video ? row.track.id : null, ends: { until: null, back: false, fit: false } };
     }
@@ -463,14 +472,13 @@ export function Timeline() {
   );
 
   // Référence stable : un clip ne se redessine pas parce que la timeline l'a fait.
-  const calls = useRef({ onClip, menu, onDouble, list });
-  calls.current = { onClip, menu, onDouble, list };
+  const calls = useRef({ onClip, menu, list });
+  calls.current = { onClip, menu, list };
   const act = useCallback<Act>((kind, e, c, part) => {
     const row = calls.current.list.find((r) => r.clips.some((x) => x.id === c.id));
     if (!row) return;
     if (kind === "down") calls.current.onClip(e as React.PointerEvent, row, c, part ?? "body");
-    else if (kind === "menu") calls.current.menu(e, "clip", c.id);
-    else calls.current.onDouble(c);
+    else calls.current.menu(e, "clip", c.id);
   }, []);
 
   if (!seq || !p) return null;
@@ -478,11 +486,12 @@ export function Timeline() {
   const [ma, mb] = [seq.markIn ?? 0, seq.markOut ?? Math.max(long, seq.markIn ?? 0)];
   return (
     <section className={`timeline ${expert ? "pro" : "simple"} tool-${tool}`} aria-label={t("Montage")} data-drop="timeline">
-      <div ref={scroller} className="tl-scroll" onScroll={measure} onPointerMove={move} onPointerUp={() => void finish(true)} onPointerCancel={() => void finish(false)} onLostPointerCapture={() => void finish(true)}>
+      <div ref={scroller} className="tl-scroll" onScroll={measure} onPointerMove={move} onPointerUp={() => void finish(true)} onPointerCancel={() => void finish(false)} onLostPointerCapture={() => void finish(true)} onDoubleClick={double}>
         <div className="tl-in" style={{ width: side + width, gridTemplateColumns: `${side}px minmax(${width}px, 1fr)` }}>
           <div className="tl-corner" />
           <div className="tl-ruler" style={{ height: RULER }} onPointerDown={onRuler} onContextMenu={(e) => menu(e, "ruler")}>
             <Ruler pps={zoom} from={win.from} to={win.to} seq={seq} />
+            {expert && <Pieces px={px} />}
             {marked && <div className="tl-marks" style={{ left: px(ma), width: Math.max(2, px(mb) - px(ma)) }}>
               {seq.markIn !== null && <i className="in" onPointerDown={(e) => start(e, { kind: "mark", edge: "in" })} />}
               {seq.markOut !== null && <i className="out" onPointerDown={(e) => start(e, { kind: "mark", edge: "out" })} />}
@@ -495,7 +504,7 @@ export function Timeline() {
                 title={m.name || t("Marqueur")}
                 aria-label={m.name || t("Marqueur")}
                 onPointerDown={(e) => e.button === 0 && start(e, { kind: "marker", id: m.id }, () => seek(m.t, "program"))}
-                onDoubleClick={() => useStore.getState().set({ dialog: { kind: "marker", id: m.id } })}
+                data-marker={m.id}
               />
             ))}
           </div>
@@ -541,8 +550,20 @@ export function Timeline() {
   );
 }
 
+/** Sous la règle : en vert, ce qui est prêt ; en jaune, ce qui risque de saccader. */
+function Pieces({ px }: { px: (t: number) => number }) {
+  const list = useStore((s) => s.backstage.pieces);
+  return (
+    <>
+      {list.map(([a, b, ready]) => (
+        <i key={a} className={ready ? "tl-piece ready" : "tl-piece"} style={{ left: px(a), width: Math.max(1, px(b) - px(a) - 1) }} title={ready ? t("Prêt à lire") : t("Lecture lourde : Entrée la prépare")} />
+      ))}
+    </>
+  );
+}
+
 type Part = "body" | "start" | "end" | "fadeStart" | "fadeEnd" | "gain";
-type Act = (kind: "down" | "menu" | "double", e: React.PointerEvent | React.MouseEvent, c: Clip, part?: Part) => void;
+type Act = (kind: "down" | "menu", e: React.PointerEvent | React.MouseEvent, c: Clip, part?: Part) => void;
 
 interface ClipProps {
   clip: Clip;
@@ -614,7 +635,6 @@ const ClipView = memo(function ClipView({ clip: c, sound, media, tint, video, he
       title={missing ? `${name} — ${t("fichier introuvable")}` : name}
       onPointerDown={(e) => act("down", e, c)}
       onContextMenu={(e) => act("menu", e, c)}
-      onDoubleClick={(e) => act("double", e, c)}
     >
       {drawn && drawn.w > 0 && <canvas ref={canvas} aria-hidden="true" style={{ left: a, top: bar, width: drawn.w, height: drawn.h }} />}
       {width > 14 && (

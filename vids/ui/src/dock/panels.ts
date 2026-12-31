@@ -24,7 +24,7 @@ export function panelItems(layout: unknown): Item[] {
   const keep = useStore.getState().keep;
   const mine = saved();
   return [
-    ...WORKSPACES.map((w): Item => ({ label: `${t("Espace")} ${t(w.label, "espace")}`, onSelect: () => setLayout(w.root) })),
+    ...WORKSPACES.map((w): Item => ({ label: t("Espace {0}").replace("{0}", t(w.label, "espace")), onSelect: () => setLayout(w.root) })),
     ...mine.map((w): Item => ({ label: w.name, onSelect: () => setLayout(w.root) })),
     {
       label: "Enregistrer cet espace…",

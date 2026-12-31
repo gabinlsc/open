@@ -79,11 +79,7 @@ pub fn offset(a: &[f32], b: &[f32]) -> Option<(i64, f64)> {
         })
         .collect();
     let top = |away: Option<i64>| {
-        scores
-            .iter()
-            .filter(|s| away.is_none_or(|x| (s.0 - x).abs() > 25))
-            .copied()
-            .max_by(|p, q| p.1.total_cmp(&q.1))
+        scores.iter().filter(|s| away.is_none_or(|x| (s.0 - x).abs() > 25)).copied().max_by(|p, q| p.1.total_cmp(&q.1))
     };
     let best = top(None)?;
     let other = top(Some(best.0)).map_or(0.0, |s| s.1);
@@ -155,7 +151,10 @@ mod tests {
         let reach = 160;
         let guess = lag as usize * 80;
         let at = 80_000;
-        assert_eq!(guess as i64 + refine(&a[guess + at - reach..guess + at + 8000 + reach], &b[at..at + 8000], reach), from as i64);
+        assert_eq!(
+            guess as i64 + refine(&a[guess + at - reach..guess + at + 8000 + reach], &b[at..at + 8000], reach),
+            from as i64
+        );
     }
 
     #[test]

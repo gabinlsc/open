@@ -161,6 +161,7 @@ fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>
     let dirs = Dirs { cache, recovery: base.join("secours") };
     let studio = Studio::new(dirs, prefs.hardware, cfg!(not(feature = "bench")), bridge);
     studio.player.set_volume(prefs.volume);
+    studio.set_lights(prefs.proxies);
     studio.quality.store(prefs.quality.into(), std::sync::atomic::Ordering::Relaxed);
     let shared: Shared = Arc::new(AppShared {
         studio: studio.clone(),

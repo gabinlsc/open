@@ -10,7 +10,7 @@ import type { Title } from "./gen/Title";
 import type { Which } from "./gen/Which";
 import { t } from "./i18n";
 import { live } from "./live";
-import { clipsOf, endOf, expand, extentOf, findClip, lengthOf, shownClip } from "./model";
+import { clipsOf, endOf, expand, extentOf, findClip, hasAngles, lengthOf, shownClip } from "./model";
 import { head, playing, setHead, setSpeed } from "./playhead";
 import { complain, current, isEmpty, say, selectShown, sequence, useStore, type EditTool, type Space, type UiState } from "./store";
 import { frameAt, frameLength, snapFrame, ticks, timeOf } from "./time";
@@ -214,6 +214,49 @@ export const mediaSource = (media: number, more: Partial<Source> = {}): Source =
   no_audio: false,
   ...more,
 });
+
+/** Une séquence posée dans une autre. Celle des caméras s'ouvre sur la première. */
+export const sequenceSource = (q: Sequence): Source => ({ ...mediaSource(0), content: q.multicam ? { kind: "angle", sequence: q.id, angle: 0 } : { kind: "sequence", sequence: q.id } });
+
+export function placeSequence(q: Sequence, mode: Mode): void {
+  void S().edit({ op: "place", sources: [sequenceSource(q)], at: timeOf(frameAt(head(), rateOf("program")), rateOf("program")), mode, video: null, audio: null, ends: { until: null, back: false, fit: false } });
+}
+
+/** Déplace les autres clips choisis pour que leur son se superpose à celui du premier. */
+async function syncClips(): Promise<void> {
+  const s = S();
+  const q = seq();
+  if (!q) return;
+  const seen = new Set<number>();
+  const clips = chosenClips().filter((c) => c.content.kind === "media" && !seen.has(c.content.media) && seen.add(c.content.media));
+  const [first, ...rest] = clips.sort((a, b) => a.start - b.start);
+  if (!first || !rest.length) return say(t("Choisissez au moins deux clips qui ont enregistré le même son."));
+  const at = await s.run(() => api.align(clips.map((c) => (c.content as { media: number }).media)));
+  if (!at) return;
+  let lost = 0;
+  const zero = (c: Clip) => c.start - c.sourceIn;
+  for (const [i, c] of rest.entries()) {
+    const to = at[i + 1];
+    if (to == null) {
+      lost++;
+      continue;
+    }
+    const dt = timeOf(frameAt(zero(first) + to - zero(c) + frameLength(q.rate) / 2, q.rate), q.rate);
+    if (dt !== 0) await s.edit({ op: "move", ids: expand(q, [c.id]), dt: Math.max(-c.start, dt), dv: 0, da: 0, insert: false, copy: false });
+  }
+  if (lost) complain(t("Le son de certains clips ne ressemble pas assez à celui du premier : ils n'ont pas bougé."));
+}
+
+/** Compose d'avance ce qui se lit mal : entre l'entrée et la sortie, ou partout. */
+async function render(): Promise<void> {
+  const q = seq();
+  if (!q) return;
+  const s = S();
+  if (s.backstage.renders) return void s.run(api.renderStop);
+  const marked = q.markIn !== null || q.markOut !== null;
+  const n = await s.run(() => api.render(q.markIn ?? 0, q.markOut ?? extentOf(q), marked));
+  if (n === 0) say(t("Tout est déjà prêt : rien à préparer ici."));
+}
 
 /** Insertion ou écrasement depuis le moniteur source : montage à trois et quatre points. */
 export function placeSource(mode: "insert" | "overwrite", only?: "video" | "audio"): void {
@@ -515,6 +558,27 @@ export const ACTIONS: Record<string, Action> = {
     on: some,
   },
   "clip.nest": { label: "Imbriquer dans une séquence…", run: () => S().set({ dialog: { kind: "rename", title: t("Imbriquer dans une séquence"), value: t("Séquence imbriquée"), done: (name) => void S().edit({ op: "nest", ids: chosen(), name }) } }), on: some },
+  "clip.sync": { label: "Caler par le son", run: () => void syncClips(), on: (s) => s.selection.length > 1 },
+  "clip.cameras": { label: "Voir toutes les caméras", keys: ["Shift+0"], run: () => S().set({ cameras: !S().cameras }), on: (s) => hasAngles(sequence(s)) },
+  ...Object.fromEntries(
+    Array.from({ length: 9 }, (_, i): [string, Action] => [
+      `camera.${i + 1}`,
+      { label: `Caméra ${i + 1}`, keys: [String(i + 1)], run: () => void S().edit({ op: "cut_angle", t: head(), angle: i }), on: (s) => s.expert && hasAngles(sequence(s)) },
+    ]),
+  ),
+  "media.multicam": {
+    label: "Séquence multicaméra…",
+    run: () => S().set({ dialog: { kind: "multicam", ids: S().picked } }),
+    on: (s) => s.picked.filter((id) => s.snapshot?.project.media.some((m) => m.id === id && m.kind === "video")).length > 1,
+  },
+  "media.light": {
+    label: "Faire une copie légère",
+    run: () => {
+      if (!S().status?.prefs.proxies) S().setLights(true);
+      void S().run(() => api.light(S().picked));
+    },
+    on: (s) => s.picked.some((id) => s.snapshot?.project.media.some((m) => m.id === id && m.kind === "video")),
+  },
   "clip.match": {
     label: "Voir l'image d'origine",
     keys: ["F"],
@@ -633,6 +697,9 @@ export const ACTIONS: Record<string, Action> = {
     },
     on: has,
   },
+  "sequence.render": { label: "Préparer la lecture", keys: ["Enter"], run: () => void render(), on: has },
+  "view.lights": { label: "Aperçu avec des copies légères", run: () => S().setLights(!S().status?.prefs.proxies) },
+  "app.cache": { label: "Vider le cache…", run: () => S().set({ dialog: { kind: "cache" } }) },
   "app.shortcuts": { label: "Raccourcis clavier…", keys: ["Ctrl+Alt+K"], run: () => S().set({ dialog: { kind: "shortcuts" } }) },
   "app.palette": { label: "Chercher une commande…", keys: ["Ctrl+Shift+P"], run: () => S().set({ dialog: { kind: "palette" } }) },
   "app.about": { label: "À propos de Vids…", run: () => S().set({ dialog: { kind: "about" } }) },

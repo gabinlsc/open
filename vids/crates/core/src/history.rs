@@ -34,7 +34,7 @@ pub struct HistoryView {
 impl History {
     pub fn new(project: Project, saved: bool) -> History {
         let current = Arc::new(project);
-        let steps = vec![Step { label: "Ouverture", project: current.clone() }];
+        let steps = vec![Step { label: "Au départ", project: current.clone() }];
         History { steps, at: 0, saved: saved.then(|| current.clone()), current, revision: 1 }
     }
 

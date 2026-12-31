@@ -103,7 +103,9 @@ impl Worker {
         // Les morceaux rendus lors d'une autre séance servent encore.
         let mut state = State::default();
         for e in std::fs::read_dir(&renders).into_iter().flatten().filter_map(Result::ok) {
-            if let Some(Ok(h)) = e.file_name().to_string_lossy().strip_suffix(".mov").map(|n| u64::from_str_radix(n, 16)) {
+            if let Some(Ok(h)) =
+                e.file_name().to_string_lossy().strip_suffix(".mov").map(|n| u64::from_str_radix(n, 16))
+            {
                 state.add(h);
             }
         }
@@ -249,11 +251,7 @@ impl Worker {
                 _ => pieces.push((x.a, x.b, ready)),
             }
         }
-        let lights = p
-            .media
-            .iter()
-            .filter_map(|m| Some((m.id, *s.lights.get(Path::new(&m.path))?)))
-            .collect();
+        let lights = p.media.iter().filter_map(|m| Some((m.id, *s.lights.get(Path::new(&m.path))?))).collect();
         let renders = (s.asked > 0).then(|| (s.asked - (s.render_queue.len() as u32).min(s.asked), s.asked));
         Backstage { lights, pieces, renders }
     }
@@ -353,7 +351,8 @@ impl Worker {
                             w.on.load(Ordering::Acquire) && breathe(d, Some(&path))
                         })
                     }));
-                    let state = if matches!(r, Ok(Ok(()))) { Some(LightState::Ready) } else { Some(LightState::Failed) };
+                    let state =
+                        if matches!(r, Ok(Ok(()))) { Some(LightState::Ready) } else { Some(LightState::Failed) };
                     // Arrêtée exprès : elle reprendra si on la redemande.
                     let state = state.filter(|_| w.on.load(Ordering::Acquire));
                     let mut s = w.lock();
@@ -367,9 +366,15 @@ impl Worker {
                     let _ = std::fs::create_dir_all(&w.renders);
                     let Some(files) = stage.upgrade().map(|s| s.files(&r.project)) else { return };
                     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        export::piece(&r.project, r.sequence, &files, &to, (r.piece.a, r.piece.b), &mut gpu, &mut |_| {
-                            !w.cancel.load(Ordering::Acquire) && breathe(0.0, None)
-                        })
+                        export::piece(
+                            &r.project,
+                            r.sequence,
+                            &files,
+                            &to,
+                            (r.piece.a, r.piece.b),
+                            &mut gpu,
+                            &mut |_| !w.cancel.load(Ordering::Acquire) && breathe(0.0, None),
+                        )
                     }));
                     match done {
                         Ok(Ok(())) => {

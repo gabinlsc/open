@@ -34,6 +34,7 @@ impl Bench {
         let events = Events::default();
         for name in [
             "state:changed",
+            "backstage:changed",
             "play:tick",
             "import:progress",
             "export:changed",

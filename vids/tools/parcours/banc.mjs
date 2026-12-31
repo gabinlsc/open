@@ -173,6 +173,29 @@ export async function page(port, o = {}) {
     await p.click(".side >> text=Exporter la vidéo");
     await p.waitForSelector(".job.done, .job.failed", { timeout: 150000 });
   };
+  /** Ouvre un média du panneau Projet dans la source (mode Expert). */
+  p.source = async (nom) => {
+    await p.dblclick(`.media:has-text("${nom}")`);
+    await p.calme();
+  };
+  /** Choisit une ligne d'un menu. */
+  p.menu = async (menu, ligne) => {
+    await p.click(`.menubar >> text="${menu}"`);
+    await p.cliquer(`.menu .item:has(.label:text-is("${ligne}"))`);
+  };
+  /** Exporte depuis le mode Expert, sans passer par la fenêtre. */
+  p.sortir = async (fichier) => {
+    await p.touche("Control+m");
+    await p.reponse(fichier);
+    await p.click(".modal >> text=Ajouter à la file et exporter");
+    const finis = () => p.moteur("export_list").then((l) => l.some((j) => j.path === fichier && !["running", "waiting"].includes(j.state)));
+    const fin = Date.now() + 150000;
+    while (!(await finis())) {
+      if (Date.now() > fin) throw new Error(`export trop long : ${fichier}`);
+      await p.waitForTimeout(100);
+    }
+    await p.touche("Escape");
+  };
   p.fermerPage = () => contexte.close();
   return p;
 }
@@ -217,3 +240,18 @@ export function bips(fichier, seuil = 0.1) {
   return out;
 }
 export const proche = (a, b, ecart = 12) => a.every((x, i) => Math.abs(x - b[i]) <= ecart);
+
+/** Chaque image d'un film de 720 lignes fait avec rouge, vert et bleu : ['r', 12] pour la 12e image du rouge (0 à 149). */
+export function suite(fichier) {
+  const [w, l] = [1280, 1280 * 2 * 3];
+  const px = lire("ffmpeg", ["-v", "error", "-i", fichier, "-vf", "crop=1280:2:0:600,scale=out_range=pc:in_color_matrix=bt709", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+  const out = [];
+  for (let k = 0; k + l <= px.length; k += l) {
+    let x = 0;
+    while (x < w && !(px[k + x * 3] > 215 && px[k + x * 3 + 1] > 215 && px[k + x * 3 + 2] > 215)) x++;
+    const rgb = [0, 1, 2].map((i) => px[k + ((x + 640) % w) * 3 + i]);
+    const max = Math.max(...rgb);
+    out.push([max < 40 ? "n" : "rvb"[rgb.indexOf(max)], x === w ? null : (Math.round(x / 8) + 149) % 150]); // le carré part de 8
+  }
+  return out;
+}

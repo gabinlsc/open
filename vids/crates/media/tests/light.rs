@@ -57,8 +57,20 @@ fn every_frame_keeps_its_date_and_level() {
 fn hdr_stays_hdr_and_full_range_stays_full() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = (dir.path().join("a.mp4"), dir.path().join("b.mp4"));
-    let tags = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none", "-color_primaries", "bt2020",
-        "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc"];
+    let tags = [
+        "-c:v",
+        "libx265",
+        "-preset",
+        "ultrafast",
+        "-x265-params",
+        "log-level=none",
+        "-color_primaries",
+        "bt2020",
+        "-color_trc",
+        "arib-std-b67",
+        "-colorspace",
+        "bt2020nc",
+    ];
     film(&a, "color=0x808080:s=1920x1080:r=30:d=1,format=yuv420p10le", &tags);
     light(&a, &b, FrameRate::new(30, 1), Time::secs(1), false, &mut |_| true).unwrap();
     let f = VideoReader::open(&b, false).unwrap().frame_at(Time::ZERO, &mut |_, _| {}).unwrap();

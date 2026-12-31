@@ -7,7 +7,7 @@ import { SECOND, rateLabel } from "../time";
 import { Icon } from "./Icons";
 
 /** Nombre qu'on tape, avec son nom au-dessus. */
-export function Num({ label, value, min, max, unit = "", digits = 0, onChange }: { label: string; value: number; min: number; max: number; unit?: string; digits?: number; onChange: (v: number) => void }) {
+export function Num({ label, value, min, max, unit = "", digits = 0, off, onChange }: { label: string; value: number; min: number; max: number; unit?: string; digits?: number; off?: boolean; onChange: (v: number) => void }) {
   const shown = `${String(Number(value.toFixed(digits))).replace(".", comma())}${unit}`;
   const [text, setText] = useState<string | null>(null);
   return (
@@ -15,6 +15,7 @@ export function Num({ label, value, min, max, unit = "", digits = 0, onChange }:
       <span>{label}</span>
       <input
         inputMode="decimal"
+        disabled={off}
         value={text ?? shown}
         onFocus={(e) => (setText(shown), e.currentTarget.select())}
         onChange={(e) => setText(e.target.value)}
@@ -30,8 +31,8 @@ export function Num({ label, value, min, max, unit = "", digits = 0, onChange }:
 }
 
 /** Durée en secondes. */
-export const Secs = ({ label, value, max = 3600, onChange }: { label: string; value: number; max?: number; onChange: (t: number) => void }) => (
-  <Num label={label} value={value / SECOND} min={0} max={max} unit=" s" digits={2} onChange={(v) => onChange(Math.round(v * SECOND))} />
+export const Secs = ({ label, value, max = 3600, off, onChange }: { label: string; value: number; max?: number; off?: boolean; onChange: (t: number) => void }) => (
+  <Num label={label} value={value / SECOND} min={0} max={max} unit=" s" digits={2} off={off} onChange={(v) => onChange(Math.round(v * SECOND))} />
 );
 
 export function Pick<T extends string>({ label, value, options, onChange, className }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; className?: string }) {

@@ -6,7 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use openvids_core::plan::{Item, Layer, Picture, What};
-use openvids_core::{Clip, Content, Id, Media, Project, Sequence, Time, Track};
+use openvids_core::{Clip, Content, Id, Media, MediaKind, Project, Sequence, Time, Track};
 
 /// Longueur d'un morceau.
 const PIECE: Time = Time::secs(4);
@@ -163,7 +163,8 @@ pub fn pieces(p: &Project, id: Id) -> Vec<Piece> {
         let (mut heavy, mut layers) = (false, 0);
         for t in s.video.iter().filter(|t| s.visible(t)) {
             let list = around(t, a, b);
-            layers += usize::from(list.iter().any(|c| c.start < b && c.end() > a && !c.disabled));
+            // Un titre ou une photo par-dessus ne coûte presque rien ; deux vidéos à décoder, si.
+            layers += usize::from(list.iter().any(|c| c.start < b && c.end() > a && !c.disabled && films(p, c)));
             "piste".hash(&mut h);
             for c in list {
                 let (hash, big) = prints.clip(c, 0);
@@ -183,6 +184,14 @@ pub fn pieces(p: &Project, id: Id) -> Vec<Piece> {
             }
         }
         out.push(Piece { a, b, hash: h.finish(), heavy: heavy || layers > 1 });
+    }
+}
+
+fn films(p: &Project, c: &Clip) -> bool {
+    match &c.content {
+        Content::Media { media } => p.media(*media).is_some_and(|m| m.kind == MediaKind::Video),
+        Content::Sequence { .. } | Content::Angle { .. } => true,
+        _ => false,
     }
 }
 
@@ -216,20 +225,10 @@ mod tests {
         assert_eq!(a.len(), 5);
         assert_eq!((a[4].a, a[4].b), (Time::secs(16), Time::secs(18)));
         // Le son et les noms ne se voient pas.
-        let sound = Op::Set {
-            target: Target::Clip { id: 12 },
-            path: "sound.gain".into(),
-            t: Time::ZERO,
-            v: -6.0,
-        };
+        let sound = Op::Set { target: Target::Clip { id: 12 }, path: "sound.gain".into(), t: Time::ZERO, v: -6.0 };
         apply(&mut p, sound).unwrap();
         assert_eq!(pieces(&p, p.active), a);
-        let look = Op::Set {
-            target: Target::Clip { id: 12 },
-            path: "look.scale".into(),
-            t: Time::ZERO,
-            v: 50.0,
-        };
+        let look = Op::Set { target: Target::Clip { id: 12 }, path: "look.scale".into(), t: Time::ZERO, v: 50.0 };
         apply(&mut p, look).unwrap();
         let b = pieces(&p, p.active);
         let same: Vec<bool> = a.iter().zip(&b).map(|(a, b)| a == b).collect();

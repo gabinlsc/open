@@ -45,7 +45,11 @@ impl Lane {
     }
     /// La prochaine à décoder. Réserve pleine : seulement ce qui presse, rien d'avance.
     fn next(&self, full: bool) -> Option<Time> {
-        self.wants.iter().take(if full { 2 } else { usize::MAX }).copied().find(|&t| self.at(t).is_none() && !self.bad.contains(&t))
+        self.wants
+            .iter()
+            .take(if full { 2 } else { usize::MAX })
+            .copied()
+            .find(|&t| self.at(t).is_none() && !self.bad.contains(&t))
     }
 }
 

@@ -9,7 +9,7 @@ import type { EffectSpec } from "../gen/EffectSpec";
 import type { Param } from "../gen/Param";
 import { decimal, t } from "../i18n";
 import { live } from "../live";
-import { animated, fromKeyTime, keyTime, valueAt } from "../model";
+import { clipsOf, animated, fromKeyTime, keyTime, valueAt } from "../model";
 import { head, onHead } from "../playhead";
 import { current, sequence, useStore } from "../store";
 import { snapFrame, timecode } from "../time";
@@ -27,6 +27,7 @@ const NAMES: Record<string, string> = {
   "look.cropRight": "Recadrage droite",
   "look.cropTop": "Recadrage haut",
   "look.cropBottom": "Recadrage bas",
+  speed: "Vitesse",
   "sound.gain": "Volume",
   "sound.pan": "Gauche et droite",
   x: "Position X",
@@ -117,7 +118,28 @@ function Graph({ clip: c, path, param }: { clip: Clip; path: string; param: Para
     return [snapFrame(fromKeyTime(c, Math.max(a, Math.min(b, time))), seq.rate), lo + (1 - (e.clientY - r.top) / r.height) * (hi - lo)];
   };
   const key = param.keys.find((k) => k.t === chosen) ?? param.keys.find((k) => Math.abs(k.t - (chosen ?? -1)) < 1000);
-  const edit = useStore.getState().edit;
+  /** La vitesse variable se règle d'un bloc : toute la courbe part à chaque changement. */
+  const real = (op: Op): Op => {
+    if (path !== "speed" || !("path" in op)) return op;
+    let keys = c.speed.ramp;
+    // Le son lié change de vitesse avec l'image.
+    const both = clipsOf(seq).filter((x) => x.id === c.id || (c.link !== null && x.link === c.link)).map((x) => x.id);
+    const drop = (time: number) => (keys = keys.filter((k) => Math.abs(k.t - keyTime(c, time)) > 1000));
+    if (op.op === "set_key") {
+      const old = keys.find((k) => Math.abs(k.t - keyTime(c, op.t)) <= 1000);
+      drop(op.t);
+      keys = [...keys, { t: keyTime(c, op.t), v: op.v / 100, ease: op.ease ?? old?.ease ?? "smooth" }];
+    } else if (op.op === "move_key") {
+      const old = keys.find((k) => Math.abs(k.t - keyTime(c, op.from)) <= 1000);
+      drop(op.from);
+      drop(op.to);
+      keys = [...keys, { t: keyTime(c, op.to), v: Math.max(1, op.v) / 100, ease: old?.ease ?? "smooth" }];
+    } else if (op.op === "remove_key") drop(op.t);
+    // Plus de clé : la vitesse redevient normale.
+    if (!keys.length) return { op: "speed", ids: both, num: 1, den: 1, reversed: c.speed.reversed, ripple: true };
+    return { op: "ramp", ids: both, keys: [...keys].sort((x, y) => x.t - y.t) };
+  };
+  const edit = (op: Op) => useStore.getState().edit(real(op));
   const ease = (e: Ease) => key && void edit({ op: "set_key", target, path, t: fromKeyTime(c, key.t), v: key.v, ease: e });
   const kind = key ? (typeof key.ease === "object" ? "bezier" : key.ease) : null;
   const next = key ? param.keys[param.keys.indexOf(key) + 1] : undefined;
@@ -179,7 +201,7 @@ function Graph({ clip: c, path, param }: { clip: Clip; path: string; param: Para
               const [time, v] = at(e);
               h.op = { op: "move_key", target, path, from: h.from, to: time, v: Math.round((e.shiftKey ? k.v : v) * 10) / 10 };
               const op = h.op;
-              void live.push(async () => useStore.getState().set({ ghost: await api.preview(op) }));
+              void live.push(async () => useStore.getState().set({ ghost: await api.preview(real(op)) }));
             }}
             onPointerUp={() => {
               const h = held.current;

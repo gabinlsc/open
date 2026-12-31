@@ -3,8 +3,10 @@ import { openSource, pickFiles, runAction } from "../actions";
 import { startCargo } from "../cargo";
 import { Tiny } from "../components/Bits";
 import { Icon } from "../components/Icons";
+import type { LightState } from "../gen/LightState";
 import type { Media } from "../gen/Media";
-import { comma, t } from "../i18n";
+import { comma, t, tm } from "../i18n";
+import { lengthOf } from "../model";
 import { project, useStore } from "../store";
 import { clock, rateLabel, SECOND } from "../time";
 import { Frame } from "./Simple";
@@ -15,6 +17,7 @@ export function ProjectPanel() {
   const picked = useStore((s) => s.picked);
   const missing = useStore((s) => s.snapshot?.missing);
   const list = useStore((s) => s.status?.prefs.ui.mediaList === true);
+  const lights = useStore((s) => s.backstage.lights);
   const [find, setFind] = useState("");
   const [bin, setBin] = useState<number | null>(null);
   const inside = p?.bins.some((b) => b.id === bin) ? bin : null;
@@ -61,6 +64,7 @@ export function ProjectPanel() {
         >
           <span className="media-image">{m.video ? <Frame media={m.id} at={m.markIn ?? Math.min(m.duration / 4, 2 * SECOND)} /> : <Icon name="music" size={list ? 16 : 26} />}</span>
           <span className="media-name">{m.name}</span>
+          <Light state={lights.find((l) => l[0] === m.id)?.[1]} />
           <small className="nums">{list ? detail(m) : m.kind === "image" ? t("Image") : clock(m.duration + SECOND / 2)}</small>
         </button>
       </li>
@@ -105,6 +109,32 @@ export function ProjectPanel() {
             ))}
           </ul>
         )}
+        {inside === null && p.sequences.length > 1 && (
+          <ul className="bins" aria-label={t("Séquences")}>
+            {p.sequences
+              .filter((q) => !find || q.name.toLowerCase().includes(find.trim().toLowerCase()))
+              .map((q) => (
+                <li key={q.id}>
+                  <button
+                    className={q.id === p.active ? "row-main on" : "row-main"}
+                    onPointerDown={(e) => {
+                      set({ focus: "project" });
+                      if (q.id !== p.active) startCargo(e, () => ({ kind: "media", ids: [], sequence: q.id, label: tm(q.name) }));
+                    }}
+                    onDoubleClick={() => void edit({ op: "open_sequence", id: q.id })}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      set({ context: { x: e.clientX, y: e.clientY, on: "sequence", id: q.id } });
+                    }}
+                  >
+                    <Icon name={q.multicam ? "grid" : "film"} size={18} />
+                    <span>{tm(q.name)}</span>
+                    <small className="nums">{clock(lengthOf(q) + SECOND / 2)}</small>
+                  </button>
+                </li>
+              ))}
+          </ul>
+        )}
         {shown.length > 0 ? (
           <ul className={list ? "media-list" : "media-grid"}>{shown.map(item)}</ul>
         ) : (
@@ -116,4 +146,11 @@ export function ProjectPanel() {
       </div>
     </div>
   );
+}
+
+/** Où en est la copie légère d'un média. */
+function Light({ state }: { state: LightState | undefined }) {
+  if (!state || state.state === "failed") return null;
+  const label = state.state === "ready" ? t("Copie légère prête") : state.state === "making" ? `${t("Copie légère")} ${Math.round(state.done * 100)} %` : t("Copie légère en attente");
+  return <i className={`light ${state.state}`} title={label} aria-label={label} style={state.state === "making" ? { "--done": `${state.done * 360}deg` } as React.CSSProperties : undefined} />;
 }

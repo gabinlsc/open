@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ApiError } from "./gen/ApiError";
 import type { AppStatus } from "./gen/AppStatus";
+import type { Backstage } from "./gen/Backstage";
 import type { CanvasEvent } from "./gen/CanvasEvent";
 import type { CanvasRect } from "./gen/CanvasRect";
 import type { Catalog } from "./gen/Catalog";
@@ -22,7 +23,7 @@ import type { ThemeChoice } from "./gen/ThemeChoice";
 import type { Tick } from "./gen/Tick";
 import type { Which } from "./gen/Which";
 
-export type { AppStatus, CanvasEvent, Catalog, ExportSettings, JobDto, Op, Overlay, RecentDto, RecoveryDto, ResolvedTheme, Snapshot, ThemeChoice, Tick, Which };
+export type { AppStatus, Backstage, CanvasEvent, Catalog, ExportSettings, JobDto, Op, Overlay, RecentDto, RecoveryDto, ResolvedTheme, Snapshot, ThemeChoice, Tick, Which };
 
 export class CommandError extends Error {
   constructor(
@@ -68,6 +69,14 @@ export const api = {
   wave: (id: number) => call<ArrayBuffer>("media_wave", { id }),
   thumbs: (id: number, times: number[], height: number) => call<ArrayBuffer>("media_thumbs", { id, times, height }),
 
+  align: (ids: number[]) => call<(number | null)[]>("media_align", { ids }),
+  backstage: () => call<Backstage>("backstage"),
+  light: (ids: number[]) => call<void>("light_make", { ids }),
+  render: (a: number, b: number, all: boolean) => call<number>("render_start", { a, b, all }),
+  renderStop: () => call<void>("render_stop"),
+  cacheSize: () => call<number>("cache_size"),
+  cacheClear: () => call<void>("cache_clear"),
+
   apply: (op: Op) => call<Done>("edit_apply", { op }),
   preview: (op: Op, quiet = false) => call<Sequence | null>("edit_preview", { op, quiet }),
   cancel: () => call<void>("edit_cancel"),
@@ -106,6 +115,7 @@ export const events = {
   tick: on<Tick>("play:tick"),
   importing: on<{ done: number; total: number }>("import:progress"),
   exports: on<JobDto[]>("export:changed"),
+  backstage: on<Backstage>("backstage:changed"),
   gpuError: on<string>("gpu:error"),
   dropped: on<string[]>("files:dropped"),
   canvas: on<CanvasEvent>("canvas:event"),

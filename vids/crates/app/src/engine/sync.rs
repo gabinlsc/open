@@ -84,7 +84,10 @@ pub fn align(takes: &[(&Path, Time)], go: &dyn Fn(f64) -> bool) -> Result<Vec<Op
         let (from, to) = (0.max(-lag), (b.onsets.len() as i64).min(a.onsets.len() as i64 - lag));
         let window = SAMPLE * i64::from(ONSETS) / FINE;
         let busy = |k: i64| -> f32 { b.onsets.get(k as usize..(k + window) as usize).map_or(0.0, |w| w.iter().sum()) };
-        let at = (from..(to - window).max(from + 1)).step_by(25).max_by(|x, y| busy(*x).total_cmp(&busy(*y))).unwrap_or(from);
+        let at = (from..(to - window).max(from + 1))
+            .step_by(25)
+            .max_by(|x, y| busy(*x).total_cmp(&busy(*y)))
+            .unwrap_or(from);
         let k = FINE / i64::from(ONSETS);
         let coarse = lag * k;
         let x = extract(&mut a.reader, coarse + at * k - REACH, SAMPLE + REACH * 2)?;

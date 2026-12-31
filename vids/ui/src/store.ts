@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, CommandError, type AppStatus, type Catalog, type JobDto, type Op, type Snapshot, type ThemeChoice } from "./api";
+import { api, CommandError, type AppStatus, type Backstage, type Catalog, type JobDto, type Op, type Snapshot, type ThemeChoice } from "./api";
 import type { Copied } from "./gen/Copied";
 import type { Done } from "./gen/Done";
 import type { HandleTool } from "./gen/HandleTool";
@@ -29,6 +29,7 @@ export type Dialog =
   | { kind: "marker"; id: number }
   | { kind: "pasteLook" }
   | { kind: "multicam"; ids: number[] }
+  | { kind: "cache" }
   | { kind: "silences" }
   | { kind: "scenes" }
   | { kind: "record" }
@@ -45,14 +46,14 @@ export interface ContextAt {
   x: number;
   y: number;
   /** Ce sur quoi on a cliqué. */
-  on: "clip" | "gap" | "track" | "media" | "monitor" | "ruler" | "bin";
+  on: "clip" | "gap" | "track" | "media" | "monitor" | "ruler" | "bin" | "sequence";
   id?: number;
   t?: number;
 }
 
 /** Quelque chose que l'on transporte à la souris d'un panneau vers la timeline. */
 export type Cargo =
-  | { kind: "media"; ids: number[]; label: string; video?: boolean; audio?: boolean }
+  | { kind: "media"; ids: number[]; sequence?: number; label: string; video?: boolean; audio?: boolean }
   | { kind: "effect"; id: string; label: string }
   | { kind: "transition"; id: string; label: string; sound: boolean };
 
@@ -99,6 +100,10 @@ export interface UiState {
   /** Augmente quand il faut écrire dans le titre choisi. */
   editText: number;
   loop: boolean;
+  /** Toutes les caméras côte à côte dans le moniteur. */
+  cameras: boolean;
+  /** Copies légères et morceaux rendus. */
+  backstage: Backstage;
   /** Repères de cadrage sur l'image. */
   guides: boolean;
   quality: number;
@@ -115,6 +120,7 @@ export interface UiState {
   setExpert(on: boolean): void;
   setLang(l: Lang): void;
   setHardware(on: boolean): void;
+  setLights(on: boolean): void;
   /** Mémorise un réglage de l'interface. */
   keep(key: string, value: unknown): void;
 }
@@ -158,6 +164,8 @@ export const useStore = create<UiState>()((set, get) => ({
   mask: null,
   editText: 0,
   loop: false,
+  cameras: false,
+  backstage: { lights: [], pieces: [], renders: null },
   guides: false,
   quality: 1,
   covered: false,
@@ -244,6 +252,12 @@ export const useStore = create<UiState>()((set, get) => ({
     const status = get().status;
     if (status) set({ status: { ...status, prefs: { ...status.prefs, hardware } } });
     void api.prefs({ hardware }).catch(() => undefined);
+  },
+
+  setLights(proxies) {
+    const status = get().status;
+    if (status) set({ status: { ...status, prefs: { ...status.prefs, proxies } } });
+    void api.prefs({ proxies }).catch(() => undefined);
   },
 
   keep(key, value) {

@@ -111,6 +111,20 @@ fn cut(text: &str, shown: Shown) -> usize {
     }
 }
 
+/// La famille et la graisse qui existent vraiment. Sans cela, une graisse absente (800 entre 700 et 900) ou une police
+/// désinstallée ferait changer le titre de famille.
+fn face(fs: &FontSystem, t: &Title) -> (String, Weight) {
+    let nearest = |name: &str| {
+        let want = i32::from(t.weight);
+        fs.db()
+            .faces()
+            .filter(|f| f.families.iter().any(|(n, _)| n == name))
+            .min_by_key(|f| (i32::from(f.weight.0) - want).abs() * 2 - i32::from(f.weight.0 as i32 > want))
+            .map(|f| (name.to_owned(), f.weight))
+    };
+    nearest(&t.font).or_else(|| nearest(DEFAULT_FONT)).unwrap_or((DEFAULT_FONT.into(), Weight::NORMAL))
+}
+
 const SIDE_MAX: f32 = 8192.0;
 
 /// Dessine `t` pour un cadre de `width × height`.
@@ -124,10 +138,10 @@ pub fn draw(t: &Title, width: f32, height: f32, shown: Shown) -> Option<TextImag
     let (fs, cache) = &mut *guard;
     let mut buffer = Buffer::new(fs, Metrics::new(size, size * (t.line_height as f32).clamp(0.5, 4.0)));
     buffer.set_size(fs, Some(wide), None);
-    let family = if t.font.is_empty() { DEFAULT_FONT } else { &t.font };
+    let (family, weight) = face(fs, t);
     let attrs = Attrs::new()
-        .family(Family::Name(family))
-        .weight(Weight(t.weight.clamp(1, 1000)))
+        .family(Family::Name(&family))
+        .weight(weight)
         .style(if t.italic { Style::Italic } else { Style::Normal })
         .letter_spacing(t.tracking as f32 / 1000.0);
     buffer.set_text(fs, &t.text, &attrs, Shaping::Advanced);
@@ -314,6 +328,16 @@ mod tests {
         assert_eq!(color("#fff"), Some([1.0; 4]));
         assert_eq!(color("#ff000080").unwrap()[3], 128.0 / 255.0);
         assert!(color("").is_none() && color("rouge").is_none() && color("#éé").is_none());
+    }
+
+    #[test]
+    fn a_missing_weight_or_font_stays_in_the_family() {
+        let of = |font: &str, weight| {
+            let t = Title { font: font.into(), weight, ..title("Vacances") };
+            draw(&t, 1920.0, 1080.0, Shown::All).unwrap().rgba
+        };
+        assert!(of("", 800) == of("", 900) && of("", 850) == of("", 900) && of("", 640) == of("", 600));
+        assert!(of("Police inconnue", 700) == of("", 700) && of("", 700) != of("", 900));
     }
 
     #[test]

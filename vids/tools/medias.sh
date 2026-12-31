@@ -27,6 +27,15 @@ a musique.wav f -f lavfi -i "aevalsrc='0.22*sin(2*PI*220*t)*(0.6+0.4*sin(2*PI*2*
 a voix.m4a f -f lavfi -i "aevalsrc='0.35*sin(2*PI*180*t)*(0.5+0.5*sin(2*PI*5*t))*between(mod(t,4),1,3)+0.01*(random(0)-0.5)':s=48000:d=12" -c:a aac &
 a photo.png f -f lavfi -i "gradients=s=1600x1200:c0=0xFFB03A:c1=0x5E2370:x0=0:y0=0:x1=1600:y1=1200:d=1:speed=0.00001" -frames:v 1 &
 a fondvert.mp4 f -f lavfi -i "color=0x00B140:s=1280x720:r=30:d=4[b];color=0xE8B090:s=300x360:r=30:d=4[w];[b][w]overlay=x='420+n':y=180" "${H264[@]}" &
+# Deux caméras sur la même scène : B démarre 1,4 s après A. Le son commun est une suite de coups irréguliers.
+SCENE='0.5*sin(2*PI*700*t)*(between(t,0.3,0.42)+between(t,1.1,1.2)+between(t,1.75,1.8)+between(t,2.6,2.78)+between(t,3.05,3.1)+between(t,4.2,4.33)+between(t,4.61,4.7)+between(t,5.5,5.52)+between(t,6.1,6.3)+between(t,7.35,7.4)+between(t,7.6,7.75)+between(t,8.9,9))'
+cam() { # nom couleur début durée souffle
+  a "$1" f -f lavfi -i "color=$2:s=640x360:r=30:d=$4" -f lavfi -i "aevalsrc='$SCENE+$5*(random(0)-0.5)':s=48000:d=10" -filter_complex "[1:a]atrim=$3:$(echo "$3+$4" | bc),asetpts=PTS-STARTPTS[a]" -map 0:v -map "[a]" "${H264[@]}" "${AAC[@]}"
+}
+cam camera-a.mp4 0xC03030 0 10 0.02 &
+cam camera-b.mp4 0x30A050 1.4 8 0.1 &
+# Une 4K à 60 images par seconde : trop lourde pour être lue telle quelle partout.
+a lourd.mp4 f -f lavfi -i "color=0x3050C0:s=3840x2160:r=60:d=3" "${H264[@]}" &
 wait
 [ -s casse.mp4 ] || head -c 40000 rouge.mp4 | tail -c 30000 > casse.mp4
 ls -la

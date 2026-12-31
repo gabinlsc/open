@@ -10,10 +10,19 @@ function Attendre {
   }
   throw "Microsoft Defender ne démarre pas."
 }
-Attendre
-foreach ($p in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $p }
-Set-MpPreference -DisableArchiveScanning $false -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples -DisableBlockAtFirstSeen $false; Attendre
-Set-MpPreference -CloudBlockLevel HighPlus -CloudExtendedTimeout 50 -PUAProtection Enabled; Attendre
+# Le service redémarre parfois tout seul au milieu des réglages : on les reprend alors depuis le début.
+for ($essai = 1; ; $essai++) {
+  try {
+    Attendre
+    foreach ($p in (Get-MpPreference -ErrorAction Stop).ExclusionPath) { Remove-MpPreference -ExclusionPath $p -ErrorAction Stop }
+    Set-MpPreference -DisableArchiveScanning $false -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples -DisableBlockAtFirstSeen $false -ErrorAction Stop; Attendre
+    Set-MpPreference -CloudBlockLevel HighPlus -CloudExtendedTimeout 50 -PUAProtection Enabled -ErrorAction Stop; Attendre
+    break
+  } catch {
+    if ($essai -ge 6) { throw }
+    Write-Host "Defender pas encore prêt : $_"; Start-Sleep 10
+  }
+}
 & $mp -SignatureUpdate | Select-Object -Last 1; Attendre
 Get-MpComputerStatus | Format-List AntivirusSignatureVersion, AMEngineVersion, AMRunningMode
 

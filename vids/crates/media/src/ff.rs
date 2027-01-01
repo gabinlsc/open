@@ -32,6 +32,7 @@ pub fn versions() -> String {
 }
 
 pub(crate) const EAGAIN: c_int = -libc::EAGAIN;
+pub(crate) const ENOMEM: c_int = -libc::ENOMEM;
 
 pub(crate) fn err(code: c_int) -> MediaError {
     if code == -libc::ENOSPC {

@@ -403,3 +403,14 @@ fn the_view_and_its_handles() {
     close(s.at(200, 206), [200, 100, 50], 1);
     assert!(c.gpu.held() > 0);
 }
+
+#[test]
+fn a_restarted_card_is_told_apart_from_a_refusal() {
+    let (mut c, p) = (compositor(), project(vec![clip(1, 1)]));
+    let picture = picture(&p, p.active, Time::ZERO).unwrap();
+    let bank = Bank(vec![plain([200, 30, 30])]);
+    assert!(c.picture(&picture, 320, 180, &bank).is_ok() && !c.lost());
+    c.lose();
+    assert_eq!(c.picture(&picture, 320, 180, &bank).err(), Some(GpuError::Lost));
+    assert!(compositor().picture(&picture, 320, 180, &bank).is_ok());
+}

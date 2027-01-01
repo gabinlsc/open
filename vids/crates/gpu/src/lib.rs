@@ -22,6 +22,9 @@ pub use source::{Images, Motion, Pixels, Source};
 pub enum GpuError {
     #[error("aucune carte graphique compatible n'a été trouvée : {0}")]
     NoAdapter(String),
+    /// Pilote mis à jour, mise en veille, carte bloquée : Windows l'a redémarrée. Tout est à rouvrir.
+    #[error("la carte graphique a redémarré")]
+    Lost,
     #[error("la carte graphique a refusé une opération : {0}")]
     Device(String),
     #[error("impossible d'afficher l'image : {0}")]

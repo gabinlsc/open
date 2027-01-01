@@ -430,7 +430,10 @@ impl Worker {
                             w.lock().add(r.piece.hash);
                         }
                         // Disque plein, carte perdue : inutile d'insister sur les suivants.
-                        _ => w.stop_renders(),
+                        _ => {
+                            gpu = None;
+                            w.stop_renders();
+                        }
                     }
                 }
             }

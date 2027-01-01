@@ -9,6 +9,7 @@ mod light;
 mod motion;
 mod pictures;
 mod probe;
+mod reserve;
 mod scenes;
 mod small;
 mod still;

@@ -122,6 +122,22 @@ fn an_edl_keeps_the_first_picture_track_and_the_sounds() {
 }
 
 #[test]
+fn an_edl_never_asks_for_a_frame_before_the_first() {
+    let mut m = sample();
+    m.video[0].cuts[1].source_in = at(4);
+    let text = write(&m, Kind::Edl);
+    assert!(!text.contains(" -00:"), "{text}");
+    assert!(text.contains("D    014"), "{text}");
+    // Les deux pistes de son et d'image : un seul fondu touché.
+    assert_eq!(shortened(&m), 1);
+    assert_eq!(shortened(&sample()), 0);
+    // Les mêmes images aux mêmes instants, même si la coupe a glissé dans le fondu.
+    let back = read(&text, Kind::Edl, R).unwrap();
+    let (a, b) = (&m.video[0].cuts[1], &back.video[0].cuts[1]);
+    assert_eq!((a.start - a.source_in, a.end()), (b.start - b.source_in, b.end()));
+}
+
+#[test]
 fn other_people_s_files_are_understood() {
     // Un EDL d'un autre logiciel : image et son ensemble, sans chemin, à 25 images par seconde.
     let edl = "TITLE: Bout à bout\nFCM: NON-DROP FRAME\n\n001  A001C003 B     C        10:00:01:00 10:00:03:00 01:00:00:00 01:00:02:00\n* FROM CLIP NAME: A001C003.MOV\n002  A001C004 V     C        10:05:00:00 10:05:01:12 01:00:02:00 01:00:03:12\n";

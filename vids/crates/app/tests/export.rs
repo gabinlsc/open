@@ -194,6 +194,24 @@ fn another_shape_another_rate_and_a_part_only() {
 }
 
 #[test]
+fn a_card_that_restarts_does_not_spoil_the_film() {
+    let dir = tempfile::tempdir().unwrap();
+    let rate = FrameRate::new(25, 1);
+    let (from, to) = (dir.path().join("a.mp4"), dir.path().join("b.mov"));
+    film(&from, rate, 50, 0);
+    let mut p = Project::default();
+    let id = import(&mut p, &from);
+    place(&mut p, id, None, None);
+    let p = Arc::new(p);
+    let card = openvids_gpu::Compositor::headless().unwrap();
+    card.lose();
+    assert!(card.lost());
+    let all = (Time::ZERO, rate.time_of(50));
+    piece(&p, p.active, &files(&p, &|_| None), &Steady::default(), &to, all, &mut Some(card), &mut |_| true).unwrap();
+    assert_eq!(numbers(&to, rate, 50), (0..50).collect::<Vec<_>>());
+}
+
+#[test]
 fn exports_that_cannot_work_say_why() {
     let dir = tempfile::tempdir().unwrap();
     let rate = FrameRate::new(25, 1);

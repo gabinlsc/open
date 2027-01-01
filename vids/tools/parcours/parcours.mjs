@@ -254,6 +254,33 @@ const parcours = {
     c.egal("source jamais écrasée", statSync(media("vert.mp4")).size, avant);
   },
 
+  /** Le pilote se met à jour, l'ordinateur sort de veille : la carte graphique redémarre pendant qu'on monte. */
+  async carte(p, c) {
+    await p.deposer("rouge.mp4", "vert.mp4");
+    const redemarre = () => p.evaluate(() => fetch("/@carte", { method: "POST", body: "{}" }));
+    const revient = async (voulu) => {
+      const fin = Date.now() + 8000;
+      for (;;) {
+        const vu = await p.pixel(0.5, 0.1).catch(() => null);
+        if (vu && proche(vu, voulu, 6)) return true;
+        if (Date.now() > fin) return false;
+        await p.waitForTimeout(100);
+      }
+    };
+    await p.aller_a(1);
+    c.vrai("image de départ", await revient(ROUGE));
+    await redemarre();
+    await p.waitForTimeout(600);
+    c.vrai("à l'arrêt, l'image revient", await revient(ROUGE));
+    await p.touche("Space");
+    await redemarre();
+    await p.waitForTimeout(1500);
+    await p.touche("Space");
+    await p.aller_a(secs((await p.seq()).video[0].clips[1].start) + 1);
+    c.vrai("en lecture aussi", await revient(VERT));
+    c.egal("aucun message qui reste", await p.isVisible(".banner"), false);
+  },
+
   /** Téléphone tenu debout, cadence variable ; image fixe ; mkv ; webm. */
   async formats(p, c, dossier) {
     await p.deposer("telephone.mov", "ecran.mkv", "web.webm", "photo.png");
@@ -1072,7 +1099,10 @@ const parcours = {
       await p.menu("Fichier", "Ouvrir le montage d'un autre logiciel…");
       for (let i = 0; i < 80 && (await p.etat()).project.sequences.length === n; i++) await p.waitForTimeout(100);
       const q = await p.seq();
-      c.egal(`${nom} : le même montage revient`, plan(q), voulu);
+      // Le vert commence à sa première image : dans une EDL, son fondu part donc de la coupe, et il est plus court.
+      const debuts = (x) => x.map(([a, d, dans, k]) => [Math.round((a - dans / k) * 20) / 20, Math.round((a + d) * 20) / 20, k]);
+      if (ext === "edl") c.egal(`${nom} : les mêmes images aux mêmes instants`, debuts(plan(q)), debuts(voulu));
+      else c.egal(`${nom} : le même montage revient`, plan(q), voulu);
       c.egal(`${nom} : aucun fichier perdu`, (await p.etat()).missing.length, 0);
       const film = path.join(dossier, `${ext}.mp4`);
       await p.sortir(film);

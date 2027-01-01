@@ -148,7 +148,7 @@ export const events = {
   task: on<Task | null>("task:changed"),
   touched: on<number[]>("media:touched"),
   backstage: on<Backstage>("backstage:changed"),
-  gpuError: on<string>("gpu:error"),
+  gpuError: on<string | null>("gpu:error"),
   dropped: on<string[]>("files:dropped"),
   canvas: on<CanvasEvent>("canvas:event"),
   pick: on<{ u: number; v: number }>("canvas:pick"),

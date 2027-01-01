@@ -689,11 +689,14 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
 .media-list .media { grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 6px; }
 .media-list .media-image { border-radius: 4px; }
 
-.mixer { display: flex; min-width: 0; min-height: 0; overflow: auto; }
+.mixer { container: mixer / inline-size; display: flex; min-width: 0; min-height: 0; overflow: auto; }
 .mixer > .panel-pad { flex: none; width: 270px; overflow-y: auto; border-left: 1px solid var(--line); }
 .channels { display: flex; flex: 1; gap: 2px; padding: 6px; min-height: 190px; }
 .channel { flex: none; width: 74px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 5px 4px; border-radius: 9px; background: var(--soft); }
 .channel.master { background: var(--accent-pale); }
+/* La sortie reste à l'écran, quel que soit le nombre de pistes. */
+.outs { position: sticky; right: 0; flex: none; display: flex; gap: inherit; background: var(--surface); box-shadow: -6px 0 0 var(--surface); }
+@container mixer (max-width: 290px) { .outs { display: contents; } .channel.master { position: sticky; right: 0; box-shadow: -6px 0 0 var(--surface); } }
 .channel strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .channel .row { gap: 2px; }
 .channel .btn { padding: 0 6px; font-size: 12px; min-height: 24px; }

@@ -90,6 +90,13 @@ impl Bench {
         self.events.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default()
     }
 
+    /// La carte graphique redémarre, comme après une mise à jour du pilote.
+    pub fn lose_card(&self) {
+        if let Some(c) = self.shared.canvas.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = c.tx.send(super::render::RenderMsg::Lose);
+        }
+    }
+
     /// Nombre d'images dessinées, et si la dernière est complète (rien en cours de décodage).
     pub fn drawn(&self) -> (u64, bool) {
         use std::sync::atomic::Ordering::Relaxed;

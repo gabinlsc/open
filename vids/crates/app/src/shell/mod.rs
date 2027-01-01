@@ -64,8 +64,8 @@ impl AppShared {
         self.studio.redraw();
     }
 
-    pub fn set_gpu_error(&self, message: String) {
-        *self.gpu_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(message.clone());
+    pub fn set_gpu_error(&self, message: Option<String>) {
+        *self.gpu_error.lock().unwrap_or_else(|e| e.into_inner()) = message.clone();
         let _ = self.app.emit("gpu:error", message);
     }
 
@@ -197,7 +197,7 @@ fn setup(app: &mut tauri::App<Runtime>) -> Result<(), Box<dyn std::error::Error>
             *render.lock().unwrap_or_else(|e| e.into_inner()) = Some(canvas.tx.clone());
             *shared.canvas.lock().unwrap_or_else(|e| e.into_inner()) = Some(canvas);
         }
-        Err(message) => shared.set_gpu_error(message),
+        Err(message) => shared.set_gpu_error(Some(message)),
     }
     // « Ouvrir avec OpenVids », ou des vidéos glissées sur l'icône.
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.is_file()).collect();

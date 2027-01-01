@@ -134,9 +134,13 @@ impl Compositor {
                     .device
                     .poll(wgpu::PollType::wait_indefinitely())
                     .map_err(|e| GpuError::Readback(e.to_string()))?;
+                if p.state.load(Ordering::Acquire) == 0 && self.gpu.lost() {
+                    return Err(GpuError::Lost);
+                }
             }
             if p.state.load(Ordering::Acquire) != 1 {
-                return Err(GpuError::Readback(self.gpu.take_error().unwrap_or_else(|| "mémoire indisponible".into())));
+                self.gpu.outcome()?;
+                return Err(GpuError::Readback("mémoire indisponible".into()));
             }
             let mut out = Vec::with_capacity(p.row as usize * p.height as usize);
             {
@@ -151,10 +155,7 @@ impl Compositor {
             }
             each(i, out, p.row as usize);
         }
-        match self.gpu.take_error() {
-            Some(e) => Err(GpuError::Device(e)),
-            None => Ok(()),
-        }
+        self.gpu.outcome()
     }
 
     pub fn finish_planes(&mut self, r: Reading) -> Result<PlanesData, GpuError> {

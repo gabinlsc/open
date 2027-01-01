@@ -7,7 +7,7 @@ mod model;
 mod otio;
 mod url;
 
-pub use edl::time_of;
+pub use edl::{shortened, time_of};
 pub use model::{Cut, File, Lane, Left, Mark, Montage};
 
 use thiserror::Error;

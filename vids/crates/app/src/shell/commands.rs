@@ -1,7 +1,6 @@
 //! Commandes appelées par l'interface. Tout ce qui est long part sur un fil à part : l'interface ne se fige jamais.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 

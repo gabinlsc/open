@@ -89,6 +89,9 @@ fn serve(bench: &Bench, dir: &Path, mut s: TcpStream) -> std::io::Result<()> {
             }
         } else if path == "/@mouse" {
             answer(&mut s, 200, "text/plain", mouse(bench, &json()).as_bytes())?;
+        } else if path == "/@carte" {
+            bench.lose_card();
+            answer(&mut s, 200, "text/plain", b"")?;
         } else if path == "/@poll" {
             let events = bench.poll();
             let events: Vec<String> = events.iter().map(|(n, p)| format!("[{n:?},{p}]")).collect();

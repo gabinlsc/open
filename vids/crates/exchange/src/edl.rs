@@ -37,6 +37,33 @@ fn reel(name: &str) -> String {
     if clean.is_empty() { "AX".into() } else { clean.to_ascii_uppercase() }
 }
 
+/// Le fondu à l'entrée du clip `i` : sa durée, et ce qui en tombe avant la coupe. Un clip pris dès sa première image
+/// n'a rien à montrer avant : le fondu commence alors plus tard, un code temporel négatif n'existe pas.
+fn fade(lane: &Lane, i: usize, r: FrameRate) -> Option<(Time, Time)> {
+    let c = lane.cuts.get(i)?;
+    let before = i.checked_sub(1).and_then(|i| lane.cuts.get(i)).filter(|p| p.end() == c.start && !p.off);
+    let d = r.snap(before.and_then(|p| p.fade_out).or(c.fade_in)?);
+    if before.is_none() {
+        return Some((d, Time::ZERO));
+    }
+    let half = r.snap(Time(d.0 / 2));
+    let spare = if c.frozen { half } else { c.source_in.scale(c.speed.1.max(1), c.speed.0.max(1)).max(Time::ZERO) };
+    let early = half.min(r.time_of(r.frame_at(spare)));
+    Some((d - half + early, early))
+}
+
+/// Combien de fondus seront plus courts que dans le montage.
+pub fn shortened(m: &Montage) -> usize {
+    let lanes = m.video.iter().take(1).chain(m.audio.iter().take(4));
+    let short = |l: &Lane| {
+        let whole = |i: usize| l.cuts.get(i).and_then(|c| l.cuts.get(i.checked_sub(1)?)?.fade_out.or(c.fade_in));
+        (0..l.cuts.len())
+            .filter(|&i| fade(l, i, m.rate).zip(whole(i)).is_some_and(|((d, _), w)| d < m.rate.snap(w)))
+            .count()
+    };
+    lanes.map(short).sum()
+}
+
 pub fn write(m: &Montage) -> String {
     let r = m.rate;
     let origin = r.time_of(frames(HOUR, r, drops(r)).unwrap_or_default());
@@ -51,12 +78,11 @@ pub fn write(m: &Montage) -> String {
             n += 1;
             let k = |t: Time| if c.frozen { Time::ZERO } else { t.scale(c.speed.0, c.speed.1.max(1)) };
             let before = i.checked_sub(1).and_then(|i| lane.cuts.get(i)).filter(|p| p.end() == c.start && !p.off);
-            let fade = before.and_then(|p| p.fade_out).or(c.fade_in);
+            let arriving = fade(lane, i, r);
             let after = lane.cuts.get(i + 1).filter(|x| x.start == c.end() && !x.off);
             // Un fondu à cheval sur la coupe commence, dans une EDL, avec le clip qui arrive.
-            let half = |d: Time| r.snap(Time(d.0 / 2));
-            let early = fade.map_or(Time::ZERO, |d| if before.is_some() { half(d) } else { Time::ZERO });
-            let short = after.and_then(|x| c.fade_out.or(x.fade_in)).map_or(Time::ZERO, half);
+            let early = arriving.map_or(Time::ZERO, |f| f.1);
+            let short = after.and_then(|_| fade(lane, i + 1, r)).map_or(Time::ZERO, |f| f.1);
             let (a, b) = (c.start - early, c.end() - short);
             let from = f.origin + c.source_in - k(early);
             let line = |out: &mut String, reel: &str, how: &str, s: (Time, Time), rec: (Time, Time)| {
@@ -71,13 +97,13 @@ pub fn write(m: &Montage) -> String {
             let name = reel(&f.name);
             let rec = (a, b);
             let src = (from, from + k(b - a).max(r.frame()));
-            if let Some(d) = fade {
+            if let Some((d, _)) = arriving {
                 let old = before.and_then(|p| Some((p, m.files.get(p.file)?)));
                 let (left, t) = old.map_or(("BL".to_owned(), Time::ZERO), |(p, f)| {
                     (reel(&f.name), f.origin + p.source_in + (a - p.start).scale(p.speed.0, p.speed.1.max(1)))
                 });
                 line(&mut out, &left, "C", (t, t), (a, a));
-                line(&mut out, &name, &format!("D    {:03}", r.frames_in(r.snap(d))), src, rec);
+                line(&mut out, &name, &format!("D    {:03}", r.frames_in(d)), src, rec);
                 if let Some((p, _)) = old {
                     out.push_str(&format!("* FROM CLIP NAME: {}\r\n* TO CLIP NAME: {}\r\n", p.name, c.name));
                 } else {

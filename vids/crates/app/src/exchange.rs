@@ -7,7 +7,7 @@ use openvids_core::{
     AudioInfo, Clip, Content, FrameRate, Marker, Media, MediaKind, Project, Role, Sequence, Speed, Time, Track,
     Transition, VideoInfo,
 };
-use openvids_exchange::{Cut, Kind, Lane, Left, Montage, read, time_of, write};
+use openvids_exchange::{Cut, Kind, Lane, Left, Montage, read, shortened, time_of, write};
 use openvids_media::{probe, timecode};
 
 use crate::error::ApiError;
@@ -28,6 +28,10 @@ pub fn export(p: &Project, kind: Kind) -> Option<(String, Left)> {
         let more = m.audio.iter().skip(4).map(|l| l.cuts.len()).sum::<usize>();
         if more > 0 {
             left.insert("sons au-delà de la quatrième piste", more);
+        }
+        let more = shortened(&m);
+        if more > 0 {
+            left.insert("fondus raccourcis : le plan qui arrive commence à sa première image", more);
         }
     }
     for f in m.files.iter_mut().filter(|f| !f.image) {
@@ -136,7 +140,32 @@ pub fn load(path: &Path, p: &Project) -> Result<Read, ApiError> {
             }
         });
     }
+    if kind == Kind::Edl {
+        settle(&mut montage, &media);
+    }
     Ok(Read { montage, media })
+}
+
+/// Une EDL dit où commence un fondu, jamais où tombe la coupe : on la suppose au milieu. Si le plan qui s'en va n'a
+/// plus d'image jusque-là, elle tombe à sa dernière.
+fn settle(m: &mut Montage, media: &[Media]) {
+    let r = m.rate;
+    for lane in m.video.iter_mut().chain(&mut m.audio) {
+        for i in 1..lane.cuts.len() {
+            let Some([p, c]) = lane.cuts.get_mut(i - 1..=i) else { continue };
+            let Some(x) = media.get(p.file).filter(|x| x.kind != MediaKind::Image) else { continue };
+            if p.end() != c.start || p.fade_out.or(c.fade_in).is_none() || p.frozen || p.reversed || c.reversed {
+                continue;
+            }
+            let over = p.source_in + p.duration.scale(p.speed.0, p.speed.1.max(1)) - x.duration;
+            let back = r.time_of(r.frames_in(over.scale(p.speed.1, p.speed.0.max(1)).max(Time::ZERO)));
+            let spent = if c.frozen { Time::ZERO } else { back.scale(c.speed.0, c.speed.1.max(1)) };
+            if back > Time::ZERO && back < p.duration && spent <= c.source_in {
+                p.duration -= back;
+                (c.start, c.duration, c.source_in) = (c.start - back, c.duration + back, c.source_in - spent);
+            }
+        }
+    }
 }
 
 fn wrong(e: openvids_exchange::ExchangeError) -> ApiError {

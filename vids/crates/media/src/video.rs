@@ -9,7 +9,7 @@ use ffmpeg_sys_next as sys;
 use openvids_core::Time;
 
 use crate::ff::{self, Codec, EAGAIN, Frame, Input, Packet, RawFrame, check, from_time, to_time};
-use crate::{MediaError, Result};
+use crate::{MediaError, Result, reserve};
 
 /// Au-delà de cet écart vers l'avant, chercher l'image clé la plus proche va plus vite que tout décoder.
 const FORWARD: Time = Time::millis(1500);
@@ -103,6 +103,16 @@ impl VideoReader {
 
     pub fn hardware(&self) -> bool {
         self.hardware
+    }
+
+    /// Ce que ce lecteur garde en mémoire tant qu'il est ouvert, à peu près : les images de référence, celles que les
+    /// fils décodent d'avance, et les deux d'ici.
+    pub fn weight(&self) -> usize {
+        // SAFETY: le décodeur vit autant que le lecteur.
+        let c = unsafe { &*self.codec.0 };
+        let depth = if c.bits_per_raw_sample > 8 { 2 } else { 1 };
+        let image = c.width.max(0) as usize * c.height.max(0) as usize * 3 / 2 * depth;
+        image * (c.refs.max(4) + c.has_b_frames.max(0) + c.thread_count.max(1) + 3) as usize
     }
 
     /// Cette image s'obtient-elle sans chercher ailleurs dans le fichier ?
@@ -283,7 +293,8 @@ impl VideoReader {
             } else {
                 to_time(pts, self.tb) - self.start
             };
-            if !(*raw.0).hw_frames_ctx.is_null() {
+            let on_card = !(*raw.0).hw_frames_ctx.is_null();
+            if on_card {
                 let soft = RawFrame::new()?;
                 check(sys::av_hwframe_transfer_data(soft.0, raw.0, 0))?;
                 check(sys::av_frame_copy_props(soft.0, raw.0))?;
@@ -291,6 +302,8 @@ impl VideoReader {
             }
             if ff::layout((*raw.0).format).is_none() {
                 raw = self.convert(raw)?;
+            } else if !on_card && !reserve::direct((*self.codec.0).codec) {
+                raw = reserve::own(self.codec.0, raw)?;
             }
             Ok(Frame::adopt(raw, t))
         }
@@ -386,6 +399,7 @@ unsafe fn open_codec(s: *mut sys::AVStream, hardware: bool) -> Result<(Codec, bo
         check(sys::avcodec_parameters_to_context(codec.0, par))?;
         let ctx = &mut *codec.0;
         ctx.pkt_timebase = (*s).time_base;
+        ctx.get_buffer2 = Some(reserve::buffer);
         ctx.thread_count = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8) as c_int;
         let mut on = false;
         if hardware {

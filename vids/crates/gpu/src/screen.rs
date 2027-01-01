@@ -102,14 +102,15 @@ impl Compositor {
             }
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(()),
             wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(GpuError::Surface(self.gpu.take_error().unwrap_or_else(|| "surface invalide".into())));
+                self.gpu.outcome()?;
+                return Err(GpuError::Surface("surface invalide".into()));
             }
         };
         let view = frame.texture.create_view(&Default::default());
         self.paint(&view, s.config.format, (s.config.width, s.config.height), tex, v, strokes);
         self.gpu.end();
         self.gpu.queue.present(frame);
-        self.gpu.take_error().map_or(Ok(()), |e| Err(GpuError::Device(e)))
+        self.gpu.outcome()
     }
 
     /// La même chose hors écran, pour les essais et les captures : RGBA, 8 bits.

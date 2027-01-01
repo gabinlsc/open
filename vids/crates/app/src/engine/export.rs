@@ -246,10 +246,10 @@ pub fn run(
     }
     let project = &Arc::new(dressed);
     let gpu = &mut None;
-    let done = match attempt(project, sequence, files, steady, set, hardware, gpu, go) {
+    let done = match insist(project, sequence, files, steady, set, hardware, gpu, go) {
         // L'encodeur de la carte a lâché en route : on recommence en logiciel plutôt que d'échouer.
         Err(ExportError::Media(e)) if hardware.is_some() && !matches!(e, MediaError::DiskFull) => {
-            attempt(project, sequence, files, steady, set, None, gpu, go)
+            insist(project, sequence, files, steady, set, None, gpu, go)
         }
         other => other,
     }?;
@@ -307,7 +307,30 @@ pub fn piece(
         range: Some((a, b)),
         ..ExportSettings::default()
     };
-    attempt(project, sequence, files, steady, &set, None, gpu, go).map(|_| ())
+    insist(project, sequence, files, steady, &set, None, gpu, go).map(|_| ())
+}
+
+/// Une carte qui redémarre en plein export ne le fait pas échouer : il repart sur une carte neuve.
+fn insist(
+    project: &Arc<Project>,
+    sequence: Id,
+    files: &Files,
+    steady: &Steady,
+    set: &ExportSettings,
+    hardware: Option<&'static str>,
+    gpu: &mut Option<Compositor>,
+    go: &mut dyn FnMut(Progress) -> bool,
+) -> Result<PathBuf, ExportError> {
+    let mut tries = 0;
+    loop {
+        let r = attempt(project, sequence, files, steady, set, hardware, gpu, go);
+        if !matches!(r, Err(ExportError::Gpu(GpuError::Lost))) || tries == 3 {
+            return r;
+        }
+        tries += 1;
+        *gpu = None;
+        std::thread::sleep(Duration::from_millis(500 * tries));
+    }
 }
 
 fn attempt(

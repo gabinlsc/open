@@ -61,6 +61,17 @@ impl Compositor {
         }
     }
 
+    pub fn lost(&self) -> bool {
+        self.gpu.lost()
+    }
+
+    /// Fait comme si Windows avait redémarré la carte : pour les essais.
+    #[doc(hidden)]
+    pub fn lose(&self) {
+        let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        self.gpu.device.destroy();
+    }
+
     /// Rend la mémoire de la carte : projet fermé, ou application en arrière-plan.
     pub fn forget(&mut self) {
         self.uploads.clear();
@@ -84,20 +95,15 @@ impl Compositor {
             None => out,
         };
         self.gpu.end();
-        match self.gpu.take_error() {
-            Some(e) => Err(GpuError::Device(e)),
-            None => Ok(out),
-        }
+        self.gpu.outcome().map(|()| out)
     }
 
     /// Une seule image de média, sans montage : moniteur source.
     pub fn plain(&mut self, s: &crate::Source, width: u32) -> Result<Arc<Tex>, GpuError> {
         let t = convert(&mut self.gpu, &mut self.uploads, s, f64::from(width));
         self.gpu.end();
-        match (self.gpu.take_error(), t) {
-            (None, Some(t)) => Ok(t),
-            (e, _) => Err(GpuError::Device(e.unwrap_or_else(|| "image vide".into()))),
-        }
+        self.gpu.outcome()?;
+        t.ok_or_else(|| GpuError::Device("image vide".into()))
     }
 
     fn clear(&mut self, (w, h): Size) -> Arc<Tex> {

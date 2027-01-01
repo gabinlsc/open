@@ -24,6 +24,9 @@ pub enum RenderMsg {
     Snapshot(Which, Sender<Option<Frame>>),
     /// L'image composée seule, réduite à cette largeur.
     Shot(Which, u32, Sender<Option<Frame>>),
+    /// Pour le banc : la carte redémarre, là, maintenant.
+    #[cfg(feature = "bench")]
+    Lose,
     Stop,
 }
 
@@ -51,7 +54,14 @@ pub struct RenderThread {
     handle: Option<JoinHandle<()>>,
 }
 
-pub type Failed = Arc<dyn Fn(String) + Send + Sync>;
+/// L'image ne peut plus s'afficher, et pourquoi ; ou plus rien à signaler.
+pub type Failed = Arc<dyn Fn(Option<String>) + Send + Sync>;
+
+/// Pourquoi le dessin s'arrête.
+enum End {
+    Stopped,
+    Lost,
+}
 
 impl RenderThread {
     /// # Safety
@@ -60,8 +70,8 @@ impl RenderThread {
     pub unsafe fn spawn(targets: [WindowTarget; 2], studio: Arc<Studio>, failed: Failed) -> RenderThread {
         let targets = SendTargets(targets);
         RenderThread::start(studio, failed, move || {
-            let targets = targets;
-            let SendTargets([a, b]) = targets;
+            let targets = &targets;
+            let SendTargets([a, b]) = *targets;
             // SAFETY: garanti par l'appelant.
             unsafe {
                 let (gpu, first) = Compositor::for_window(a, (1, 1))?;
@@ -79,21 +89,12 @@ impl RenderThread {
     fn start(
         studio: Arc<Studio>,
         failed: Failed,
-        open: impl FnOnce() -> Result<(Compositor, [Surface; 2]), GpuError> + Send + 'static,
+        open: impl Fn() -> Result<(Compositor, [Surface; 2]), GpuError> + Send + 'static,
     ) -> RenderThread {
         let (tx, rx) = mpsc::channel();
         let handle = std::thread::Builder::new()
             .name("openvids-image".into())
-            .spawn(move || match open() {
-                // Une panique (bug, pilote) ne doit pas arrêter l'image en silence : elle s'affiche dans l'interface.
-                Ok((gpu, surfaces)) => {
-                    let run = std::panic::AssertUnwindSafe(|| run(gpu, surfaces, rx, &studio, &failed));
-                    if std::panic::catch_unwind(run).is_err() {
-                        failed("Le moteur d'image s'est arrêté. Enregistrez votre projet, puis relancez Vids.".into());
-                    }
-                }
-                Err(e) => failed(e.to_string()),
-            })
+            .spawn(move || keep(&studio, &failed, &rx, open))
             .ok();
         RenderThread { tx, handle }
     }
@@ -102,6 +103,54 @@ impl RenderThread {
         let _ = self.tx.send(RenderMsg::Stop);
         if let Some(h) = self.handle.take() {
             let _ = h.join();
+        }
+    }
+}
+
+/// Dessine jusqu'à l'arrêt. Une carte qui redémarre (veille, pilote mis à jour, blocage) est rouverte, sans que
+/// personne n'ait à relancer l'application.
+fn keep(
+    studio: &Arc<Studio>,
+    failed: &Failed,
+    rx: &Receiver<RenderMsg>,
+    open: impl Fn() -> Result<(Compositor, [Surface; 2]), GpuError>,
+) {
+    let (mut again, mut tries) = (false, 0u32);
+    loop {
+        match open() {
+            Ok((gpu, surfaces)) => {
+                if again {
+                    failed(None);
+                }
+                let since = Instant::now();
+                let run = std::panic::AssertUnwindSafe(|| run(gpu, surfaces, rx, studio, failed, again));
+                match std::panic::catch_unwind(run) {
+                    Ok(End::Stopped) => return,
+                    Ok(End::Lost) => {}
+                    // Un pilote perdu peut aussi finir en panique : on rouvre, mais on n'insiste pas.
+                    Err(_) if tries < 3 => {}
+                    Err(_) => {
+                        return failed(Some(
+                            "Le moteur d'image s'est arrêté. Enregistrez votre projet, puis relancez Vids.".into(),
+                        ));
+                    }
+                }
+                if since.elapsed() > Duration::from_secs(30) {
+                    tries = 0;
+                }
+            }
+            // Au départ, pas de carte : le dire. Ensuite, elle finira par revenir.
+            Err(e) if !again => return failed(Some(e.to_string())),
+            Err(e) => failed(Some(e.to_string())),
+        }
+        (again, tries) = (true, tries + 1);
+        let until = Instant::now() + Duration::from_millis(200 * u64::from(tries.min(10)));
+        loop {
+            match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(RenderMsg::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => break,
+            }
         }
     }
 }
@@ -115,7 +164,14 @@ struct Last {
     size: (u32, u32),
 }
 
-fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, studio: &Arc<Studio>, failed: &Failed) {
+fn run(
+    gpu: Compositor,
+    mut surfaces: [Surface; 2],
+    rx: &Receiver<RenderMsg>,
+    studio: &Arc<Studio>,
+    failed: &Failed,
+    mut at_once: bool,
+) -> End {
     let mut painter = Painter::new(gpu);
     let mut last: [Last; 2] = Default::default();
     let mut last_error: Option<String> = None;
@@ -123,16 +179,21 @@ fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, stu
     let mut told_at = Instant::now();
     loop {
         let playing = studio.player.playing().is_some();
-        let first = if playing {
+        let first = if std::mem::take(&mut at_once) {
+            None
+        } else if playing {
             match rx.recv_timeout(until_next_frame(studio)) {
                 Ok(m) => Some(m),
                 Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Disconnected) => return End::Stopped,
             }
         } else {
-            match rx.recv() {
+            // Rien à dessiner : un coup d'œil à la carte de temps en temps, elle peut redémarrer sans prévenir.
+            match rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(m) => Some(m),
-                Err(_) => return,
+                Err(RecvTimeoutError::Timeout) if painter.gpu.lost() => return End::Lost,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return End::Stopped,
             }
         };
         let mut forced = false;
@@ -142,8 +203,13 @@ fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, stu
                 RenderMsg::Redraw => forced = true,
                 RenderMsg::Snapshot(w, r) => snapshots.push((w, r)),
                 RenderMsg::Shot(w, k, r) => shots.push((w, k, r)),
-                RenderMsg::Stop => return,
+                #[cfg(feature = "bench")]
+                RenderMsg::Lose => painter.gpu.lose(),
+                RenderMsg::Stop => return End::Stopped,
             }
+        }
+        if painter.gpu.lost() {
+            return End::Lost;
         }
         let screens = studio.screens();
         let visible: Vec<Which> =
@@ -190,10 +256,11 @@ fn run(gpu: Compositor, mut surfaces: [Surface; 2], rx: Receiver<RenderMsg>, stu
             // Une même erreur à chaque image ne doit pas inonder l'interface.
             match result {
                 Ok(()) => last_error = None,
+                Err(GpuError::Lost) => return End::Lost,
                 Err(e) => {
                     let text = e.to_string();
                     if last_error.as_deref() != Some(text.as_str()) {
-                        failed(text.clone());
+                        failed(Some(text.clone()));
                         last_error = Some(text);
                     }
                 }

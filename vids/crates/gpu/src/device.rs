@@ -1,7 +1,8 @@
 //! La carte graphique : passes, textures réemployées, et rien d'autre.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::GpuError;
 
@@ -44,8 +45,18 @@ pub struct Pass<'a> {
 /// Une seule connexion au pilote pour tout le programme : en ouvrir une pendant qu'un autre moteur dessine (l'aperçu
 /// pendant un export) fait tomber le chargeur de Vulkan.
 pub(crate) fn instance() -> wgpu::Instance {
-    static ONLY: OnceLock<wgpu::Instance> = OnceLock::new();
-    ONLY.get_or_init(|| wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())).clone()
+    let mut only = ONLY.lock().unwrap_or_else(|e| e.into_inner());
+    only.get_or_insert_with(|| wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())).clone()
+}
+
+static ONLY: Mutex<Option<wgpu::Instance>> = Mutex::new(None);
+
+/// Après un redémarrage de la carte, Windows peut en changer la liste : la connexion d'avant ne la verrait pas.
+/// Ailleurs, on garde la même, pour la raison ci-dessus.
+fn renew() {
+    if cfg!(windows) {
+        *ONLY.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 type Key = (&'static str, wgpu::TextureFormat, Mix);
@@ -56,6 +67,7 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     error: Arc<Mutex<Option<String>>>,
+    lost: Arc<AtomicBool>,
     shader: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
@@ -109,6 +121,12 @@ impl Gpu {
                 slot.get_or_insert_with(|| e.to_string());
             }
         }));
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        device.set_device_lost_callback(move |_, _| {
+            // Une carte qu'on referme soi-même passe aussi par ici : personne ne regarde plus le drapeau.
+            flag.store(true, Ordering::Release);
+        });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("openvids"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -197,6 +215,7 @@ impl Gpu {
             device,
             queue,
             error,
+            lost,
             shader,
             layout,
             pipeline_layout,
@@ -217,6 +236,25 @@ impl Gpu {
     /// Le premier incident depuis le dernier appel.
     pub fn take_error(&self) -> Option<String> {
         self.error.lock().ok().and_then(|mut s| s.take())
+    }
+
+    /// La carte a-t-elle redémarré ? Si oui, plus rien de ce moteur ne sert : il faut en ouvrir un autre.
+    pub fn lost(&self) -> bool {
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        let lost = self.lost.load(Ordering::Acquire);
+        if lost {
+            renew();
+        }
+        lost
+    }
+
+    /// Le travail envoyé à la carte s'est-il bien passé ?
+    pub fn outcome(&self) -> Result<(), GpuError> {
+        let error = self.take_error();
+        if self.lost() {
+            return Err(GpuError::Lost);
+        }
+        error.map_or(Ok(()), |e| Err(GpuError::Device(e)))
     }
 
     pub fn max_side(&self) -> u32 {

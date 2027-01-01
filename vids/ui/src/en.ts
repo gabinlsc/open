@@ -917,6 +917,7 @@ export const UI: Record<string, string> = {
   "animations": "animations",
   "masques": "masks",
   "transitions, remplacées par un fondu": "transitions, replaced with a dissolve",
+  "fondus raccourcis : le plan qui arrive commence à sa première image": "fades shortened: the incoming clip starts on its first frame",
   "clips des pistes d'image du dessus": "clips on upper video tracks",
   "sons au-delà de la quatrième piste": "sounds beyond the fourth track",
   "Ce fichier n'est pas un montage que Vids sache lire.": "This isn't an edit file Vids can read.",
@@ -934,5 +935,6 @@ export const PATTERNS: [RegExp, string][] = [
   [/^aucune carte graphique compatible n'a été trouvée : (.+)$/, "no compatible graphics card was found: $1"],
   [/^impossible d'afficher l'image : (.+)$/, "the picture can't be shown: $1"],
   [/^l'image calculée est illisible : (.+)$/, "the computed picture can't be read: $1"],
+  [/^la carte graphique a redémarré$/, "the graphics card has restarted"],
   [/^la carte graphique a refusé une opération : (.+)$/, "the graphics card refused an operation: $1"],
 ];

@@ -26,6 +26,7 @@ Tout passe par la vraie interface et le vrai moteur, puis le fichier exporté es
 - **Étape 5** : `texte` (titre, forme, générique, sous-titres à la main, SRT et VTT dans les deux sens, incrustés ou à côté), `parole` (transcription en français et en anglais : mots, dates, arrêt, film muet).
 - **Étape 6** : `cherche` (plans, silences), `retouche` (aller-retour avec OpenPics, joué par un faux programme qui récrit le vrai `.ocv`), `echange` (XML, OTIO, EDL : le montage repart, revient, et donne le même film), `images` (GIF, suite de PNG), `confort` (raccourcis à soi, palette, espaces de travail), `file` (neuf formats d'un coup, codecs, durée et couleurs relus).
 - **Windows (GitHub)** : installeurs NSIS et MSI, version portable, sur Windows Server 2022 et 2025. Image composée, lecture, montage, export, désinstallation. Defender ne signale rien.
+- **Passe de finition** : tous les écrans regardés à 1000, 1024 et 1920 px de large, dans les deux langues et les deux thèmes ; un montage de 2 857 clips (image médiane à 17 ms en défilant, contre 33 avant ; glisser un plan, 6 à 7 fois plus vite) ; la carte graphique qui redémarre en plein travail (parcours `carte`).
 - **Site** : `/vids/`, `/en/vids/` et les deux accueils, regardés sur ordinateur et téléphone, clair et sombre, avant et après publication (avec un faux `releases.json`). Le film anglais a été refait après un « RVB » oublié dans l'interface anglaise ; un essai cherche maintenant ces oublis.
 
 ## Pas essayé
@@ -60,12 +61,15 @@ Il n'y a ici ni carte graphique, ni haut-parleur, ni Windows autre que celui des
 
 ## À essayer ailleurs
 
-- Ouvrir nos XML, OTIO et EDL dans d'autres logiciels de montage : ils sont relus ici par Vids seul, et écrits d'après la documentation des formats.
+- Ouvrir nos XML, OTIO et EDL dans d'autres logiciels de montage. Ils sont relus par Vids et par OpenTimelineIO, la bibliothèque officielle (coupes, fondus, vitesses, marqueurs, chemins) ; jamais encore par un vrai banc de montage.
 - OpenPics installé par le Microsoft Store : il devrait s'ouvrir par l'association du `.ocv`, sans l'avoir vu faire.
 
 ## Incidents connus
 
 - **Réglé** : un moteur d'image qui s'ouvrait pendant qu'un autre dessinait (un export pendant l'aperçu) pouvait faire planter le programme, sur les cartes pilotées par Vulkan. Chacun ouvrait sa propre connexion au pilote ; il n'y en a plus qu'une. Reproduit avec le pilote de GitHub (Mesa 26.2, Ubuntu 26.04) : plusieurs plantages en 60 passages avant, aucun en 162 après.
+- **Réglé** : la mémoire grimpait sans fin en sautant d'un fichier 4K à l'autre (9,8 Go après 40 sauts dans une heure de montage). FFmpeg gardait pour lui les images rendues, fichier par fichier. Tous les décodeurs partagent maintenant une réserve plafonnée, et les fichiers qui ne servent plus se ferment : 3,3 Go, stables, dont les images que garderait la carte graphique.
+- **Réglé** : si la carte graphique redémarrait (pilote mis à jour, sortie de veille), l'image restait noire jusqu'à la relance de Vids et l'export échouait. Le moteur se rouvre maintenant seul, et l'export repart. Essayé en détruisant la carte logicielle ; une vraie carte reste à essayer.
+- **Réglé** : une EDL dont un fondu précédait la première image du plan arrivant contenait un temps négatif, que personne ne sait lire. Le fondu part alors de la coupe, et Vids le dit.
 - Defender met parfois du temps à redémarrer sur les machines Windows de GitHub (`0x800106ba`) : l'analyse est relancée. Une menace trouvée, elle, arrête toujours tout.
 
 ## À suivre

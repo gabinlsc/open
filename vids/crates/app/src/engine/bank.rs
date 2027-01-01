@@ -35,6 +35,9 @@ struct Lane {
     frames: BTreeMap<Time, Held>,
     wants: Vec<Time>,
     running: bool,
+    /// Poids des lecteurs ouverts, et dernière fois qu'on a voulu une image d'ici.
+    open: usize,
+    seen: u64,
     failed: Option<MediaError>,
     /// Lecture en échec à cet instant : on ne s'acharne pas.
     bad: Vec<Time>,
@@ -58,6 +61,18 @@ struct State {
     lanes: HashMap<Id, Lane>,
     bytes: usize,
     clock: u64,
+}
+
+impl State {
+    fn open(&self) -> usize {
+        self.lanes.values().map(|l| l.open).sum()
+    }
+    /// Trop de fichiers ouverts : à celui qui sert depuis le plus longtemps de céder, jamais à ceux de l'image en cours.
+    fn must_close(&self, id: Id, limit: usize) -> bool {
+        let idle = |l: &Lane| l.open > 0 && l.wants.is_empty();
+        let Some(me) = self.lanes.get(&id).filter(|l| idle(l)) else { return false };
+        self.open() > limit && self.lanes.iter().all(|(i, l)| !idle(l) || (me.seen, id) <= (l.seen, *i))
+    }
 }
 
 struct Inner {
@@ -136,7 +151,13 @@ impl Bank {
             let new = files.get(id);
             if lane.file.as_ref() != new {
                 *bytes -= lane.frames.values().map(|h| h.bytes).sum::<usize>();
-                *lane = Lane { file: new.cloned(), age: lane.age + 1, running: lane.running, ..Lane::default() };
+                *lane = Lane {
+                    file: new.cloned(),
+                    age: lane.age + 1,
+                    running: lane.running,
+                    open: lane.open,
+                    ..Lane::default()
+                };
             }
         }
         for (id, f) in files {
@@ -165,6 +186,7 @@ impl Bank {
                 continue;
             }
             lane.wants.push(t);
+            lane.seen = clock;
             if let Some(h) = lane.frames.range_mut(..=t).next_back().map(|(_, h)| h).filter(|h| t < h.until) {
                 h.used = clock;
             } else if !lane.running {
@@ -232,8 +254,35 @@ impl Bank {
     }
 }
 
+/// Poids permis aux lecteurs ouverts : chacun garde une vingtaine d'images, 250 Mo en 4K.
+fn open_limit(budget: usize) -> usize {
+    budget / 2
+}
+
 fn decode(inner: &Inner, id: Id) {
-    let mut readers: Vec<(VideoReader, u64)> = vec![];
+    loop {
+        let mut readers: Vec<(VideoReader, u64)> = vec![];
+        work(inner, id, &mut readers);
+        drop(readers);
+        // Le poids se rend une fois la mémoire vraiment rendue. Une demande a pu arriver entre-temps : on y retourne.
+        let mut s = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let full = s.bytes >= inner.budget;
+        let stop = inner.closing.load(Ordering::Acquire);
+        let Some(l) = s.lanes.get_mut(&id) else { return };
+        l.open = 0;
+        l.running = !stop && l.failed.is_none() && l.file.is_some() && l.next(full).is_some();
+        let again = l.running;
+        drop(s);
+        inner.change.notify_all();
+        if !again {
+            return;
+        }
+    }
+}
+
+fn work(inner: &Inner, id: Id, readers: &mut Vec<(VideoReader, u64)>) {
+    let limit = open_limit(inner.budget);
+    let weigh = |r: &[(VideoReader, u64)]| r.iter().map(|r| r.0.weight()).sum::<usize>();
     let mut age = u64::MAX;
     let mut turn = 0u64;
     let lock = || inner.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -246,18 +295,23 @@ fn decode(inner: &Inner, id: Id) {
             let full = s.bytes >= inner.budget;
             let Some(lane) = s.lanes.get_mut(&id) else { return };
             if stop || lane.failed.is_some() || lane.file.is_none() || since.elapsed() > IDLE {
-                lane.running = false;
                 return;
             }
             if lane.age != age {
                 age = lane.age;
+                lane.open = 0;
                 readers.clear();
             }
             if let (Some(t), Some(f)) = (lane.next(full), lane.file.clone()) {
                 break (f, t);
             }
+            if s.must_close(id, limit) {
+                return;
+            }
             s = inner.change.wait_timeout(s, Duration::from_secs(5)).unwrap_or_else(|e| e.into_inner()).0;
         };
+        // Un second lecteur sur le même fichier est un confort : seulement s'il reste de la place.
+        let room = readers.first().is_none_or(|r| s.open() + r.0.weight() <= limit);
         drop(s);
 
         if file.kind == MediaKind::Image {
@@ -277,10 +331,15 @@ fn decode(inner: &Inner, id: Id) {
         turn += 1;
         let i = match readers.iter().position(|(r, _)| r.near(t)) {
             Some(i) => i,
-            None if readers.len() < READERS => {
+            None if readers.len() < READERS && room => {
                 match VideoReader::open(&file.path, inner.hardware.load(Ordering::Acquire)) {
                     Ok(r) => {
                         readers.push((r, turn));
+                        if let Some(l) = lock().lanes.get_mut(&id) {
+                            l.open = weigh(readers);
+                        }
+                        // Aux fichiers qui ne servent plus de se fermer.
+                        inner.change.notify_all();
                         readers.len() - 1
                     }
                     Err(e) => {
@@ -318,6 +377,9 @@ fn decode(inner: &Inner, id: Id) {
                     }
                 }
                 readers.remove(i);
+                if let Some(l) = s.lanes.get_mut(&id) {
+                    l.open = weigh(readers);
+                }
             }
         }
         drop(s);
@@ -395,5 +457,30 @@ impl Images for Ready<'_> {
     }
     fn motion(&self, media: Id, e: &openvids_core::Effect, t: Time, u: Time) -> Option<openvids_gpu::Motion> {
         self.steady.motion(self.project, media, e, t, u)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_oldest_idle_file_closes_first_and_never_one_on_screen() {
+        let lane = |open, seen, wants: &[i64]| Lane {
+            open,
+            seen,
+            wants: wants.iter().map(|&t| Time(t)).collect(),
+            ..Lane::default()
+        };
+        let lanes = [(1, lane(300, 9, &[0])), (2, lane(300, 2, &[])), (3, lane(300, 5, &[])), (4, lane(0, 1, &[]))];
+        let mut s = State { lanes: lanes.into_iter().collect(), bytes: 0, clock: 9 };
+        let closing = |s: &State, limit| (1..=4).filter(|&i| s.must_close(i, limit)).collect::<Vec<_>>();
+        assert_eq!(closing(&s, 900), [0u32; 0]);
+        assert_eq!(closing(&s, 700), [2]);
+        s.lanes.insert(2, lane(0, 2, &[]));
+        assert_eq!(closing(&s, 500), [3]);
+        // Il ne reste que ce qu'on regarde : on dépasse plutôt que de ne rien montrer.
+        s.lanes.insert(3, lane(0, 5, &[]));
+        assert_eq!(closing(&s, 100), [0u32; 0]);
     }
 }

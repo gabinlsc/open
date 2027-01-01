@@ -20,10 +20,8 @@ export interface Art {
   colors: { wave: string; line: string; ink: string };
 }
 
-const shownRatio = (m: Media) => {
-  const v = m.video!;
-  return v.turns % 2 ? v.height / v.width : v.width / v.height;
-};
+/** La taille d'une vidéo est celle qu'on voit, rotation comprise : pas de quart de tour à refaire. */
+export const shownRatio = (m: Media) => m.video!.width / m.video!.height;
 
 export function draw(ctx: CanvasRenderingContext2D, a: Art): void {
   const w = a.to - a.from;

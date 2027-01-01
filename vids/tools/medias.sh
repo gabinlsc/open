@@ -21,6 +21,8 @@ plan rouge.mp4 0xC03030 30 6 880 &
 plan vert.mp4 0x30A050 30 5 660 &
 plan bleu.mp4 0x3050C0 30000/1001 4 440 &
 wait
+# Caméscope : l'image commence un peu après le son, comme souvent.
+a camescope.mts f -itsoffset 0.05 -i vert.mp4 -i vert.mp4 -map 0:v -map 1:a -c copy
 # Téléphone : filmé debout (rotation dans le fichier), cadence variable.
 a telephone.mov bash -c 'ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1280x720:r=60:d=4" -f lavfi -i "sine=f=520:d=4:r=44100" -vf "select='"'"'not(mod(n\,2))+gt(mod(n\,7)\,4)'"'"'" -fps_mode vfr -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -video_track_timescale 600 base-tel.mov && ffmpeg -hide_banner -loglevel error -y -display_rotation 90 -i base-tel.mov -c copy "$1" && rm base-tel.mov' _ &
 a ecran.mkv f -f lavfi -i "testsrc2=s=1920x1080:r=25:d=5" -f lavfi -i "sine=f=300:d=5" "${H264[@]}" -c:a libopus &

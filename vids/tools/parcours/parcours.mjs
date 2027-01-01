@@ -298,6 +298,27 @@ const parcours = {
     c.vrai("durée", Math.abs(f.duree - secs((await p.seq()).video[0].clips.at(-1).start + (await p.seq()).video[0].clips.at(-1).duration)) < 0.08, String(f.duree));
   },
 
+  /** Un fichier de caméscope, dont l'image commence après le son : elle ne doit pas rester sur la première. */
+  async camescope(p, c, dossier) {
+    await p.deposer("camescope.mts");
+    const ou = async () => {
+      for (let u = 0.01; u < 1; u += 0.02) if (Math.min(...(await p.pixel(u, 0.85))) > 200) return u;
+      return -1;
+    };
+    const vus = [];
+    for (const t of [0, 1, 2, 3]) {
+      await p.aller_a(t);
+      vus.push(await ou());
+    }
+    c.vrai("l'image avance", vus.every((u, i) => u > 0 && (i === 0 || u > vus[i - 1] + 0.1)), JSON.stringify(vus));
+    const film = path.join(dossier, "camescope.mp4");
+    await p.cliquer(".rail >> text=Exporter");
+    await p.cliquer(".use >> text=Format du film");
+    await p.exporter(film);
+    const n = suite(film).map((x) => x[1]);
+    c.vrai("à l'export aussi, image après image", n.length >= 149 && n.slice(6, 148).every((x, i) => x === n[5] + i + 1), JSON.stringify([n.length, n.slice(0, 20)]));
+  },
+
   async export(p, c, dossier) {
     await p.deposer("rouge.mp4", "vert.mp4");
     await p.cliquer(".rail >> text=Exporter");

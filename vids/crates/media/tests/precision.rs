@@ -73,6 +73,11 @@ fn check(path: &Path, rate: FrameRate, frames: i64) {
     assert_eq!(at(1), 1);
     assert_eq!(at(frames + 50), frames - 1);
     assert_eq!(at(frames - 5), frames - 5);
+    // La première image aussi est annoncée avec sa fin : sinon, le cache la montre jusqu'au bout.
+    let mut seen = vec![];
+    let mut r = VideoReader::open(path, false).unwrap();
+    r.frame_at(Time::ZERO, &mut |f, end| seen.push((number_of(f), end))).unwrap();
+    assert!(seen.iter().any(|(n, end)| *n == 0 && (*end - rate.time_of(1)).abs() < Time::millis(12)), "{seen:?}");
 }
 
 #[test]

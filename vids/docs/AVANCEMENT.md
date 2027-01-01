@@ -19,7 +19,7 @@ Tenu à jour à chaque étape. Si la session s'interrompt, tout repart d'ici.
 
 Tout passe par la vraie interface et le vrai moteur, puis le fichier exporté est relu. Un parcours par sujet, dans `tools/parcours/parcours.mjs`.
 
-- **Étape 1** : `premier`, `synchro`, `coupes`, `expert`, `projet`, `abime`, `formats`, `export`, `lecture`, `langue`.
+- **Étape 1** : `premier`, `synchro`, `coupes`, `expert`, `projet`, `abime`, `formats`, `camescope`, `carte`, `export`, `lecture`, `langue`.
 - **Étape 2** : `points` (trois et quatre points, insérer, écraser), `raccords` (propagation, compensation, coulissement, déplacement), `vitesses` (rampes, image figée, arrière), `cameras` (calage par le son), `coulisses` (copies légères, passages rendus).
 - **Étape 3** : `cadre` (images clés, fond vert, masque animé, fusion), `couleurs` (ambiance, avant et après, copie, LUT, fondu), `vrais` (stabilisation, HDR HLG de téléphone).
 - **Étape 4** : `son` (musique qui s'efface, volume, fondus, courbe, −14 LUFS relus par un autre logiciel, souffle retiré), `voix` (voix off).
@@ -67,6 +67,8 @@ Il n'y a ici ni carte graphique, ni haut-parleur, ni Windows autre que celui des
 ## Incidents connus
 
 - **Réglé** : un moteur d'image qui s'ouvrait pendant qu'un autre dessinait (un export pendant l'aperçu) pouvait faire planter le programme, sur les cartes pilotées par Vulkan. Chacun ouvrait sa propre connexion au pilote ; il n'y en a plus qu'une. Reproduit avec le pilote de GitHub (Mesa 26.2, Ubuntu 26.04) : plusieurs plantages en 60 passages avant, aucun en 162 après.
+- **Réglé** : une vidéo dont l'image commence un peu après le son (caméscope, certains téléphones) restait sur sa première image, à l'aperçu comme à l'export. Trouvé en comparant quinze fichiers difficiles, image par image, à ce qu'en sort FFmpeg : entrelacé, 5.1, 10 bits, ProRes, tronqué, à l'envers, pixels non carrés, côtés impairs. Les quinze sont justes ; `camescope` monte la garde.
+- **Réglé** : les vignettes d'une vidéo tournée à la verticale étaient écrasées dans la timeline.
 - **Réglé** : la mémoire grimpait sans fin en sautant d'un fichier 4K à l'autre (9,8 Go après 40 sauts dans une heure de montage). FFmpeg gardait pour lui les images rendues, fichier par fichier. Tous les décodeurs partagent maintenant une réserve plafonnée, et les fichiers qui ne servent plus se ferment : 3,3 Go, stables, dont les images que garderait la carte graphique.
 - **Réglé** : si la carte graphique redémarrait (pilote mis à jour, sortie de veille), l'image restait noire jusqu'à la relance de Vids et l'export échouait. Le moteur se rouvre maintenant seul, et l'export repart. Essayé en détruisant la carte logicielle ; une vraie carte reste à essayer.
 - **Réglé** : une EDL dont un fondu précédait la première image du plan arrivant contenait un temps négatif, que personne ne sait lire. Le fondu part alors de la coupe, et Vids le dit.

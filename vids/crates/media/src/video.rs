@@ -159,7 +159,12 @@ impl VideoReader {
         }
         loop {
             match (&self.current, &self.next) {
-                (Some(c), Some(n)) if t < n.t => return Ok(c.clone()),
+                (Some(c), Some(n)) if t < n.t => {
+                    // Une image trouvée sans rien décoder de plus n'a pas encore été annoncée : sans sa fin, le cache
+                    // la croirait valable jusqu'au bout du film.
+                    seen(c, n.t);
+                    return Ok(c.clone());
+                }
                 (Some(c), None) if self.ended => return Ok(c.clone()),
                 _ => {}
             }

@@ -147,7 +147,7 @@ jobs:
           PART: ${{ matrix.part }}
           A_LA_FOIS: "2"
       - uses: actions/upload-artifact@v4
-        if: matrix.part == '1/2'
+        if: always() && matrix.part == '1/2'
         with:
           name: vids-medias
           path: |

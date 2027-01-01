@@ -870,6 +870,8 @@ impl Studio {
             };
             openvids_core::edit::apply(p, op)
         })?;
+        // La date du fichier se note maintenant : une retouche enregistrée dans la seconde passerait inaperçue.
+        self.check_images();
         self.changed();
         Ok(path)
     }

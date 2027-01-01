@@ -71,6 +71,7 @@ Il n'y a ici ni carte graphique, ni haut-parleur, ni Windows autre que celui des
 - **Ajouté** : les films entrelacés perdent leurs peignes, à l'aperçu comme à l'export. Seules les lignes qui jurent sont refaites ; 2 ms par image en haute définition.
 - **Réglé** : le dessin d'un fondu cachait le nom du plan dans la timeline.
 - **Réglé** : sur deux essais Windows sur sept, le mode Expert devenait une page blanche et l'export par la carte graphique n'avançait pas. Cause : au démarrage, Vids essaie les encodeurs de la carte ; un pilote figé bloquait alors tout ce qui attendait la réponse. Les pilotes sont maintenant essayés à part, une seule fois, dix secondes au plus chacun. Et si l'affichage casse un jour, un bouton le rouvre, le montage intact (parcours `panne`).
+- **Réglé** : une image enregistrée dans OpenPics moins d'une seconde après l'envoi pouvait ne pas se mettre à jour dans le montage.
 - **Réglé** : coller ou ajouter un plan pendant la lecture échouait parfois (la tête de lecture tombait entre deux unités de temps). Trouvé par `tools/parcours/singe.mjs`, qui fait des gestes au hasard : plus de 2 700 depuis, dans les deux modes, sans erreur ni plantage.
 - **Réglé** : une piste verrouillée en mode Expert ne pouvait pas se déverrouiller en mode Simple. Un cadenas apparaît.
 - **Réglé** : les vignettes d'une vidéo tournée à la verticale étaient écrasées dans la timeline.

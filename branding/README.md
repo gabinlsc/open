@@ -2,7 +2,7 @@
 
 Le O est fait de quatre quarts d'anneau. On les tourne, et le O devient un module.
 
-<img src="../site/assets/brand/open-icone.svg" alt="Open" width="96"> <img src="../site/assets/brand/pics-icone.svg" alt="Pics" width="96">
+<img src="../site/assets/brand/open-icone.svg" alt="Open" width="96"> <img src="../site/assets/brand/pics-icone.svg" alt="Pics" width="96"> <img src="../site/assets/brand/vids-icone.svg" alt="Vids" width="96">
 
 ## Couleurs
 
@@ -35,4 +35,4 @@ Onest (licence OFL). Titres en 800, interlettrage de -0,045 em, interligne proch
 2. Lancer `python3 branding/generer.py` (`pip install fonttools brotli resvg_py pillow`).
 3. Vérifier que l'icône se distingue des autres en 16 px.
 
-Les logos sortent dans `site/assets/brand/`. L'icône et les visuels d'installeur de Pics sortent dans `pics/`.
+Les logos sortent dans `site/assets/brand/`. L'icône et les visuels d'installeur de chaque module sortent dans son dossier (`pics/`, `vids/`).

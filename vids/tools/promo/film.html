@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>OpenVids, le film</title>
+<!-- Assemble les plans tournés par tools/parcours/tournage.mjs : caméra, curseur, quelques mots. Rendu image par image par render.mjs. -->
+<style>
+@font-face{font-family:Onest;font-weight:100 900;src:url(../../../site/assets/fonts/onest.woff2) format("woff2")}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#3B1248}
+body{font-family:Onest,sans-serif;-webkit-font-smoothing:antialiased}
+#scene,#appli,#appli img,#curseur,#mots,#fin,#fin *,#voile i{position:absolute}
+#scene{inset:0;overflow:hidden}
+#appli{left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+#appli img{left:0;top:0;width:1920px;height:1080px}
+#curseur{left:0;top:0;width:54px;height:54px;transform-origin:6px 5px}
+#curseur svg{position:absolute;left:0;top:0;width:54px;height:54px;overflow:visible}
+#fichiers img{position:absolute;width:150px;height:84px;object-fit:cover;border-radius:10px;border:4px solid #fff}
+#fichiers b{position:absolute;left:34px;top:38px;width:120px;height:84px;border-radius:10px;background:#5E2370;border:4px solid #fff}
+#fichiers svg{position:absolute;left:46px;top:46px;width:100px;height:70px}
+#mots{left:64px;padding:26px 46px 32px;border-radius:26px 110px 26px 26px;background:#FFC93C;color:#220A2B;font-weight:850;font-size:112px;line-height:1;letter-spacing:-.05em;white-space:nowrap}
+#fin{inset:0;background:#5E2370;overflow:hidden}
+#fin svg{left:770px;top:150px;width:380px;height:380px;overflow:visible}
+#fin h1{left:0;width:100%;top:574px;text-align:center;color:#fff;font-weight:850;font-size:168px;line-height:1;letter-spacing:-.055em}
+#fin p{left:0;width:100%;top:776px;text-align:center;color:#fff;font-weight:600;font-size:54px;letter-spacing:-.03em}
+#fin p+p{top:868px;color:#FFC93C;font-weight:700}
+</style>
+</head>
+<body>
+<div id="scene">
+  <div id="appli"><img id="vue" alt=""></div>
+  <div id="curseur"><div id="fichiers"></div><svg viewBox="0 0 27 27"><path d="M3 2.5v18.6l4.9-4.5 3.2 7.3 3.6-1.6-3.2-7.2 6.6-.5z" fill="#220A2B" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg></div>
+  <div id="mots"></div>
+  <div id="fin"><svg viewBox="15 15 34 34"></svg><h1>OpenVids</h1><p></p><p>open.glsc.fr</p></div>
+</div>
+<script>
+const en = new URLSearchParams(location.search).get("langue") === "en", dossier = new URLSearchParams(location.search).get("plans");
+document.documentElement.lang = en ? "en" : "fr";
+const L = (fr, a) => (en ? a : fr);
+const $ = (id) => document.getElementById(id);
+const borne = (x) => Math.max(0, Math.min(1, x));
+const doux = (x) => { x = borne(x); return x * x * x * (x * (6 * x - 15) + 10); };
+const ressort = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(2, -9 * x) * Math.cos(x * 7.5));
+// Chaque plan : son nom, sa durée en images, d'où il part dans la prise, la caméra [image, x, y, zoom] (x, y : ce qu'on met au centre, de 0 à 1), les mots.
+const FILM = [
+  ["ouverture", 120, 0, [[0, 0.411, 0.329, 2.2], [48, 0.411, 0.329, 2.2], [94, 0.5, 0.5, 1]], null],
+  ["deposer", 75, 0, [[0, 0.5, 0.5, 1], [44, 0.5, 0.5, 1], [75, 0.5, 0.52, 1.05]], [L("Déposez.", "Drop."), 40, 880]],
+  ["couper", 150, 0, [[0, 0.5, 0.5, 1], [12, 0.3, 0.8, 1.5], [150, 0.3, 0.8, 1.56]], [L("Coupez.", "Cut."), 34, 90]],
+  ["musique", 45, 8, [[0, 0.42, 0.62, 1.25], [45, 0.42, 0.66, 1.3]], [L("Une musique.", "Add music."), 16, 90]],
+  ["titre", 90, 6, [[0, 0.62, 0.36, 1.25], [90, 0.56, 0.36, 1.32]], [L("Un titre.", "Add a title."), 12, 800]],
+  ["ambiance", 90, 0, [[0, 0.6, 0.4, 1.25], [90, 0.56, 0.38, 1.34]], [L("Une ambiance.", "Pick a look."), 12, 800]],
+  ["bascule", 60, 0, [[0, 0.72, 0.3, 1.5], [16, 0.72, 0.3, 1.5], [36, 0.5, 0.5, 1]], [L("Et pour les pros ?", "And for the pros?"), 4, 880]],
+  ["couleur", 135, 0, [[0, 0.7, 0.4, 1.5], [70, 0.66, 0.38, 1.42], [100, 0.5, 0.5, 1]], [L("Le mode Expert.", "Expert mode."), 78, 880]],
+  ["exporter", 75, 0, [[0, 0.72, 0.6, 1.3], [16, 0.72, 0.6, 1.3], [38, 0.5, 0.5, 1]], [L("Exportez.", "Export."), 14, 610]],
+  ["fin", 90],
+];
+let debut = 0;
+for (const p of FILM) { p.debut = debut; debut += p[1]; }
+window.IMAGES = debut;
+$("fin").querySelector("p").textContent = L("L’éditeur vidéo libre et gratuit.", "The free, open source video editor.");
+// Le O tourne et devient Vids.
+const QUARTS = [["M31.2 15A16.2 16.2 0 0 0 15 31.2H25A6.2 6.2 0 0 1 31.2 25Z", 180, "23.1px 23.1px"], ["M32.8 15A16.2 16.2 0 0 1 49 31.2H39A6.2 6.2 0 0 0 32.8 25Z", 0, "40.9px 23.1px"], ["M15 32.8A16.2 16.2 0 0 0 31.2 49V39A6.2 6.2 0 0 1 25 32.8Z", 0, "23.1px 40.9px"], ["M32.8 49A16.2 16.2 0 0 0 49 32.8H39A6.2 6.2 0 0 1 32.8 39Z", 0, "40.9px 40.9px"]];
+const VERS = [90, -360, -90, 360];
+$("fin").querySelector("svg").innerHTML = QUARTS.map(([d, , o], i) => `<path d="${d}" fill="#fff" style="transform-origin:${o}"/>`).join("");
+function vue(plan, n) {
+  const src = `${dossier}/${plan}/${String(n).padStart(4, "0")}.jpg`;
+  return src;
+}
+async function poser(img, src) {
+  if (img.getAttribute("src") === src) return;
+  img.src = src;
+  await img.decode();
+}
+/** Quelle entrée de la prise montrer : l'export, plus long que le film, est parcouru en entier. */
+function entree(nom, i) {
+  const { images: t, debut, fin } = window.PLANS[nom];
+  if (fin === undefined || i <= debut) return Math.min(i, t.length - 1);
+  const place = 34;
+  return i < debut + place ? Math.round(debut + ((fin - debut) * (i - debut)) / place) : Math.min(t.length - 1, fin + i - debut - place);
+}
+window.seek = async (f) => {
+  const p = FILM.findLast((x) => f >= x.debut), [nom, duree, depart, camera, mots] = p, i = f - p.debut;
+  $("fin").style.display = nom === "fin" || f >= FILM.at(-1).debut - 12 ? "block" : "none";
+  const j = f - (FILM.at(-1).debut - 12);
+  if (j >= 0) {
+    // Un quart prune balaie l'écran.
+    $("fin").style.clipPath = `circle(${doux(j / 14) * 2300}px at 1920px 1080px)`;
+    $("fin").querySelectorAll("path").forEach((q, k) => {
+      const u = ressort((j - 22 - k * 4) / 26);
+      q.style.transform = `rotate(${VERS[k] * u}deg)`;
+      q.setAttribute("fill", k === 3 && j > 34 ? "#FFC93C" : "#fff");
+    });
+    [["h1", 14], ["p", 30], ["p+p", 38]].forEach(([s, d]) => {
+      const e = $("fin").querySelector(s), u = ressort((j - d) / 20);
+      e.style.opacity = borne((j - d) / 5);
+      e.style.transform = `translateY(${(1 - u) * 70}px)`;
+    });
+  }
+  if (nom === "fin") return;
+  const e = entree(nom, i + depart), [n, x, y, bas, porte] = window.PLANS[nom].images[e];
+  await poser($("vue"), vue(nom, n));
+  // Caméra
+  let c = camera[0];
+  for (let k = 1; k < camera.length; k++) {
+    const [a, b] = [camera[k - 1], camera[k]];
+    if (i >= a[0]) { const u = doux((i - a[0]) / (b[0] - a[0])); c = [0, 1, 2, 3].map((q) => a[q] + (b[q] - a[q]) * u); }
+  }
+  const z = c[3], tx = Math.min(0, Math.max(1920 * (1 - z), 960 - c[1] * 1920 * z)), ty = Math.min(0, Math.max(1080 * (1 - z), 540 - c[2] * 1080 * z));
+  $("appli").style.transform = `translate(${tx}px,${ty}px) scale(${z})`;
+  // Curseur : prises en 1280 × 720.
+  const cur = $("curseur");
+  cur.style.display = nom === "ouverture" ? "none" : "block";
+  cur.style.transform = `translate(${x * 1.5 * z + tx - 6}px,${y * 1.5 * z + ty - 5}px) scale(${(bas ? 0.82 : 1) * (0.7 + 0.3 * z)})`;
+  const fic = $("fichiers");
+  if (fic.dataset.n !== String(porte)) {
+    fic.dataset.n = porte;
+    fic.innerHTML = porte === 4 ? ["mer", "cretes", "dunes", "nuit"].map((q, k) => `<img src="${dossier}/fiches/${q}.jpg" style="left:${34 + k * 26}px;top:${38 + k * 22}px;transform:rotate(${(k - 1.5) * 5}deg)">`).join("") : porte === 1 ? '<b></b><svg viewBox="0 0 100 70">' + [18, 40, 26, 58, 34, 50, 22, 44, 30].map((h, k) => `<path d="M${8 + k * 10.5} ${35 - h / 2}v${h}" stroke="#D3A6E3" stroke-width="5" stroke-linecap="round"/>`).join("") + "</svg>" : "";
+    await Promise.all([...fic.querySelectorAll("img")].map((q) => q.decode()));
+  }
+  // Mots
+  const m = $("mots");
+  m.style.display = mots && i >= mots[1] ? "block" : "none";
+  if (mots) {
+    if (m.textContent !== mots[0]) m.textContent = mots[0];
+    m.style.top = mots[2] + "px";
+    const u = ressort((i - mots[1]) / 16), s = borne((i - duree + 5) / 5);
+    m.style.transform = `translateX(${(1 - u) * -900 - s * s * 1100}px)`;
+  }
+};
+/** Les bruitages, déduits des plans : clics, coupes, frappe. */
+window.sons = () => {
+  const l = [];
+  const dans = (nom, i) => (FILM.find((p) => p[0] === nom).debut + i - (FILM.find((p) => p[0] === nom)[2] ?? 0)) / 30;
+  for (const [nom, duree, depart] of FILM) {
+    const t = window.PLANS[nom]?.images;
+    if (!t) continue;
+    for (let i = depart + 1; i < Math.min(t.length, depart + duree); i++) {
+      if (t[i][3] && !t[i - 1][3]) l.push([dans(nom, i), "clic"]);
+      if (t[i - 1][4] && !t[i][4]) l.push([dans(nom, i), "bulle"]);
+      if (nom === "titre" && t[i][0] !== t[i - 1][0] && t[i][0] > 4) l.push([dans(nom, i), "touche"]);
+    }
+  }
+  for (const p of FILM) if (p[4]) l.push([(p.debut + p[4][1]) / 30, "souffle"]);
+  l.push([(FILM.at(-1).debut - 12) / 30, "retour"], [(FILM.at(-1).debut + 12) / 30, "cloche"]);
+  return { duree: IMAGES / 30, musique: 4, sons: l.sort((a, b) => a[0] - b[0]) };
+};
+window.__ready = Promise.all([document.fonts.load("850 100px Onest"), document.fonts.load("600 50px Onest"), ...FILM.slice(0, -1).map(([nom]) => new Promise((ok, non) => { const s = document.createElement("script"); s.src = `${dossier}/${nom}/plan.js`; s.onload = ok; s.onerror = () => non(new Error(`plan absent : ${nom}`)); document.head.appendChild(s); }))]);
+</script>
+</body>
+</html>

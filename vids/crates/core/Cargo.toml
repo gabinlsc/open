@@ -1,0 +1,21 @@
+[package]
+name = "openvids-core"
+description = "Modèle d'OpenVids : temps exact, projet, opérations de montage, annulation, plan d'une image."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ts-rs.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

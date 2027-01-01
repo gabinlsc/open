@@ -1,0 +1,236 @@
+name: Vids
+
+# Les essais de Vids, seulement s'il a changé. `release-vids.yml` rappelle ces mêmes étapes avant de publier.
+on:
+  push:
+    branches: [main]
+    paths: ["vids/**", "pics/crates/core/**", "pics/crates/io/**", ".github/workflows/vids.yml", "pics/tools/windows/defender.ps1"]
+  pull_request:
+    paths: ["vids/**", "pics/crates/core/**", "pics/crates/io/**", ".github/workflows/vids.yml", "pics/tools/windows/defender.ps1"]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vids-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: vids
+
+jobs:
+  # FFmpeg se construit depuis ses sources, dont chaque empreinte est contrôlée, puis se garde tant que le script ne change pas.
+  ffmpeg:
+    name: "FFmpeg (${{ matrix.cible }})"
+    # Version figée : les mêmes compilateurs donnent les mêmes bibliothèques.
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        cible: [linux, windows]
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: vids/ffmpeg-${{ matrix.cible }}.tar
+          key: ffmpeg-${{ matrix.cible }}-${{ hashFiles('vids/ffmpeg/construire.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm meson ninja-build cmake pkg-config autoconf automake libtool curl ${{ matrix.cible == 'windows' && 'mingw-w64 llvm' || '' }}
+          TRAVAIL="$RUNNER_TEMP/ffmpeg" ffmpeg/construire.sh ${{ matrix.cible }}
+          tar -cf ffmpeg-${{ matrix.cible }}.tar -C ffmpeg sortie-${{ matrix.cible }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-${{ matrix.cible }}
+          path: vids/ffmpeg-${{ matrix.cible }}.tar
+
+  rust:
+    name: "Rust (Linux : fmt, clippy, tests)"
+    runs-on: ubuntu-latest
+    needs: ffmpeg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vids
+      - uses: actions/download-artifact@v4
+        with: { name: ffmpeg-linux, path: vids }
+      - run: |
+          tar -xf ffmpeg-linux.tar -C ffmpeg && ln -s sortie-linux ffmpeg/sortie
+          echo "LD_LIBRARY_PATH=$PWD/ffmpeg/sortie/lib" >> "$GITHUB_ENV"
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 fonts-dejavu-core ffmpeg
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --exclude openvids-app --all-targets -- -D warnings
+      - run: cargo clippy -p openvids-app --no-default-features --all-targets -- -D warnings
+      - name: "Tests (le GPU logiciel est obligatoire : pas de test de rendu « vert » car ignoré)"
+        run: cargo test --workspace --exclude openvids-app
+        env:
+          OPENVIDS_REQUIRE_GPU: "1"
+      - run: cargo test -p openvids-app --no-default-features
+        env:
+          OPENVIDS_REQUIRE_GPU: "1"
+      - name: Les types TypeScript générés sont à jour
+        run: git diff --exit-code -- ui/src/gen
+
+  licences:
+    name: Licences des dépendances
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: vids/Cargo.toml
+          command: check licenses bans sources
+
+  ui:
+    name: Interface (typecheck, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vids/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vids/ui/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  parcours:
+    name: "Parcours (vraie interface, vrai moteur, ${{ matrix.part }})"
+    runs-on: ubuntu-latest
+    needs: ffmpeg
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vids
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vids/ui/package-lock.json
+      - uses: actions/download-artifact@v4
+        with: { name: ffmpeg-linux, path: vids }
+      - run: |
+          tar -xf ffmpeg-linux.tar -C ffmpeg && ln -s sortie-linux ffmpeg/sortie
+          echo "LD_LIBRARY_PATH=$PWD/ffmpeg/sortie/lib" >> "$GITHUB_ENV"
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 fonts-dejavu-core libwebkit2gtk-4.1-dev ffmpeg
+      - run: npm ci && npm run build
+        working-directory: vids/ui
+      - run: cargo build -p openvids-app --example banc --no-default-features --features bench
+      - run: npm install --no-save --prefix tools/parcours playwright@1 && npx --prefix tools/parcours playwright install --with-deps chromium
+      - name: Modèles de transcription, contrôlés par leur empreinte
+        shell: bash
+        run: modeles/telecharger.sh
+      - run: mkdir -p captures && node tools/parcours/parcours.mjs
+        env:
+          CAPTURES: captures
+          PART: ${{ matrix.part }}
+          A_LA_FOIS: "2"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.part == '1/2'
+        with:
+          name: vids-medias
+          path: |
+            vids/target/medias/rouge.mp4
+            vids/target/medias/vert.mp4
+            vids/target/medias/telephone.mov
+            vids/target/medias/musique.wav
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: vids-captures-parcours-${{ strategy.job-index }}
+          path: vids/captures
+
+  windows:
+    name: Windows (build, installeurs, portable)
+    runs-on: windows-latest
+    needs: [ffmpeg, ui]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vids
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vids/ui/package-lock.json
+      - uses: actions/download-artifact@v4
+        with: { name: ffmpeg-windows, path: vids }
+      - name: FFmpeg
+        shell: pwsh
+        run: |
+          tar -xf ffmpeg-windows.tar -C ffmpeg
+          Rename-Item ffmpeg/sortie-windows sortie
+          "$PWD\ffmpeg\sortie\bin" >> $env:GITHUB_PATH
+          "LIBCLANG_PATH=$env:ProgramFiles\LLVM\bin" >> $env:GITHUB_ENV
+      - run: npm ci && npm run build
+        working-directory: vids/ui
+      - name: Modèles de transcription, contrôlés par leur empreinte
+        shell: bash
+        run: modeles/telecharger.sh
+      - run: cargo clippy -p openvids-app --all-targets -- -D warnings
+      - name: Tests sous Windows (temps, fichiers, sessions)
+        run: cargo test -p openvids-core -p openvids-media -p openvids-sound -p openvids-speech
+      - name: Installeurs NSIS et MSI
+        working-directory: vids/crates/app
+        run: ../../ui/node_modules/.bin/tauri build
+      - name: Version portable, puis Microsoft Defender
+        shell: pwsh
+        run: tools/windows/ranger.ps1 sortie
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openvids-windows-x64
+          path: vids/sortie
+
+  windows-essai:
+    name: "Windows : installer, utiliser, désinstaller (${{ matrix.facon }}, ${{ matrix.image }})"
+    runs-on: ${{ matrix.image }}
+    needs: [windows, parcours]
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2025]
+        facon: [nsis, msi, portable]
+        include:
+          - { image: windows-2022, facon: nsis }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: openvids-windows-x64, path: vids/sortie }
+      - uses: actions/download-artifact@v4
+        with: { name: vids-medias, path: vids/medias }
+      - run: npm install --no-save --prefix tools/windows playwright-core@1
+      - name: Essai
+        shell: pwsh
+        run: tools/windows/essai.ps1 ${{ matrix.facon }} sortie medias
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vids-captures-${{ matrix.image }}-${{ matrix.facon }}
+          path: vids/captures

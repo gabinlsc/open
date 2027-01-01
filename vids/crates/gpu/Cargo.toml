@@ -1,0 +1,25 @@
+[package]
+name = "openvids-gpu"
+description = "Moteur d'image d'OpenVids : couleurs, effets, transitions, texte, affichage et relecture."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+openvids-core.workspace = true
+openvids-media.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true
+wgpu = "30"
+bytemuck = { version = "1", features = ["derive"] }
+half = { version = "2", features = ["bytemuck"] }
+raw-window-handle = "0.6"
+pollster = "0.4"
+cosmic-text = "0.14"
+tiny-skia = "0.11"
+
+[lints]
+workspace = true

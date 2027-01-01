@@ -1,0 +1,63 @@
+name: Publication de Vids
+
+# Refait tous les essais, puis publie les fichiers mêmes qui les ont passés. Deux façons de lancer :
+# - le bouton « Run workflow » sur main : la version vient de tauri.conf.json, l'étiquette est créée à la fin ;
+# - pousser une étiquette `vids-vX.Y.Z`.
+# La version de Vids n'est jamais « la dernière » du dépôt : ce titre reste à Pics, dont les liens en dépendent.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["vids-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    name: Version à publier
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="vids-v$(jq -r .version vids/crates/app/tauri.conf.json)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$tag" == "$GITHUB_REF_NAME" ]] || { echo "L'étiquette $GITHUB_REF_NAME ne correspond pas à $tag (tauri.conf.json)." >&2; exit 1; }
+          else
+            [[ "$GITHUB_REF_NAME" == main ]] || { echo "La publication se lance depuis main." >&2; exit 1; }
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name' | grep -qx "$tag"; then
+            echo "$tag est déjà publiée : augmenter la version avant de publier." >&2; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  essais:
+    needs: version
+    uses: ./.github/workflows/vids.yml
+
+  publier:
+    name: Publier
+    runs-on: windows-latest
+    needs: [version, essais]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: openvids-windows-x64, path: dist }
+      - name: Empreintes et releases.json
+        shell: pwsh
+        run: vids/tools/windows/empreintes.ps1 dist "${{ needs.version.outputs.tag }}"
+      # Encore une fois, juste avant : les signatures de Defender changent tous les jours.
+      - name: Microsoft Defender ne trouve rien
+        shell: pwsh
+        run: vids/tools/windows/defender.ps1 dist
+      - name: Publier la version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ needs.version.outputs.tag }}"
+          gh release create $tag (Get-ChildItem dist -File).FullName --target "${{ github.sha }}" --title "OpenVids $($tag.Substring(5))" --notes-file vids/docs/NOTES.md --latest=false

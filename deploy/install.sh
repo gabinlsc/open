@@ -7,7 +7,7 @@
 # Options (variables d'environnement équivalentes entre parenthèses) :
 #   --dir CHEMIN   dossier web (DIR, défaut /var/www/open.glsc.fr)
 #   --ref REF      branche ou étiquette à déployer (REF, défaut main)
-#   --release      télécharge aussi la dernière version publiée (installeurs + releases.json), SHA-256 vérifiés
+#   --release      télécharge aussi la dernière version publiée de chaque module (installeurs + releases.json), SHA-256 vérifiés
 #   --nginx        installe la config nginx fournie, ou ajoute les pages « introuvable » à celle en place (testé avant de recharger)
 #   --dry-run      n'écrit rien, montre ce qui serait fait
 # Relancer le script = mettre à jour. Les téléchargements déjà publiés ne sont jamais supprimés.
@@ -46,34 +46,44 @@ REPO_DIR="$(dirname "$SRC")"
 # 2. Copie dans le dossier web. Avec rsync : les fichiers retirés du dépôt disparaissent aussi (sauf les téléchargements).
 run mkdir -p "$DIR"
 if command -v rsync >/dev/null; then
-  O=(-a --delete --exclude 'pics/download/' --exclude 'pics/releases.json'); [[ $DRY -eq 1 ]] && O+=(--dry-run --itemize-changes)
+  O=(-a --delete --exclude 'pics/download/' --exclude 'pics/releases.json' --exclude 'vids/download/' --exclude 'vids/releases.json'); [[ $DRY -eq 1 ]] && O+=(--dry-run --itemize-changes)
   rsync "${O[@]}" "$SRC/" "$DIR/"
 else
   run cp -a "$SRC/." "$DIR/"
 fi
 echo "✓ site copié dans $DIR"
 
-# 3. Dernière version publiée : releases.json + fichiers listés, empreintes vérifiées avant mise en ligne.
-if [[ $RELEASE -eq 1 ]]; then
-  BASE="${RELEASE_BASE:-https://github.com/$REPO/releases/latest/download}"
-  if curl -fsSL "$BASE/releases.json" -o "$WORK/releases.json"; then
-    run mkdir -p "$DIR/pics/download"
-    FLAT="$(tr -d '\n ' < "$WORK/releases.json")"
+# 3. Dernière version publiée de chaque module : releases.json + fichiers listés, empreintes vérifiées avant mise en ligne.
+#    Pics publie des étiquettes vX.Y.Z et reste « la dernière version » du dépôt ; Vids publie des étiquettes vids-vX.Y.Z.
+publiee() { # module motif-d'étiquette adresse-de-secours
+  local MODULE="$1" MOTIF="$2" SECOURS="${3:-}" TAG BASE
+  TAG="$(grep -o '"tag_name": *"[^"]*"' "$WORK/versions.json" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/' | grep -E "$MOTIF" | sort -V | tail -n1 || true)"
+  if [[ -n "$TAG" ]]; then BASE="${RELEASE_ROOT:-https://github.com/$REPO/releases/download}/$TAG"; else BASE="$SECOURS"; fi
+  if [[ -n "$BASE" ]] && curl -fsSL "$BASE/releases.json" -o "$WORK/$MODULE.json"; then
+    run mkdir -p "$DIR/$MODULE/download"
+    local FLAT N WANT GOT NAMES
+    FLAT="$(tr -d '\r\n ' < "$WORK/$MODULE.json")"
     mapfile -t NAMES < <(grep -o '"name":"[^"]*"' <<<"$FLAT" | sed 's/"name":"//; s/"$//')
     for N in "${NAMES[@]}"; do
       [[ "$N" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "nom de fichier suspect : $N" >&2; exit 1; }
-      WANT="$(grep -o "\"name\":\"$N\"[^}]*" <<<"$FLAT" | grep -o '"sha256":"[0-9a-f]*"' | head -n1 | sed 's/"sha256":"//; s/"$//')"
-      echo "→ $N"
+      WANT="$(tr '}' '\n' <<<"$FLAT" | grep -F "\"name\":\"$N\"" | grep -o '"sha256":"[0-9a-f]*"' | head -n1 | sed 's/"sha256":"//; s/"$//')"
+      echo "→ $MODULE : $N"
       curl -fsSL "$BASE/$N" -o "$WORK/$N"
       GOT="$(sha256sum "$WORK/$N" | cut -d' ' -f1)"
       [[ -n "$WANT" && "$GOT" == "$WANT" ]] || { echo "empreinte incorrecte pour $N : attendue '$WANT', obtenue $GOT" >&2; exit 1; }
-      run install -m 0644 "$WORK/$N" "$DIR/pics/download/$N"
+      run install -m 0644 "$WORK/$N" "$DIR/$MODULE/download/$N"
     done
-    run install -m 0644 "$WORK/releases.json" "$DIR/pics/releases.json"
-    echo "✓ version publiée installée (${#NAMES[@]} fichier(s))"
+    run install -m 0644 "$WORK/$MODULE.json" "$DIR/$MODULE/releases.json"
+    echo "✓ $MODULE ${TAG:-(dernière version)} : ${#NAMES[@]} fichier(s)"
   else
-    echo "ℹ aucune release publiée pour l'instant : la page de téléchargement renverra vers GitHub."
+    echo "ℹ $MODULE : aucune version publiée pour l'instant."
   fi
+}
+if [[ $RELEASE -eq 1 ]]; then
+  # Sans réponse de GitHub (quota), Pics se trouve encore par « latest » ; Vids attendra la prochaine mise à jour.
+  curl -fsSL "${RELEASES_URL:-https://api.github.com/repos/$REPO/releases?per_page=100}" -o "$WORK/versions.json" || rm -f "$WORK/versions.json"
+  publiee pics '^v[0-9]' "${RELEASE_BASE:-https://github.com/$REPO/releases/latest/download}"
+  publiee vids '^vids-v[0-9]'
 fi
 
 # 4. nginx (optionnel). Config HTTP seule ; le HTTPS est ajouté par certbot. Une config existante n'est jamais écrasée

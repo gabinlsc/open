@@ -1,9 +1,12 @@
-name: CI
+name: Pics
 
+# Les essais de Pics, seulement s'il a changé. Ceux de Vids sont dans `vids.yml`.
 on:
   push:
     branches: [main]
+    paths: ["pics/**", ".github/workflows/ci.yml"]
   pull_request:
+    paths: ["pics/**", ".github/workflows/ci.yml"]
 
 permissions:
   contents: read

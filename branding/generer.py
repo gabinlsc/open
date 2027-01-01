@@ -1,7 +1,7 @@
 """Génère toute l'identité d'Open à partir d'une seule géométrie : quatre quarts d'anneau.
 
 Usage : pip install fonttools brotli resvg_py pillow && python3 branding/generer.py
-Écrit les logos et images du site, les icônes de Pics et les visuels des installeurs Windows.
+Écrit les logos et images du site, les icônes des modules et les visuels de leurs installeurs Windows.
 """
 import io
 import struct
@@ -17,8 +17,6 @@ from PIL import Image
 
 RACINE = Path(__file__).resolve().parent.parent
 SITE = RACINE / "site/assets/brand"
-PICS_UI = RACINE / "pics/ui/public"
-PICS_APP = RACINE / "pics/crates/app"
 
 PRUNE, NUIT, PALE, LILAS, SOLEIL, ROSE, ENCRE = "#5E2370", "#3B1248", "#F1E4F6", "#D3A6E3", "#FFC93C", "#FF8FA3", "#220A2B"
 BLANC = "#FFFFFF"
@@ -28,6 +26,7 @@ BLANC = "#FFFFFF"
 MODULES = {
     "open": (("br", "bl", "tr", "tl"), None),
     "pics": (("tl", "tr", "br", "bl"), 1),  # le quart jaune est le soleil, les deux du bas la colline
+    "vids": (("bl", "bl", "tl", "tl"), 3),  # une avance rapide ; le jaune en bas à droite la distingue de Pics en 16 px
 }
 
 
@@ -150,7 +149,7 @@ def mur(x0, y0, colonnes, lignes, cote, decalage=0):
 def partage(chemin, module, lignes):
     """Image de partage 1200 × 630 : logo, titre, mur de carreaux."""
     s = f'<rect width="1200" height="630" fill="{PRUNE}"/><g transform="translate(64 56)">{carre(module, inverse=True)}</g>'
-    s += texte("Open" if module == "open" else "OpenPics", 146, 102, 38, BLANC)[0]
+    s += texte("Open" if module == "open" else "Open" + module.capitalize(), 146, 102, 38, BLANC)[0]
     for i, ligne in enumerate(lignes):
         s += texte(ligne, 60, 232 + i * 84, 88, BLANC)[0]
     s += mur(0, 390, 10, 2, 120)
@@ -161,6 +160,27 @@ def bmp(chemin, contenu, w, h):
     """BMP 24 bits, le seul format accepté par NSIS et WiX."""
     chemin.parent.mkdir(parents=True, exist_ok=True)
     png(svg(contenu, w, h), w, h).convert("RGB").save(chemin, "BMP")
+
+
+def application(m):
+    """Un module : interface, icône de l'application, installeurs."""
+    ui, app, nom = RACINE / m / "ui/public", RACINE / m / "crates/app", "Open" + m.capitalize()
+    icones, inst = app / "icons", app / "installer"
+    for d in (ui, icones, inst):
+        d.mkdir(parents=True, exist_ok=True)
+    (ui / "favicon.svg").write_text(svg(carre(m), titre=nom))
+    (ui / f"{m}-blanc.svg").write_text(svg(carre(m, inverse=True), titre=nom))
+    for fichier, t in (("32x32", 32), ("128x128", 128), ("128x128@2x", 256)):
+        icone(m, t).save(icones / f"{fichier}.png", optimize=True)
+    ico(icones / "icon.ico", m, (16, 20, 24, 32, 40, 48, 64, 128, 256))
+    marque = lambda x, y, t: f'<g transform="translate({x} {y}) scale({t / 64})">{carre(m)}</g>'
+    blanc = lambda w, h: f'<rect width="{w}" height="{h}" fill="{BLANC}"/>'
+    bmp(inst / "nsis-entete.bmp", blanc(150, 57) + marque(97, 6, 45), 150, 57)
+    cote = f'<rect width="164" height="314" fill="{PRUNE}"/><g transform="translate(22 26) scale(.75)">{carre(m, inverse=True)}</g>'
+    cote += texte(nom, 21, 108, 28, BLANC)[0] + mur(0, 150, 4, 4, 41)
+    bmp(inst / "nsis-cote.bmp", cote, 164, 314)
+    bmp(inst / "msi-bandeau.bmp", blanc(493, 58) + marque(438, 7, 44), 493, 58)
+    bmp(inst / "msi-fond.bmp", blanc(493, 312) + cote, 493, 312)
 
 
 def main():
@@ -180,25 +200,14 @@ def main():
     partage(SITE / "open-partage-en.png", "open", ["Free, open source", "creative tools."])
     partage(SITE / "pics-partage-en.png", "pics", ["The free, open source", "image editor."])
 
-    # Pics : interface, icône de l'application, installeurs.
-    (PICS_UI / "favicon.svg").write_text(svg(carre("pics"), titre="OpenPics"))
-    (PICS_UI / "pics-blanc.svg").write_text(svg(carre("pics", inverse=True), titre="OpenPics"))
-    icones = PICS_APP / "icons"
-    for fichier, t in (("32x32", 32), ("128x128", 128), ("128x128@2x", 256)):
-        icone("pics", t).save(icones / f"{fichier}.png", optimize=True)
-    ico(icones / "icon.ico", "pics", (16, 20, 24, 32, 40, 48, 64, 128, 256))
-    inst = PICS_APP / "installer"
-    marque = lambda x, y, t: f'<g transform="translate({x} {y}) scale({t / 64})">{carre("pics")}</g>'
-    blanc = lambda w, h: f'<rect width="{w}" height="{h}" fill="{BLANC}"/>'
-    bmp(inst / "nsis-entete.bmp", blanc(150, 57) + marque(97, 6, 45), 150, 57)
-    cote = f'<rect width="164" height="314" fill="{PRUNE}"/><g transform="translate(22 26) scale(.75)">{carre("pics", inverse=True)}</g>'
-    cote += texte("OpenPics", 21, 108, 28, BLANC)[0] + mur(0, 150, 4, 4, 41)
-    bmp(inst / "nsis-cote.bmp", cote, 164, 314)
-    bmp(inst / "msi-bandeau.bmp", blanc(493, 58) + marque(438, 7, 44), 493, 58)
-    bmp(inst / "msi-fond.bmp", blanc(493, 312) + cote, 493, 312)
+    partage(SITE / "vids-partage.png", "vids", ["L’éditeur vidéo", "libre et gratuit."])
+    partage(SITE / "vids-partage-en.png", "vids", ["The free, open source", "video editor."])
+    for m in MODULES:
+        if m != "open":
+            application(m)
 
     # Microsoft Store : icônes du paquet, puis images de la fiche.
-    store = PICS_APP / "store/images"
+    store = RACINE / "pics/crates/app/store/images"
     store.mkdir(parents=True, exist_ok=True)
     for nom, base in (("Square44x44Logo", 44), ("StoreLogo", 50)):
         for echelle in (100, 125, 150, 200, 400):
@@ -209,7 +218,7 @@ def main():
     for t in (16, 20, 24, 32, 48, 256):
         for suite in ("", "_altform-unplated", "_altform-lightunplated"):
             icone("pics", t).save(store / f"Square44x44Logo.targetsize-{t}{suite}.png", optimize=True)
-    fiche = PICS_APP / "store/fiche"
+    fiche = store.parent / "fiche"
     fiche.mkdir(parents=True, exist_ok=True)
     grand = lambda x, y, t: f'<g transform="translate({x} {y}) scale({t / 64})">{carre("pics", inverse=True)}</g>'
     carree = f'<rect width="1080" height="1080" fill="{PRUNE}"/>' + grand(90, 90, 300) + texte("OpenPics", 84, 620, 210, BLANC)[0] + mur(0, 756, 7, 3, 162)

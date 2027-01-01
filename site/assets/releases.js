@@ -1,19 +1,23 @@
-// Remplit la page de téléchargement depuis /pics/releases.json (déposé par le script de déploiement).
-// Sans JavaScript ou sans ce fichier, la page garde son lien vers les versions publiées sur GitHub.
+// Remplit la page de téléchargement d'un module depuis son releases.json (déposé par le script de déploiement).
+// La liste dit de quel module il s'agit : <ul id="downloads" data-module="vids">. Sans rien : Pics.
+// Sans JavaScript ou sans ce fichier, la page reste comme elle est écrite : un lien vers GitHub pour Pics,
+// « bientôt » pour un module encore jamais publié.
 (function () {
   var liste = document.getElementById("downloads");
   if (!liste) return;
   var en = document.documentElement.lang === "en";
-  // Les fichiers sont dans /pics/, d'où que vienne la page.
-  var base = new URL("../pics/", document.currentScript.src).href;
+  var module = liste.getAttribute("data-module") || "pics";
+  var nom = module.charAt(0).toUpperCase() + module.slice(1);
+  // Les fichiers sont dans le dossier du module, d'où que vienne la page.
+  var base = new URL("../" + module + "/", document.currentScript.src).href;
   // Le plus simple d'abord. Un type inconnu garde le libellé de releases.json.
   var TYPES = en ? [
     [/\.msi$/i, "Installer", "The easiest way. For every account on the computer."],
-    [/\.zip$/i, "Portable version", "Nothing to install: unzip the folder and start Pics."],
+    [/\.zip$/i, "Portable version", "Nothing to install: unzip the folder and start " + nom + "."],
     [/\.exe$/i, "Installer without admin rights", "For your account only."],
   ] : [
     [/\.msi$/i, "Installeur", "Le plus simple. Pour tous les comptes de l’ordinateur."],
-    [/\.zip$/i, "Version portable", "Rien à installer : décompressez le dossier et lancez Pics."],
+    [/\.zip$/i, "Version portable", "Rien à installer : décompressez le dossier et lancez " + nom + "."],
     [/\.exe$/i, "Installeur sans droits d’administrateur", "Pour votre compte seulement."],
   ];
   function rang(f) { for (var i = 0; i < TYPES.length; i++) if (TYPES[i][0].test(f.name)) return i; return TYPES.length; }
@@ -41,6 +45,9 @@
         }
       });
       document.getElementById("sums-wrap").hidden = false;
+      // Vids : rien à télécharger avant la première version, la page l'annonce seulement.
+      document.querySelectorAll("[data-avant]").forEach(function (e) { e.hidden = true; });
+      document.querySelectorAll("[data-publie]").forEach(function (e) { e.hidden = false; });
     })
-    .catch(function () { /* releases.json absent : le lien vers GitHub reste affiché */ });
+    .catch(function () { /* releases.json absent : la page reste comme elle est écrite */ });
 })();

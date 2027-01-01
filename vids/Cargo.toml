@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/media", "crates/sound", "crates/gpu", "crates/speech", "crates/exchange", "crates/app"]
+# L'app Tauri exige WebView2 (Windows) : les autres crates se construisent et se testent partout.
+default-members = ["crates/core", "crates/media", "crates/sound", "crates/gpu", "crates/speech", "crates/exchange"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "GPL-3.0-only"
+repository = "https://github.com/gabinlsc/open"
+publish = false
+
+[workspace.dependencies]
+openvids-core = { path = "crates/core" }
+openvids-media = { path = "crates/media" }
+openvids-sound = { path = "crates/sound" }
+openvids-gpu = { path = "crates/gpu" }
+openvids-speech = { path = "crates/speech" }
+openvids-exchange = { path = "crates/exchange" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"
+rayon = "1"
+ts-rs = "11"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+# Pas de unwrap/expect/panic hors tests : les erreurs remontent en Result typé.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+collapsible_if = "allow"
+collapsible_match = "allow"
+manual_is_multiple_of = "allow"
+too_many_arguments = "allow"
+chunks_exact_to_as_chunks = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+
+# Le son et l'image se calculent en temps réel : optimisés même en développement.
+[profile.dev.package.openvids-sound]
+opt-level = 3
+[profile.dev.package.openvids-media]
+opt-level = 2
+[profile.dev.package.openvids-gpu]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

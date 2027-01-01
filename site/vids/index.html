@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vids, l’éditeur vidéo libre pour Windows</title>
+<meta name="description" content="Vids (OpenVids), l’éditeur vidéo libre et gratuit pour Windows 10 et 11. Coupes, titres, musique, sous-titres, et un mode Expert complet. Sans compte.">
+<link rel="canonical" href="https://open.glsc.fr/vids/">
+<link rel="alternate" hreflang="fr" href="https://open.glsc.fr/vids/">
+<link rel="alternate" hreflang="en" href="https://open.glsc.fr/en/vids/">
+<link rel="alternate" hreflang="x-default" href="https://open.glsc.fr/en/vids/">
+<meta name="theme-color" content="#5E2370">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:site_name" content="Open">
+<meta property="og:url" content="https://open.glsc.fr/vids/">
+<meta property="og:title" content="Vids, l’éditeur vidéo libre pour Windows">
+<meta property="og:description" content="Vids (OpenVids), l’éditeur vidéo libre et gratuit pour Windows 10 et 11. Coupes, titres, musique, sous-titres, et un mode Expert complet. Sans compte.">
+<meta property="og:image" content="https://open.glsc.fr/assets/brand/vids-partage.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OpenVids : l’éditeur vidéo libre et gratuit">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/brand/vids.ico" sizes="32x32">
+<link rel="icon" href="../assets/brand/vids-icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/brand/vids-180.png">
+<link rel="preload" href="../assets/fonts/onest.woff2?v=2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/site.css?v=6">
+</head>
+<body>
+<a class="passer" href="#contenu">Aller au contenu</a>
+<header class="haut">
+<nav class="barre large" aria-label="Principal">
+  <a class="marque" href="../" aria-label="Open, accueil"><img src="../assets/brand/open-icone-blanc.svg?v=2" alt="" width="44" height="44">Open</a>
+  <a href="../pics/">Pics</a>
+  <a href="./" aria-current="page">Vids</a>
+  <a class="sec" href="https://github.com/gabinlsc/open">Code source</a>
+  <a class="sec" href="https://studio.glsc.fr">StudioGLSC</a>
+  <a href="../en/vids/" lang="en" hreflang="en">English</a>
+</nav>
+<div class="vids large">
+  <div>
+    <h1>Montez vos vidéos sans vous perdre.</h1>
+    <p>Déposez vos vidéos, coupez ce qui dépasse, exportez. Vids est gratuit, et tout se passe sur votre ordinateur.</p>
+    <a class="btn" href="#film" data-avant>Voir Vids en action</a>
+    <a class="btn" id="principal" href="#telecharger" data-publie hidden>Télécharger pour Windows</a>
+    <span class="petit" id="principal-info" data-publie hidden>Windows 10 et 11, 64 bits. <a style="white-space:nowrap" href="#telecharger">Autres formats</a></span>
+  </div>
+  <div id="moniteur" data-titre="Un titre, ici" aria-hidden="true" hidden></div>
+</div>
+<div class="banc">
+  <button id="banc" type="button" aria-label="Couper la bande à la tête de lecture" hidden></button>
+  <p id="banc-aide" hidden>Cliquez dans la bande pour la couper.</p>
+</div>
+</header>
+<main id="contenu">
+<section class="coupe large" aria-labelledby="t-simple">
+  <div class="enligne"><h2 id="t-simple">Une première vidéo dès le premier soir</h2><p>Cinq espaces, et rien d’autre à l’écran : Monter, Image, Son, Texte, Exporter.</p></div>
+  <div class="plans">
+    <figure><img src="captures/monter.webp" alt="Capture de Vids : quatre vidéos posées à la suite, un titre et une musique" width="1920" height="1080"><figcaption>Vos vidéos se posent à la suite. Tirez un bord pour raccourcir, glissez pour changer l’ordre. Tout s’annule.</figcaption></figure>
+    <figure><img src="captures/image.webp" alt="Capture de Vids : les ambiances" width="1920" height="1080" loading="lazy"><figcaption>Une ambiance se montre sur votre plan avant même le clic.</figcaption></figure>
+    <figure><img src="captures/sous-titres.webp" alt="Capture de Vids : les sous-titres" width="1920" height="1080" loading="lazy"><figcaption>Vids écoute votre vidéo et écrit les sous-titres, sans connexion.</figcaption></figure>
+  </div>
+</section>
+<section class="nuit coupe" aria-labelledby="t-expert"><div class="large">
+  <div class="enligne"><h2 id="t-expert">Un interrupteur, et le banc de montage est complet</h2><p>Le projet reste le même. Les panneaux se déplacent, les raccourcis se modifient, et rien n’est réservé à une version payante.</p></div>
+  <img class="deborde" src="captures/couleur.webp" alt="Capture de Vids en mode Expert : roues de couleur et oscilloscope" width="1920" height="1080" loading="lazy">
+  <dl>
+    <div><dt>Monter</dt><dd>Pistes sans limite, montage à trois et quatre points, outils de raccord, séquences imbriquées, multicaméra calé par le son.</dd></div>
+    <div><dt>Image</dt><dd>Images clés avec courbes, masques, fond vert, stabilisation, roues, courbes, LUT, oscilloscope et vecteurscope.</dd></div>
+    <div><dt>Son</dt><dd>Mixeur, égaliseur, compresseur, réduction de bruit, mesure LUFS, et une musique qui baisse quand on parle.</dd></div>
+    <div><dt>Texte</dt><dd>Titres animés, générique, sous-titres SRT et VTT, et leur écriture automatique.</dd></div>
+    <div><dt>Exporter</dt><dd>H.264, H.265, AV1, ProRes, DNxHR, WebM, GIF, son seul, suite d’images, avec une file d’attente.</dd></div>
+    <div><dt>Échanger</dt><dd>OpenTimelineIO, XML et EDL, à l’aller et au retour. Une image du montage s’ouvre dans Pics et revient retouchée.</dd></div>
+  </dl>
+</div></section>
+<section class="film" id="film" aria-labelledby="t-film"><div class="large">
+  <h2 id="t-film">Vids en 30 secondes</h2>
+  <video controls preload="none" playsinline poster="../assets/video/openvids-promo.webp" width="1920" height="1080" aria-label="Vidéo de présentation de Vids">
+    <source src="../assets/video/openvids-promo.mp4" type="video/mp4">
+  </video>
+</div></section>
+<section class="promesse" aria-labelledby="t-prom"><div class="large">
+  <h2 id="t-prom">Vos vidéos restent chez vous.</h2>
+  <div><p>Pas de compte, pas d’envoi, pas de filigrane. Même l’écriture des sous-titres se fait sur votre ordinateur.</p>
+  <p>Le code est public, <a href="https://github.com/gabinlsc/open">tout le monde peut vérifier</a>.</p></div>
+</div></section>
+<section class="bientot large" aria-labelledby="t-bientot" data-avant>
+  <h2 id="t-bientot">Vids arrive bientôt.</h2>
+  <p>La première version est en cours d’essai. Elle sera à télécharger ici, pour Windows 10 et 11.</p>
+  <a class="btn" href="https://github.com/gabinlsc/open">Suivre le projet</a>
+</section>
+<section class="large" id="telecharger" aria-labelledby="t-dl" data-publie hidden>
+  <h2 id="t-dl">Télécharger Vids</h2>
+  <ul class="dl" id="downloads" data-module="vids"></ul>
+  <div class="aide">
+    <div><h3>Windows affiche un avertissement ?</h3><p>Vids n’est pas encore signé, et Windows se méfie des programmes qu’il ne connaît pas. Cliquez sur « Informations complémentaires », puis sur « Exécuter quand même ». Chaque version est analysée avec Microsoft Defender avant d’être publiée.</p></div>
+    <div><h3>Ce qu’il vous faut</h3><p>Windows 10 ou 11 en 64 bits, et 8 Go de mémoire. Une carte graphique compatible DirectX 12 est conseillée, surtout pour la 4K.</p></div>
+    <div><h3>C’est une première version</h3><p>Elle est jeune : gardez vos vidéos d’origine, et dites-nous ce qui coince <a href="https://github.com/gabinlsc/open/issues">sur GitHub</a>.</p></div>
+  </div>
+  <details id="sums-wrap" hidden>
+    <summary>Vérifier le fichier téléchargé</summary>
+    <p>Dans PowerShell, lancez <code>Get-FileHash fichier -Algorithm SHA256</code> et comparez avec l’empreinte ci-dessous.</p>
+    <ul id="sums"></ul>
+  </details>
+</section>
+</main>
+<footer><div class="large">
+  <a class="marque" href="../" aria-label="Open, accueil"><img src="../assets/brand/open-icone-blanc.svg?v=2" alt="" width="36" height="36">Open</a>
+  <a href="https://github.com/gabinlsc/open">Code source</a>
+  <a class="par" href="https://studio.glsc.fr"><span>Créé par</span><img src="../assets/brand/studioglsc-logo-blanc.svg" alt="StudioGLSC" width="119" height="28"></a>
+</div></footer>
+<script src="../assets/vids.js"></script>
+<script src="../assets/releases.js?v=6"></script>
+</body>
+</html>

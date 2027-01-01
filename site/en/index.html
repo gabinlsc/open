@@ -25,28 +25,35 @@
 <link rel="icon" href="../assets/brand/open-icone.svg?v=2" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../assets/brand/open-180.png?v=2">
 <link rel="preload" href="../assets/fonts/onest.woff2?v=2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/site.css?v=6">
+<link rel="stylesheet" href="../assets/site.css?v=7">
 </head>
 <body>
 <a class="passer" href="#contenu">Skip to content</a>
 <header class="haut">
 <nav class="barre large" aria-label="Main">
   <a class="marque" href="./" aria-label="Open, home"><img src="../assets/brand/open-icone-blanc.svg?v=2" alt="" width="44" height="44">Open</a>
-  <a href="pics/">Pics</a>
-  <a href="vids/">Vids</a>
-  <a class="sec" href="https://github.com/gabinlsc/open">Source code</a>
-  <a class="sec" href="https://studio.glsc.fr">StudioGLSC</a>
-  <a href="../" lang="fr" hreflang="fr">Français</a>
+  <details class="solutions">
+    <summary>Solutions</summary>
+    <div>
+      <a href="pics/"><img src="../assets/brand/pics-icone.svg?v=2" alt="" width="44" height="44"><span><b>Pics</b>Retouch, cut out, compose</span></a>
+      <a href="vids/"><img src="../assets/brand/vids-icone.svg?v=2" alt="" width="44" height="44"><span><b>Vids</b>Edit videos</span></a>
+    </div>
+  </details>
+  <a class="code" href="https://github.com/gabinlsc/open"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>Source code</span></a>
+  <div class="langues" role="group" aria-label="Language">
+    <a href="../" lang="fr" hreflang="fr" title="Français"><img src="../assets/drapeaux/fr.svg" alt="Français" width="30" height="20"></a>
+    <span class="ici" title="English"><img src="../assets/drapeaux/en.svg" alt="English" width="30" height="20"></span>
+  </div>
 </nav>
 <div class="ouverture large">
   <h1>A creative suite you build piece by piece.</h1>
-  <div><p>Free, open source, no account. Install one module and it works on its own, on your computer.</p>
-  <a class="btn" href="pics/#download">Download Pics</a></div>
+  <div><p>Free, open source, no account. Each solution installs and works on its own, on your computer.</p>
+  <a class="btn" href="#solutions">Explore the solutions</a></div>
 </div>
 <div id="mur"></div>
 </header>
 <main id="contenu">
-<section class="pale" aria-labelledby="t-pics"><div class="module large">
+<section class="pale" id="solutions" aria-labelledby="t-pics"><div class="module large">
   <div>
     <img src="../assets/brand/pics-icone.svg?v=2" alt="" width="96" height="96">
     <h2 id="t-pics">Pics edits your images.</h2>
@@ -67,7 +74,7 @@
 <section class="promesse" aria-labelledby="t-prom"><div class="large">
   <h2 id="t-prom">Your files stay with you.</h2>
   <div><p>Open never asks for an account or a subscription, and sends nothing. The code is public, <a href="https://github.com/gabinlsc/open">anyone can check</a>.</p>
-  <p>More modules will arrive one by one. We’ll announce them when they’re ready.</p></div>
+  <p>More solutions will arrive one by one. We’ll announce them when they’re ready.</p></div>
 </div></section>
 </main>
 <footer><div class="large">
@@ -76,5 +83,6 @@
   <a class="par" href="https://studio.glsc.fr"><span>Made by</span><img src="../assets/brand/studioglsc-logo-blanc.svg" alt="StudioGLSC" width="119" height="28"></a>
 </div></footer>
 <script src="../assets/mur.js?v=3"></script>
+<script src="../assets/menu.js"></script>
 </body>
 </html>

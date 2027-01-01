@@ -36,3 +36,5 @@ Onest (licence OFL). Titres en 800, interlettrage de -0,045 em, interligne proch
 3. Vérifier que l'icône se distingue des autres en 16 px.
 
 Les logos sortent dans `site/assets/brand/`. L'icône et les visuels d'installeur de chaque module sortent dans son dossier (`pics/`, `vids/`).
+
+Sur le site, ajouter aussi le module au menu « Solutions » en haut de chaque page, dans les deux langues, et à l'accueil.

@@ -26,7 +26,23 @@ img,video{display:block;max-width:100%;height:auto}
 .haut a{color:inherit}
 .barre{display:flex;align-items:center;gap:8px 28px;padding-top:22px;padding-bottom:22px;font-weight:600;font-size:1.05rem}
 .barre a{text-decoration:none;padding:10px 0}
-.barre a:hover:not(.marque),.barre [aria-current]{text-decoration:underline;text-decoration-thickness:.12em}
+.barre>a:hover:not(.marque),.solutions summary:hover,.solutions.ici summary,.solutions[open] summary{text-decoration:underline;text-decoration-thickness:.12em;text-underline-offset:.2em}
+.barre .solutions{position:relative;margin:0}
+.solutions summary{display:flex;align-items:center;gap:8px;padding:10px 0;cursor:pointer;list-style:none;font-weight:600}
+.solutions summary::-webkit-details-marker{display:none}
+.solutions summary::after{content:"";width:8px;height:8px;margin-top:-5px;border:solid;border-width:0 2.5px 2.5px 0;transform:rotate(45deg);transition:transform .16s,margin .16s}
+.solutions[open] summary::after{transform:rotate(-135deg);margin-top:5px}
+.solutions>div{--contour:var(--prune);position:absolute;z-index:5;top:calc(100% + 8px);left:-28px;width:min(24rem,calc(100vw - 2*var(--marge)));padding:10px;background:#fff;color:var(--encre);border-radius:28px;border:8px solid var(--prune);background-clip:padding-box}
+.solutions>div a{display:flex;align-items:center;gap:14px;padding:12px;border-radius:12px}
+.solutions>div a:hover,.solutions>div [aria-current]{background:var(--pale)}
+.solutions>div span{font-weight:400;font-size:1rem;line-height:1.3}
+.solutions b{display:block;font-weight:800;font-size:1.25rem;letter-spacing:-.03em}
+.barre .code{flex:none;display:flex;align-items:center;gap:9px}
+.langues{display:flex;align-items:center;gap:8px}
+.langues>*{flex:none;padding:10px 4px}
+.langues img{width:30px;height:20px;border-radius:4px}
+.langues .ici img{outline:2px solid #fff;outline-offset:3px}
+.langues a:hover img{transform:scale(1.1)}
 .marque{display:flex;align-items:center;gap:12px;margin-right:auto;font-weight:800;font-size:1.65rem;letter-spacing:-.045em}
 .marque img{width:44px;height:44px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:58px;padding:12px 28px;background:var(--prune);color:#fff;font-weight:700;font-size:1.2rem;line-height:1.2;text-decoration:none}
@@ -147,7 +163,7 @@ footer .marque{font-size:1.35rem}footer .marque img{width:36px;height:36px}
 .vues [role=tab]{flex:none;font-size:1.05rem;padding:12px 16px}
 .module{gap:36px}.module.inverse .fenetre{order:0}.enligne{gap:18px}#signe{justify-self:start;max-width:250px;grid-row:1}}
 @media(max-width:600px){body{font-size:1.06rem}.barre{padding-top:14px;padding-bottom:14px;gap:4px 18px;font-size:1rem}.marque{font-size:1.45rem;gap:10px}.marque img{width:38px;height:38px}
-.barre .sec{display:none}.ouverture p,.module p,.pics p,.vids p,.enligne p,.bientot p,.promesse p{font-size:1.12rem}#signe{max-width:170px}#mur{--c:25vw;background-size:calc(100vw*14/4) auto}
+.barre .code span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.barre .code svg{width:24px;height:24px}.barre{position:relative}.barre .solutions{position:static}.solutions>div{top:calc(100% - 8px);left:calc(var(--marge) - 8px);right:calc(var(--marge) - 8px);width:auto}.langues{gap:4px;margin-right:-4px}.ouverture p,.module p,.pics p,.vids p,.enligne p,.bientot p,.promesse p{font-size:1.12rem}#signe{max-width:170px}#mur{--c:25vw;background-size:calc(100vw*14/4) auto}
 .dl .btn{width:100%}.vues figure img,.film video{border-radius:10px}.fenetre img,.nuit .deborde{border-radius:10px 0 0 10px}.module.inverse .fenetre img{border-radius:0 10px 10px 0}.coupe figure img{border-radius:10px}#moniteur{border-radius:14px}.film-bande{height:58px}.morceau svg{width:92px;height:58px}#banc .titre{height:28px;line-height:28px;font-size:.85rem;padding:0 8px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}#mur svg,#signe g,#signe path{transition:none}#mur .rond,.morceau{animation:none!important}#moniteur g,#moniteur b{transition:none}}
 /* Sans JavaScript, les onglets restent cachés : les captures prennent toute la largeur. */
@@ -155,6 +171,8 @@ footer .marque{font-size:1.35rem}footer .marque img{width:36px;height:36px}
 [hidden]{display:none!important}
 
 /* Page introuvable : un quart du O est tombé, un clic le remet. */
+/* Téléphones étroits : le logo seul, sans son nom. */
+@media(max-width:389px){.haut .marque{font-size:0}}
 .perdu{min-height:100svh;display:flex;flex-direction:column;background:var(--prune);color:#fff;--contour:#fff}
 .perdu .haut{width:100%}
 .perdu main{flex:1;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px 72px;align-items:center;width:100%;padding-top:24px;padding-bottom:clamp(40px,7vw,96px)}

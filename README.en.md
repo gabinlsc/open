@@ -13,7 +13,7 @@ The free, open source creative suite. No account, no telemetry: everything stays
 | | Module | What it does | System |
 |---|---|---|---|
 | <img src="site/assets/brand/pics-icone.svg" alt="" width="40"> | [**Pics**](pics/README.en.md) (OpenPics) | Retouch, cut out and compose images | Windows 10 and 11 |
-| <img src="site/assets/brand/vids-icone.svg" alt="" width="40"> | [**Vids**](vids/) (OpenVids) | Edit videos | Windows 10 and 11, coming soon |
+| <img src="site/assets/brand/vids-icone.svg" alt="" width="40"> | [**Vids**](vids/) (OpenVids) | Edit videos | Windows 10 and 11 |
 
 ## The repository
 

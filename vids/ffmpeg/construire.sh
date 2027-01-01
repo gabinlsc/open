@@ -22,15 +22,18 @@ JOURNAL="$OBJ/journal.log"; : > "$JOURNAL"
 trap 'tail -40 "$JOURNAL" >&2' ERR
 set -E
 
-archive() { # nom url sha256
-  local f="$SRC/$1.${2##*.}"
+archive() { # nom sha256 adresse [adresses de secours]
+  local nom="$1" sha="$2" f="$SRC/$1.${3##*.}" essai url; shift 2
   for essai in 1 2 3 4; do
-    [[ -f "$f" ]] || curl -fsSL --retry 5 --retry-all-errors "$2" -o "$f" || true
-    echo "$3  $f" | sha256sum -c --status 2>/dev/null && break
-    # Un miroir peut répondre une page d'erreur : on redemande, sans jamais accepter un fichier différent.
-    rm -f "$f"; [[ $essai == 4 ]] && { echo "empreinte incorrecte : $2" >&2; exit 1; }; sleep $((essai * 3))
+    for url in "$@"; do
+      [[ -f "$f" ]] || curl -fsSL --retry 2 --retry-all-errors --connect-timeout 20 --max-time 300 "$url" -o "$f" || true
+      echo "$sha  $f" | sha256sum -c --status 2>/dev/null && break 2
+      # Un miroir peut répondre une page d'erreur : on demande ailleurs, sans jamais accepter un fichier différent.
+      rm -f "$f"; echo "empreinte incorrecte : $url" >&2
+    done
+    [[ $essai == 4 ]] && exit 1; sleep $((essai * 5))
   done
-  [[ -d "$OBJ/$1" ]] || { mkdir "$OBJ/$1"; tar -xf "$f" -C "$OBJ/$1" --strip-components=1; }
+  [[ -d "$OBJ/$nom" ]] || { mkdir "$OBJ/$nom"; tar -xf "$f" -C "$OBJ/$nom" --strip-components=1; }
 }
 depot() { # nom url commit [dossier voulu]
   if [[ ! -d "$SRC/$1" ]]; then
@@ -77,11 +80,21 @@ FIN
   MESON=(--cross-file "$OBJ/meson.ini")
 fi
 
-archive ffmpeg https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
-archive zlib https://zlib.net/fossils/zlib-1.3.1.tar.gz 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
-archive opus https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
-archive lame https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
-archive dav1d https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7
+archive ffmpeg 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac \
+  https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz \
+  https://www.ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+archive zlib 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23 \
+  https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz \
+  https://zlib.net/fossils/zlib-1.3.1.tar.gz
+archive opus 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1 \
+  https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz \
+  https://ftp.osuosl.org/pub/xiph/releases/opus/opus-1.6.1.tar.gz
+archive lame ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e \
+  https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz \
+  https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz
+archive dav1d bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7 \
+  https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz \
+  https://download.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz
 depot x264 https://code.videolan.org/videolan/x264.git b35605ace3ddf7c1a5d67a2eb553f034aef41d55
 depot x265 https://bitbucket.org/multicoreware/x265_git.git 1d117bed4747758b51bd2c124d738527e30392cb
 depot svtav1 https://gitlab.com/AOMediaCodec/SVT-AV1.git b33dcc56cc64fcb3b3569094af8ab1d0d81ab4c1

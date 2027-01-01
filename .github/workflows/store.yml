@@ -1,0 +1,84 @@
+name: Paquet du Microsoft Store
+
+# Construit le paquet MSIX, l'installe, s'en sert et le désinstalle. Le fichier à envoyer est dans « openpics-store ».
+# Se lance à la main, ou quand la recette du paquet change. Rien n'est envoyé au Store d'ici.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/store.yml
+      - pics/crates/app/store/**
+      - pics/tools/windows/**
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: pics
+    shell: pwsh
+
+jobs:
+  paquet:
+    name: Construire le paquet
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pics
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pics/ui/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: pics/ui
+      - name: Application
+        working-directory: pics/crates/app
+        run: ../../ui/node_modules/.bin/tauri build --no-bundle
+      - run: tools/windows/msix.ps1 target/release/openpics.exe sortie
+      - name: Microsoft Defender ne trouve rien
+        run: tools/windows/defender.ps1 sortie
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openpics-store
+          path: pics/sortie/*.msix
+
+  essai:
+    name: Installer, utiliser, désinstaller
+    runs-on: windows-2025
+    needs: paquet
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: openpics-store
+          path: pics/sortie
+      - run: npm install --no-save --prefix tools/windows playwright-core@1
+      - run: tools/windows/essai.ps1 msix sortie
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-store
+          path: pics/captures
+
+  certification:
+    name: Contrôles de Microsoft (kit de certification)
+    runs-on: windows-2025
+    needs: paquet
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: openpics-store
+          path: pics/sortie
+      - run: tools/windows/certification.ps1 sortie
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapport-certification
+          path: pics/sortie/*.xml

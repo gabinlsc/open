@@ -128,3 +128,9 @@ footer .marque{font-size:1.35rem}footer .marque img{width:36px;height:36px}
 @media(max-width:900px){.perdu main{grid-template-columns:minmax(0,1fr);align-content:center;gap:clamp(96px,27vw,190px)}.chute{font-size:clamp(8rem,39vw,20rem)}}
 @media(max-width:600px){.perdu .autre{display:block;margin-left:0}}
 @media(prefers-reduced-motion:reduce){#piece g{transition:none}}
+
+/* Page de texte (confidentialité) */
+.titre{padding-top:clamp(20px,4vw,56px);padding-bottom:clamp(40px,6vw,88px)}
+.lire{padding-top:clamp(40px,5vw,72px);padding-bottom:clamp(56px,8vw,120px)}
+.lire h2{font-size:1.7rem;letter-spacing:-.035em;margin:44px 0 12px}
+.lire p+p{margin-top:20px}.lire .fort{font-size:1.4rem;font-weight:600;line-height:1.4}.lire code{overflow-wrap:anywhere}

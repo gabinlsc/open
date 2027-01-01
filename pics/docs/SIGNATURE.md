@@ -4,6 +4,8 @@ Un programme signé ne déclenche plus l'avertissement « éditeur inconnu », e
 
 Relu sur leur [page de conditions](https://signpath.org/terms.html) fin décembre 2026. À relire avant d'envoyer : une partie est encore marquée « brouillon ».
 
+**Réponse du 31 décembre 2026 : refusé pour l'instant.** Le projet n'est pas en cause. Ils veulent des signes de notoriété : étoiles et contributeurs sur GitHub, articles, discussions, activité suivie. On peut redemander plus tard. En attendant, la voie gratuite est le Microsoft Store : `STORE.md`.
+
 ## Où on en est
 
 | Ce qu'ils demandent | Pics |

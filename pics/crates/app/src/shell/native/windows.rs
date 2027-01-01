@@ -37,6 +37,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_POINTERACTIVATE, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE,
     WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_ACCEPTFILES, WS_VISIBLE,
 };
+#[cfg(not(feature = "bench"))]
+use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MessageBoxW};
 
 use crate::dto::CanvasRect;
 use crate::session::{CursorHint, Pointer};
@@ -63,6 +65,19 @@ pub struct Canvas {
     app: AppHandle,
     tx: Sender<RenderMsg>,
     render: Mutex<Option<RenderThread>>,
+}
+
+/// Sans WebView2 (de rares Windows 10), l'interface ne peut pas s'afficher : on le dit au lieu de se fermer sans un mot.
+#[cfg(not(feature = "bench"))]
+pub fn missing_webview() {
+    let texte = wide(
+        "OpenPics a besoin de WebView2, un composant gratuit de Microsoft absent de cet ordinateur. Installez-le puis relancez OpenPics.\n\n\
+         OpenPics needs WebView2, a free Microsoft component missing from this computer. Install it, then start OpenPics again.\n\n\
+         https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+    );
+    let titre = wide("OpenPics");
+    // SAFETY : deux chaînes UTF-16 terminées par zéro, vivantes pendant l'appel ; pas de fenêtre parente.
+    unsafe { MessageBoxW(null_mut(), texte.as_ptr(), titre.as_ptr(), MB_ICONINFORMATION) };
 }
 
 fn wide(s: &str) -> Vec<u16> {

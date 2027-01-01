@@ -205,6 +205,26 @@ def main():
     for m in MODULES:
         if m != "open":
             application(m)
+
+    # Microsoft Store : icônes du paquet, puis images de la fiche.
+    store = RACINE / "pics/crates/app/store/images"
+    store.mkdir(parents=True, exist_ok=True)
+    for nom, base in (("Square44x44Logo", 44), ("StoreLogo", 50)):
+        for echelle in (100, 125, 150, 200, 400):
+            icone("pics", round(base * echelle / 100 + 0.01)).save(store / f"{nom}.scale-{echelle}.png", optimize=True)
+    for echelle in (100, 125, 150, 200, 400):
+        png(svg(carre("pics", rx=0)), round(1.5 * echelle + 0.01)).save(store / f"Square150x150Logo.scale-{echelle}.png", optimize=True)
+    # Sans ces noms-là, Windows pose l'icône sur un carré de couleur dans la barre des tâches.
+    for t in (16, 20, 24, 32, 48, 256):
+        for suite in ("", "_altform-unplated", "_altform-lightunplated"):
+            icone("pics", t).save(store / f"Square44x44Logo.targetsize-{t}{suite}.png", optimize=True)
+    fiche = store.parent / "fiche"
+    fiche.mkdir(parents=True, exist_ok=True)
+    grand = lambda x, y, t: f'<g transform="translate({x} {y}) scale({t / 64})">{carre("pics", inverse=True)}</g>'
+    carree = f'<rect width="1080" height="1080" fill="{PRUNE}"/>' + grand(90, 90, 300) + texte("OpenPics", 84, 620, 210, BLANC)[0] + mur(0, 756, 7, 3, 162)
+    png(svg(carree, 1080, 1080), 1080, 1080).convert("RGB").save(fiche / "carre-1080x1080.png", optimize=True)
+    haute = f'<rect width="720" height="1080" fill="{PRUNE}"/>' + grand(60, 70, 220) + texte("OpenPics", 56, 470, 142, BLANC)[0] + mur(0, 600, 5, 4, 144)
+    png(svg(haute, 720, 1080), 720, 1080).convert("RGB").save(fiche / "affiche-720x1080.png", optimize=True)
     print("identité générée")
 
 

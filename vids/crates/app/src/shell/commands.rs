@@ -7,7 +7,7 @@ use std::time::Duration;
 use openvids_core::edit::{Done, Mode, Op};
 use openvids_core::effects::{CROSSFADES, EFFECTS, TITLE_MOVES, TRANSITIONS};
 use openvids_core::{Blend, Id, Time};
-use openvids_media::{VideoCodec, hardware_encoders};
+use openvids_media::{VideoCodec, hardware_encoder};
 use tauri::State;
 use tauri::ipc::Response;
 
@@ -101,21 +101,22 @@ pub fn prefs_ui(shared: State<'_, Shared>, key: String, value: serde_json::Value
 }
 
 #[tauri::command]
-pub async fn catalog() -> Reply<Catalog> {
+pub fn catalog() -> Catalog {
+    Catalog {
+        effects: EFFECTS,
+        transitions: TRANSITIONS,
+        crossfades: CROSSFADES,
+        title_moves: TITLE_MOVES,
+        blends: Blend::ALL.iter().map(|(b, _, label)| (*b, *label)).collect(),
+    }
+}
+
+/// Par format d'export, l'encodeur de la carte graphique. À part du catalogue : essayer les pilotes prend du temps.
+#[tauri::command]
+pub async fn export_hardware() -> Reply<Vec<(String, String)>> {
     heavy(|| {
         let known = [("h264", VideoCodec::H264), ("h265", VideoCodec::H265), ("av1", VideoCodec::Av1)];
-        let hardware = known
-            .iter()
-            .filter_map(|(n, c)| hardware_encoders(*c).first().map(|e| ((*n).to_owned(), (*e).to_owned())))
-            .collect();
-        Ok(Catalog {
-            effects: EFFECTS,
-            transitions: TRANSITIONS,
-            crossfades: CROSSFADES,
-            title_moves: TITLE_MOVES,
-            blends: Blend::ALL.iter().map(|(b, _, label)| (*b, *label)).collect(),
-            hardware,
-        })
+        Ok(known.iter().filter_map(|(n, c)| Some(((*n).to_owned(), hardware_encoder(*c)?.to_owned()))).collect())
     })
     .await
 }

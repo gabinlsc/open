@@ -1,8 +1,12 @@
 //! Écrire un film : image, son, conteneur. Le fichier n'apparaît sous son vrai nom qu'une fois complet.
 
+use std::collections::BTreeMap;
 use std::ffi::{CString, c_int};
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::Mutex;
+use std::sync::mpsc::sync_channel;
+use std::time::Duration;
 
 use ffmpeg_sys_next as sys;
 use openvids_core::FrameRate;
@@ -161,10 +165,20 @@ pub struct Encoder {
     done: bool,
 }
 
-/// Encodeurs de la carte graphique qui marchent vraiment ici : chacun encode quelques images d'essai.
-pub fn hardware_encoders(codec: VideoCodec) -> Vec<&'static str> {
+/// Un pilote peut se figer pour de bon : passé ce délai, on fait sans lui.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// L'encodeur de la carte graphique qui marche vraiment ici, s'il y en a un : chacun encode quelques images d'essai, une
+/// seule fois par lancement. Peut prendre quelques secondes, jamais plus.
+pub fn hardware_encoder(codec: VideoCodec) -> Option<&'static str> {
+    static KNOWN: Mutex<BTreeMap<&str, bool>> = Mutex::new(BTreeMap::new());
     ff::init();
-    let works = |name: &&&'static str| {
+    codec.hardware().iter().copied().find(|&name| {
+        // Gardé pendant l'essai : deux pilotes qui démarrent ensemble se gênent parfois.
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&works) = known.get(name) {
+            return works;
+        }
         let s = VideoSettings {
             codec,
             width: 1280,
@@ -174,9 +188,23 @@ pub fn hardware_encoders(codec: VideoCodec) -> Vec<&'static str> {
             hardware: Some(name),
             fast: true,
         };
-        unsafe { trial(&s) }.is_ok()
-    };
-    codec.hardware().iter().filter(works).copied().collect()
+        // SAFETY: l'essai ne touche qu'à ce qu'il crée.
+        let works = within(PATIENCE, move || unsafe { trial(&s) }.is_ok()).unwrap_or(false);
+        known.insert(name, works);
+        works
+    })
+}
+
+/// Le résultat de `f`, s'il arrive à temps. Sinon, son fil est abandonné à son sort.
+fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = sync_channel(1);
+    std::thread::Builder::new()
+        .name("openvids-essai".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .ok()?;
+    rx.recv_timeout(limit).ok()
 }
 
 unsafe fn trial(s: &VideoSettings) -> Result<()> {
@@ -655,4 +683,18 @@ unsafe fn fill(f: &RawFrame, s: &VideoSettings, p: Planes<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frozen_driver_is_left_behind() {
+        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
+        let since = std::time::Instant::now();
+        assert_eq!(within(Duration::from_millis(50), || std::thread::sleep(Duration::from_secs(60))), None);
+        assert_eq!(within(Duration::from_secs(5), || panic!("pilote")), None::<()>);
+        assert!(since.elapsed() < Duration::from_secs(5));
+    }
 }

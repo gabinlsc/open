@@ -54,6 +54,7 @@ export const api = {
   prefs: (p: { expert?: boolean; hardware?: boolean; quality?: number; volume?: number; proxies?: boolean }) => call<void>("prefs_set", p),
   prefsUi: (key: string, value: unknown) => call<void>("prefs_ui", { key, value: value ?? null }),
   catalog: () => call<Catalog>("catalog"),
+  encoders: () => call<[string, string][]>("export_hardware"),
   fonts: () => call<string[]>("fonts_list"),
 
   mics: () => call<string[]>("mic_list"),

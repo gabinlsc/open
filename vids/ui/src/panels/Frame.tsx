@@ -43,7 +43,7 @@ export function Flips({ clip }: { clip: Clip }) {
 export function FrameFull({ clip }: { clip: Clip }) {
   const o = ofClip(clip);
   const handle = useStore((s) => s.handle);
-  const blends = useStore((s) => s.catalog?.blends ?? []);
+  const blends = useStore((s) => s.catalog?.blends) ?? [];
   const media = clip.content.kind === "media" || clip.content.kind === "sequence" || clip.content.kind === "angle";
   return (
     <>

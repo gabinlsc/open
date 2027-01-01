@@ -242,7 +242,7 @@ function Job({ job: j }: { job: JobDto }) {
 export function ExportFull() {
   const seq = useStore(sequence);
   const hardware = useStore((s) => s.status?.prefs.hardware ?? true);
-  const encoders = useStore((s) => s.catalog?.hardware);
+  const encoders = useStore((s) => s.encoders);
   const [format, setFormat] = useState<Format>("h264");
   const [size, setSize] = useState<[number, number] | null>(null);
   const [rate, setRate] = useState<FrameRate | null>(null);
@@ -259,7 +259,7 @@ export function ExportFull() {
   const length = range ? Math.max(0, range[1] - range[0]) : long;
   const settings: ExportSettings = { path: "", format, width: w, height: h, rate: r, videoKbps: kbps ?? bitrate(w, h, r, "high", format), audioKbps: audio, range, reframe, hardware: fast, captions };
   const weight = useEstimate(settings, length);
-  const encoder = encoders?.find(([f]) => f === format)?.[1];
+  const encoder = encoders.find(([f]) => f === format)?.[1];
   if (!seq) return null;
   const marked = seq.markIn !== null || seq.markOut !== null;
   return (

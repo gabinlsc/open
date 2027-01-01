@@ -374,7 +374,7 @@ function Recovery() {
 
 function Missing() {
   const p = useStore(project);
-  const missing = useStore((s) => s.snapshot?.missing ?? []);
+  const missing = useStore((s) => s.snapshot?.missing) ?? [];
   const run = useStore.getState().run;
   useEffect(() => {
     if (!missing.length) close();

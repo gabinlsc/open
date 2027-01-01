@@ -282,6 +282,34 @@ const parcours = {
   },
 
   /** Téléphone tenu debout, cadence variable ; image fixe ; mkv ; webm. */
+  /** Un pilote de carte graphique figé, puis un affichage qui casse : on continue, et le montage est intact. */
+  async panne(p, c) {
+    await p.deposer("rouge.mp4", "vert.mp4");
+    await p.expert(false);
+    // Les pilotes ne répondent jamais, et le catalogue se fait attendre.
+    await p.route(/\/(export_hardware|catalog)$/, () => undefined);
+    await p.aller();
+    // Sans `calme`, qui attendrait ces réponses.
+    await p.click(`[data-clip="${(await p.clip(0)).id}"]`);
+    await p.click(".expert");
+    await p.waitForTimeout(600);
+    for (const o of await p.locator(".group-tabs button").all()) await o.click({ timeout: 2000 }).catch(() => undefined);
+    c.vrai("Expert s'ouvre quand même", (await p.locator(".group-tabs button").count()) > 5 && p.erreurs.length === 0, JSON.stringify(p.erreurs).slice(0, 300));
+    await p.unroute(/\/(export_hardware|catalog)$/);
+    // Un catalogue absurde fait casser l'affichage.
+    await p.route(/\/catalog$/, (r) => r.fulfill({ json: { effects: 3, transitions: 3, crossfades: 3, titleMoves: 3, blends: 3 } }));
+    await p.aller();
+    await p.click(`[data-clip="${(await p.clip(0)).id}"]`);
+    await p.cliquer(".group-tabs >> text=Réglages");
+    await p.waitForSelector(".crash");
+    if (process.env.CAPTURES) await p.screenshot({ path: path.join(process.env.CAPTURES, "affichage-casse.png") });
+    await p.unroute(/\/catalog$/);
+    p.erreurs.length = 0;
+    await p.click(".crash >> text=Rouvrir l'affichage");
+    await p.waitForSelector(".group-tabs");
+    c.egal("le montage est là", noms((await p.seq()).video[0]), ["rouge", "vert"]);
+  },
+
   async formats(p, c, dossier) {
     await p.deposer("telephone.mov", "ecran.mkv", "web.webm", "photo.png");
     const s = await p.seq();

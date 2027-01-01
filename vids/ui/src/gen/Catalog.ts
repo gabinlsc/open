@@ -6,8 +6,4 @@ import type { Named } from "./Named";
 /**
  * Ce que le moteur sait faire : l'interface n'en garde aucune liste.
  */
-export type Catalog = { effects: Array<EffectSpec>, transitions: Array<Named>, crossfades: Array<Named>, titleMoves: Array<Named>, blends: Array<[Blend, string]>, 
-/**
- * Encodeurs de la carte graphique, par format.
- */
-hardware: Array<[string, string]>, };
+export type Catalog = { effects: Array<EffectSpec>, transitions: Array<Named>, crossfades: Array<Named>, titleMoves: Array<Named>, blends: Array<[Blend, string]>, };

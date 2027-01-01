@@ -62,6 +62,8 @@ export interface UiState {
   snapshot: Snapshot | null;
   status: AppStatus | null;
   catalog: Catalog | null;
+  /** Par format d'export, l'encodeur de la carte graphique. */
+  encoders: [string, string][];
   fonts: string[];
   lang: Lang;
   theme: ThemeChoice;
@@ -154,6 +156,7 @@ export const useStore = create<UiState>()((set, get) => ({
   snapshot: null,
   status: null,
   catalog: null,
+  encoders: [],
   fonts: [],
   lang: initLang(),
   theme: "system",
@@ -210,6 +213,8 @@ export const useStore = create<UiState>()((set, get) => ({
         guides: ui.guides === true,
       });
       if ((await api.recoveryList().catch(() => [])).length > 0) set({ dialog: { kind: "recovery" } });
+      // L'un après l'autre, mais aucun n'attend l'essai des pilotes de la carte graphique.
+      void api.encoders().then((encoders) => set({ encoders }), () => undefined);
       set({ catalog: await api.catalog() });
       set({ fonts: await api.fonts() });
     } catch (e) {

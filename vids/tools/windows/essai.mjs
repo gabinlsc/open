@@ -160,10 +160,18 @@ const exporter = async (nom, reglages) => {
       console.log(`      ${nom} : ${j.state}, ${Date.now() - debut} ms, ${j.bytes} octets ${j.error ?? ""}`);
       return [j, fichier];
     }
-    if (Date.now() - debut > 240000) throw new Error(`export trop long : ${JSON.stringify(j)}`);
+    // Sans carte graphique, ces machines mettent une à quatre minutes.
+    if (Date.now() - debut > 420000) throw new Error(`export trop long : ${JSON.stringify(j)}`);
     await attendre(500);
   }
 };
+await etape("encodeurs de la carte", async () => {
+  const debut = Date.now();
+  const trouves = await moteur("export_hardware");
+  // Trois formats, dix secondes au plus par pilote, même figé.
+  verifier("les pilotes répondent, ou on fait sans eux", Date.now() - debut < 120000, trouves);
+  console.log(`      ${JSON.stringify(trouves)}, ${Date.now() - debut} ms`);
+});
 await etape("exporter", async () => {
   for (const [nom, r] of [["export.mp4", {}], ["export-carte.mp4", { hardware: true }]]) {
     const [j, fichier] = await exporter(nom, r);

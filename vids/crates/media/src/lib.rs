@@ -18,7 +18,7 @@ mod video;
 
 pub use audio::{AudioReader, CHUNK, Chunk, Peaks, peaks};
 pub use encode::{
-    AudioCodec, AudioSettings, Container, Encoder, Planes, Settings, VideoCodec, VideoSettings, hardware_encoders,
+    AudioCodec, AudioSettings, Container, Encoder, Planes, Settings, VideoCodec, VideoSettings, hardware_encoder,
 };
 pub use ff::{Frame, Matrix, Pixels, Plane, versions};
 pub use light::light;

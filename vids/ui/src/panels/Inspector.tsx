@@ -129,7 +129,7 @@ function SoundFields({ clip: c }: { clip: Clip }) {
 
 /** Les effets d'un clip, d'une piste ou de la sortie, dans l'ordre où ils s'appliquent. */
 export function EffectStack({ owner: o, sound, masks }: { owner: Owner; sound: boolean; masks: Clip | null }) {
-  const specs = useStore((s) => s.catalog?.effects ?? []);
+  const specs = useStore((s) => s.catalog?.effects) ?? [];
   const list = specs.filter((s) => (s.family === "sound") === sound);
   return (
     <Fold

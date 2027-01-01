@@ -11,7 +11,7 @@ use openvids_core::{Caption, Clip, Fit, FrameRate, Id, Project, Time, subtitles}
 use openvids_gpu::{Compositor, GpuError, Images, PlanesData, Reading, Source, Tex};
 use openvids_media::{
     AudioCodec, AudioSettings, Container, Encoder, Gif, MediaError, Planes, Settings, Stills, VideoCodec,
-    VideoSettings, hardware_encoders,
+    VideoSettings, hardware_encoder,
 };
 use openvids_sound::Mixer;
 use serde::{Deserialize, Serialize};
@@ -238,8 +238,7 @@ pub fn run(
     if project.media.iter().any(|m| same(Path::new(&m.path))) {
         return Err(ExportError::Busy);
     }
-    let hardware =
-        if set.hardware { set.format.parts().1.and_then(|c| hardware_encoders(c).first().copied()) } else { None };
+    let hardware = if set.hardware { set.format.parts().1.and_then(hardware_encoder) } else { None };
     let mut dressed = Project::clone(project);
     if let Some(s) = dressed.sequence_mut(sequence) {
         s.captions.hidden = set.captions != Captioning::Image;

@@ -56,7 +56,7 @@ const H = 260;
 /** Courbes des réglages animés du clip choisi : on déplace les clés, on choisit la façon d'aller de l'une à l'autre. */
 export function Keyframes() {
   const c = useStore(current);
-  const specs = useStore((s) => s.catalog?.effects ?? []);
+  const specs = useStore((s) => s.catalog?.effects) ?? [];
   const [path, setPath] = useState<string | null>(null);
   const list = useMemo(() => (c ? animated(c) : []), [c]);
   const now = list.find((x) => x.path === path) ?? list[0];

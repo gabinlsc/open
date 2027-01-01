@@ -244,6 +244,7 @@ fn commands(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
         commands::prefs_set,
         commands::prefs_ui,
         commands::catalog,
+        commands::export_hardware,
         commands::fonts_list,
         commands::project_new,
         commands::project_open,

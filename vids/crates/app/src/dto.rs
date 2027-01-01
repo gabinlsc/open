@@ -287,8 +287,6 @@ pub struct Catalog {
     pub crossfades: &'static [Named],
     pub title_moves: &'static [Named],
     pub blends: Vec<(Blend, &'static str)>,
-    /// Encodeurs de la carte graphique, par format.
-    pub hardware: Vec<(String, String)>,
 }
 
 /// Une chose qui ne passe pas dans un autre logiciel, et combien de fois.

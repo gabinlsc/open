@@ -307,6 +307,9 @@ input[type="color"]::-webkit-color-swatch { border: 1px solid rgba(128, 128, 128
 /* Accueil */
 .home { flex: 1; overflow-y: auto; min-height: 0; }
 .home-in { display: grid; gap: 32px; width: min(1000px, 100% - 64px); margin: 0 auto; padding: 32px 0 48px; }
+.crash { height: 100%; display: grid; align-content: center; justify-items: start; gap: 14px; max-width: 460px; margin: 0 auto; padding: 24px; }
+.crash h1 { font-size: 34px; font-weight: 850; letter-spacing: -0.04em; line-height: 1.05; }
+.crash .btn { margin-top: 10px; }
 .drop { display: grid; grid-template-columns: 1fr auto; align-items: center; min-height: 280px; border-radius: 28px 140px 28px 28px; background: var(--tools); color: #fff; overflow: hidden; }
 :root[data-theme="dark"] .drop { background: #5e2370; }
 .drop-text { display: grid; justify-items: start; gap: 24px; padding: 40px 0 40px 48px; }

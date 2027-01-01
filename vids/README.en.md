@@ -16,7 +16,7 @@ The **Expert** switch shows everything else, on the same project, and Vids remem
 - **Text**: titles, shapes, credits, SRT and VTT subtitles, on-device transcription in 16 languages.
 - **Comfort**: custom shortcuts, Ctrl+K palette, workspaces, export queue, scene and silence detection, round trip with OpenPics, exchange through OpenTimelineIO, XML (Final Cut 7) and EDL.
 
-**In**: MP4, MOV, MKV, WebM, common sounds and images, including vertical and variable frame rate phone videos. **Out**: H.264, H.265, AV1, ProRes, DNxHR, WebM, GIF, PNG sequence, M4A, MP3, WAV, FLAC.
+**In**: MP4, MOV, MKV, WebM, MTS, AVI, common sounds and images, including vertical and variable frame rate phone videos and interlaced camcorder footage. **Out**: H.264, H.265, AV1, ProRes, DNxHR, WebM, GIF, PNG sequence, M4A, MP3, WAV, FLAC.
 
 A project is an `.ovid` file, plain readable JSON. Vids keeps a safety copy every fifteen seconds and offers it after a crash.
 

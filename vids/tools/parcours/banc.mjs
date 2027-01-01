@@ -83,8 +83,9 @@ export async function page(port, o = {}) {
   // Un refus du moteur (400) arrive à l'interface, qui le montre : ce n'est pas une panne.
   p.on("console", (m) => m.type() === "error" && !m.text().includes("400") && p.erreurs.push(m.text()));
   p.aller = async () => {
-    await p.goto(`http://127.0.0.1:${port}/`);
-    await p.waitForSelector(".appbar");
+    // La première page d'une machine froide peut être longue : navigateur, polices et carte graphique logicielle démarrent.
+    await p.goto(`http://127.0.0.1:${port}/`, { timeout: 60000 });
+    await p.waitForSelector(".appbar", { timeout: 60000 });
   };
   await p.aller();
 
@@ -295,6 +296,14 @@ export function suite(fichier) {
     out.push([max < 40 ? "n" : "rvb"[rgb.indexOf(max)], x === w ? null : (Math.round(x / 8) + 149) % 150]); // le carré part de 8
   }
   return out;
+}
+
+/** Points qui jurent avec ceux du dessus et du dessous : les peignes d'un film entrelacé, sur la partie haute de l'image. */
+export function peignes(fichier, s) {
+  const px = lire("ffmpeg", ["-v", "error", "-ss", String(s), "-i", fichier, "-frames:v", "1", "-vf", "crop=1280:600:0:60", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+  let n = 0;
+  for (let i = 1280; i < px.length - 1280; i++) n += (px[i] - px[i - 1280]) * (px[i] - px[i + 1280]) > 900;
+  return n;
 }
 
 /** À quel point l'image change d'une image à l'autre (0 : fixe). */

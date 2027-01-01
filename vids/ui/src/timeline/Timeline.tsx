@@ -753,8 +753,8 @@ const ClipView = memo(function ClipView({ clip: c, sound, media, missing, tint, 
           {badge && <b className="nums">{badge.replace(".", comma())}</b>}
         </span>
       )}
-      {c.transitionIn && <Join edge="start" width={w(c.transitionIn.duration)} />}
-      {c.transitionOut && <Join edge="end" width={w(c.transitionOut.duration)} />}
+      {c.transitionIn && <Join edge="start" width={w(c.transitionIn.duration)} top={bar} />}
+      {c.transitionOut && <Join edge="end" width={w(c.transitionOut.duration)} top={bar} />}
       {gain && <Gain clip={c} width={width} height={height - bar} top={bar} pps={pps} act={act} />}
       {!video && c.sound.fadeIn > 0 && <Fade width={w(c.sound.fadeIn)} edge="start" top={bar} />}
       {!video && c.sound.fadeOut > 0 && <Fade width={w(c.sound.fadeOut)} edge="end" top={bar} />}
@@ -774,8 +774,8 @@ const ClipView = memo(function ClipView({ clip: c, sound, media, missing, tint, 
   );
 });
 
-function Join({ edge, width }: { edge: "start" | "end"; width: number }) {
-  return <s className={`join ${edge}`} style={{ width: Math.max(6, width) }} aria-hidden="true" />;
+function Join({ edge, width, top }: { edge: "start" | "end"; width: number; top: number }) {
+  return <s className={`join ${edge}`} style={{ width: Math.max(6, width), top }} aria-hidden="true" />;
 }
 
 function Fade({ width, edge, top }: { width: number; edge: "start" | "end"; top: number }) {

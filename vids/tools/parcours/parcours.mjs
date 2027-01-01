@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { S, agite, banc, blancs, lufs, niveau, bips, couleur, fabrique, fabriquer, finir, media, page, proche, sonde, suite, vertir } from "./banc.mjs";
+import { S, agite, banc, blancs, lufs, niveau, bips, couleur, fabrique, fabriquer, finir, media, page, peignes, proche, sonde, suite, vertir } from "./banc.mjs";
 
 const ROUGE = [187, 44, 43];
 const VERT = [45, 157, 75];
@@ -317,6 +317,16 @@ const parcours = {
     await p.exporter(film);
     const n = suite(film).map((x) => x[1]);
     c.vrai("à l'export aussi, image après image", n.length >= 149 && n.slice(6, 148).every((x, i) => x === n[5] + i + 1), JSON.stringify([n.length, n.slice(0, 20)]));
+    // Entrelacé : deux instants mêlés dans chaque image, une ligne sur deux.
+    const avant = peignes(media("entrelace.mts"), 1);
+    await p.menu("Fichier", "Nouveau projet");
+    await p.cliquer("text=Ne pas enregistrer");
+    await p.deposer("entrelace.mts");
+    const lisse = path.join(dossier, "lisse.mp4");
+    await p.cliquer(".rail >> text=Exporter");
+    await p.cliquer(".use >> text=Format du film");
+    await p.exporter(lisse);
+    c.vrai("plus de peignes", avant > 5000 && peignes(lisse, 1) < avant / 50, JSON.stringify([avant, peignes(lisse, 1)]));
   },
 
   async export(p, c, dossier) {

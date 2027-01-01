@@ -16,7 +16,7 @@ L'interrupteur **Expert** montre le reste, sur le même projet, et Vids s'en sou
 - **Texte** : titres, formes, générique, sous-titres SRT et VTT, transcription sur l'ordinateur en 16 langues.
 - **Confort** : raccourcis modifiables, palette Ctrl+K, espaces de travail, file d'export, détection des changements de plan et des silences, aller-retour avec OpenPics, échange en OpenTimelineIO, XML (Final Cut 7) et EDL.
 
-**En entrée** : MP4, MOV, MKV, WebM, les sons et les images courants, y compris les vidéos de téléphone verticales ou à cadence variable. **En sortie** : H.264, H.265, AV1, ProRes, DNxHR, WebM, GIF, suite de PNG, M4A, MP3, WAV, FLAC.
+**En entrée** : MP4, MOV, MKV, WebM, MTS, AVI, les sons et les images courants, y compris les vidéos de téléphone verticales ou à cadence variable et les films de caméscope entrelacés. **En sortie** : H.264, H.265, AV1, ProRes, DNxHR, WebM, GIF, suite de PNG, M4A, MP3, WAV, FLAC.
 
 Le projet est un fichier `.ovid`, du JSON lisible. Vids en garde une copie de secours toutes les quinze secondes et la propose après un plantage.
 

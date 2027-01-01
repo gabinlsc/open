@@ -23,6 +23,8 @@ plan bleu.mp4 0x3050C0 30000/1001 4 440 &
 wait
 # Caméscope : l'image commence un peu après le son, comme souvent.
 a camescope.mts f -itsoffset 0.05 -i vert.mp4 -i vert.mp4 -map 0:v -map 1:a -c copy
+# Entrelacé : une ligne sur deux a un cinquantième de seconde de retard, et la barre blanche bouge vite.
+a entrelace.mts f -f lavfi -i "color=0x202020:s=1280x720:r=50:d=2[b];color=white:s=80x720:r=50:d=2[w];[b][w]overlay=x='mod(n*12,1200)':y=0,tinterlace=interleave_top,fieldorder=tff" -c:v mpeg2video -flags +ildct+ilme -b:v 20M
 # Téléphone : filmé debout (rotation dans le fichier), cadence variable.
 a telephone.mov bash -c 'ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1280x720:r=60:d=4" -f lavfi -i "sine=f=520:d=4:r=44100" -vf "select='"'"'not(mod(n\,2))+gt(mod(n\,7)\,4)'"'"'" -fps_mode vfr -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -video_track_timescale 600 base-tel.mov && ffmpeg -hide_banner -loglevel error -y -display_rotation 90 -i base-tel.mov -c copy "$1" && rm base-tel.mov' _ &
 a ecran.mkv f -f lavfi -i "testsrc2=s=1920x1080:r=25:d=5" -f lavfi -i "sine=f=300:d=5" "${H264[@]}" -c:a libopus &

@@ -33,7 +33,7 @@ Un `Time` est un entier : 1 seconde = 705 600 000 unités. Ce nombre se divise e
 `core::plan(séquence, instant)` dit quoi dessiner ; `gpu` le dessine ; `sound` fait de même pour un bloc de son. **L'aperçu et l'export appellent les mêmes fonctions**, seule la destination change (fenêtre ou encodeur).
 
 - **Lecture** : l'horloge est le nombre d'échantillons joués par la carte son. L'image affichée est celle de cet instant ; en retard, on saute des images, jamais du son. Sans carte son, une horloge monotone prend le relais.
-- **Décodage** : un lecteur par média, un cache d'images borné en octets (un quart de la mémoire, 1,5 Go au plus), des images préparées à l'avance pendant la lecture. Le reste relit le disque : la durée du montage ne change rien à la mémoire occupée.
+- **Décodage** : un lecteur par média, un cache d'images borné en octets (un quart de la mémoire, 1,5 Go au plus), des images préparées à l'avance pendant la lecture. Tous les décodeurs puisent dans la même réserve d'images, et les fichiers ouverts depuis longtemps se ferment d'eux-mêmes. Le reste relit le disque : la durée du montage ne change rien à la mémoire occupée.
 - **Affichage** : une fenêtre enfant native par moniteur, comme Pics. L'interface web ne reçoit que des vignettes, des formes d'onde et des mesures.
 - **Couleurs** : on assemble dans le signal Rec.709, en 16 bits flottants. Une vidéo ordinaire ressort donc à l'identique, sans aller-retour. L'exposition et la balance calculent en linéaire ; le flou reste dans le signal, comme les monteurs en ont l'habitude. Le HDR (HLG, PQ) est ramené en Rec.709 à l'entrée, avec une épaule douce dans les hautes lumières.
 

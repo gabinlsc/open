@@ -490,7 +490,7 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
 .clip.on { box-shadow: inset 0 0 0 2px var(--accent-text); }
 .clip.on::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent-text), inset 0 0 0 3px var(--surface); pointer-events: none; }
 .clip.last::after { box-shadow: inset 0 0 0 3px var(--sun), inset 0 0 0 4px rgba(20, 20, 24, 0.55); }
-.clip-name { position: absolute; top: 1px; left: 6px; display: flex; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 600; line-height: 15px; pointer-events: none; }
+.clip-name { position: absolute; z-index: 2; top: 1px; left: 6px; display: flex; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 600; line-height: 15px; pointer-events: none; }
 .clip-name svg { flex: none; }
 .clip-name b { padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--tint-ink) 18%, transparent); font-weight: 700; }
 .clip-name u { flex: none; width: 5px; height: 5px; border-radius: 99px; background: currentColor; }
@@ -500,7 +500,7 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
 .grip.end { right: 0; }
 .simple .clip.alone .grip { width: 11px; background: var(--sun); }
 .simple .clip.alone .grip::after { content: ""; position: absolute; top: 50%; left: 4px; width: 3px; height: 16px; margin-top: -8px; border-radius: 9px; background: var(--on-sun); }
-.join { position: absolute; z-index: 1; top: 0; bottom: 0; background: linear-gradient(to bottom right, transparent 49.5%, rgba(255, 255, 255, 0.75) 50%), rgba(20, 20, 24, 0.42); pointer-events: none; }
+.join { position: absolute; z-index: 1; bottom: 0; background: linear-gradient(to bottom right, transparent 49.5%, rgba(255, 255, 255, 0.75) 50%), rgba(20, 20, 24, 0.42); pointer-events: none; }
 .join.start { left: 0; }
 .join.end { right: 0; }
 .gain { position: absolute; left: 0; overflow: visible; pointer-events: none; }

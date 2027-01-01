@@ -9,7 +9,7 @@ use ffmpeg_sys_next as sys;
 use openvids_core::Time;
 
 use crate::ff::{self, Codec, EAGAIN, Frame, Input, Packet, RawFrame, check, from_time, to_time};
-use crate::{MediaError, Result, reserve};
+use crate::{MediaError, Result, comb, reserve};
 
 /// Au-delà de cet écart vers l'avant, chercher l'image clé la plus proche va plus vite que tout décoder.
 const FORWARD: Time = Time::millis(1500);
@@ -307,8 +307,11 @@ impl VideoReader {
             }
             if ff::layout((*raw.0).format).is_none() {
                 raw = self.convert(raw)?;
-            } else if !on_card && !reserve::direct((*self.codec.0).codec) {
+            } else if !on_card && (!reserve::direct((*self.codec.0).codec) || comb::interlaced(&raw)) {
                 raw = reserve::own(self.codec.0, raw)?;
+            }
+            if comb::interlaced(&raw) {
+                comb::smooth(&raw);
             }
             Ok(Frame::adopt(raw, t))
         }

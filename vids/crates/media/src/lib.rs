@@ -3,6 +3,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 mod audio;
+mod comb;
 mod encode;
 mod ff;
 mod light;

@@ -13,7 +13,7 @@ La suite créative libre et gratuite. Pas de compte, pas de télémétrie : tout
 | | Module | Pour quoi faire | Système |
 |---|---|---|---|
 | <img src="site/assets/brand/pics-icone.svg" alt="" width="40"> | [**Pics**](pics/) (OpenPics) | Retoucher, détourer et composer des images | Windows 10 et 11 |
-| <img src="site/assets/brand/vids-icone.svg" alt="" width="40"> | [**Vids**](vids/) (OpenVids) | Monter des vidéos | Windows 10 et 11, bientôt |
+| <img src="site/assets/brand/vids-icone.svg" alt="" width="40"> | [**Vids**](vids/) (OpenVids) | Monter des vidéos | Windows 10 et 11 |
 
 ## Le dépôt
 

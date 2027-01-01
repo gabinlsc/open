@@ -792,6 +792,7 @@ export const UI: Record<string, string> = {
   "Valider": "OK",
   "Variable": "Variable",
   "Verrouiller": "Lock",
+  "Déverrouiller": "Unlock",
   "Version": "Version",
   "Vert": "Green",
   "Vertical": "Vertical",

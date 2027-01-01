@@ -15,9 +15,18 @@ export function Headers({ rows, height, expert, onHeight }: { rows: Row[]; heigh
 
 const patch = (id: number, p: object) => void useStore.getState().edit({ op: "patch_track", id, patch: p });
 
-/** Mode Simple : un dessin, et un bouton pour couper le son ou cacher. */
+/** Mode Simple : un dessin, et un bouton pour couper le son ou cacher. Une piste verrouillée en mode Expert se déverrouille ici aussi. */
 function Plain({ row }: { row: Row }) {
   const { track, video, main } = row;
+  if (row.locked.length) {
+    return (
+      <div className="tl-head plain" style={{ top: row.y, height: row.height }}>
+        <button aria-label={t("Déverrouiller")} title={t("Déverrouiller")} onClick={() => row.locked.forEach((id) => patch(id, { locked: false }))}>
+          <Icon name="lock" size={20} />
+        </button>
+      </div>
+    );
+  }
   const label = track.muted ? (video ? t("Montrer") : t("Remettre le son")) : video ? t("Cacher") : t("Couper le son");
   return (
     <div className="tl-head plain" style={{ top: row.y, height: row.height }}>

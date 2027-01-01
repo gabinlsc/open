@@ -16,6 +16,8 @@ export interface Row {
   y: number;
   height: number;
   clips: Clip[];
+  /** Pistes verrouillées que montre cette rangée : la sienne et, en mode Simple, celles du son dessiné dans l'image. */
+  locked: number[];
 }
 
 export const HEIGHTS = { film: 92, above: 38, sound: 50, video: 58, audio: 50 };
@@ -35,9 +37,12 @@ export function twins(s: Sequence): Map<number, Clip> {
 
 export function rows(s: Sequence, expert: boolean, heights: Record<number, number>): Row[] {
   const out: Row[] = [];
+  const sounds = expert ? new Map<number, Clip>() : twins(s);
   let y = 0;
   const add = (track: Track, video: boolean, index: number, main: boolean, height: number, clips: Clip[]) => {
-    out.push({ track, video, index, main, y, height, clips });
+    const shown = new Set(expert || !video ? [] : clips.map((c) => sounds.get(c.id)?.id));
+    const under = s.audio.filter((a) => shown.size && a.clips.some((c) => shown.has(c.id)));
+    out.push({ track, video, index, main, y, height, clips, locked: [track, ...under].filter((x) => x.locked).map((x) => x.id) });
     y += height + GAP;
   };
   if (expert) {
@@ -46,7 +51,7 @@ export function rows(s: Sequence, expert: boolean, heights: Record<number, numbe
     s.audio.forEach((t, i) => add(t, false, i, false, heights[t.id] ?? HEIGHTS.audio, t.clips));
     return out;
   }
-  const hidden = new Set([...twins(s).values()].map((c) => c.id));
+  const hidden = new Set([...sounds.values()].map((c) => c.id));
   for (let i = s.video.length - 1; i > 0; i--) if (s.video[i]!.clips.length) add(s.video[i]!, true, i, false, HEIGHTS.above, s.video[i]!.clips);
   if (s.video[0]) add(s.video[0], true, 0, true, HEIGHTS.film, s.video[0].clips);
   s.audio.forEach((t, i) => {

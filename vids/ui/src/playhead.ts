@@ -51,7 +51,7 @@ export function onTick(tick: Tick): void {
 
 /** Position dite par le moteur, sans attendre qu'il la confirme : la tête suit la souris. */
 export function setHead(which: Which, t: number): void {
-  heads[which] = { t: Math.max(0, t), speed: null, at: performance.now() };
+  heads[which] = { t: Math.max(0, Math.round(t)), speed: null, at: performance.now() };
   asked = { which, t: heads[which].t, until: performance.now() + 400 };
   wake();
 }
@@ -60,7 +60,8 @@ export function head(which: Which = "program"): number {
   const h = heads[which];
   if (h.speed === null) return h.t;
   // Jamais plus d'un dixième de seconde d'avance : si le moteur peine, la tête l'attend.
-  return h.t + Math.min(0.1, (performance.now() - h.at) / 1000) * h.speed * SECOND;
+  // Le moteur compte en entiers : une tête à virgule ferait refuser le geste.
+  return Math.round(h.t + Math.min(0.1, (performance.now() - h.at) / 1000) * h.speed * SECOND);
 }
 
 /** Vitesse demandée, sans attendre le moteur : deux appuis rapprochés sur L doublent bien la vitesse. */

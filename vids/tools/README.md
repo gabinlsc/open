@@ -4,6 +4,7 @@ Rien ici ne fait partie de l'application installée. Tout se sert **du vrai mote
 
 - `parcours/` : la vraie interface branchée sur le vrai moteur, dans un navigateur. `parcours.mjs` fait ce que ferait une personne (couper, étalonner, exporter…), puis relit le fichier exporté.
 - `medias.sh` : fabrique les vidéos, images et sons d'essai, donc sans droits à gérer. Rien n'est gardé dans git.
+- `parcours/singe.mjs` : des gestes au hasard, pour trouver ce que personne n'a pensé à essayer. `node tools/parcours/singe.mjs 31 expert 60` : graine, mode, secondes.
 - `showcase/`, `parcours/captures.mjs` : les vidéos de démonstration, dessinées par du code, et les captures du site.
 - `promo/`, `parcours/tournage.mjs` : la musique et le film de présentation.
 - `licences.py` : rassemble les licences des dépendances pour la fenêtre « À propos ».

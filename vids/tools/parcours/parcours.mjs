@@ -515,6 +515,13 @@ const parcours = {
     await p.cliquer(`[data-clip="${b}"]`, { force: true });
     await p.touche("Delete");
     c.egal("piste verrouillée : rien ne part", (await p.seq()).video[0].clips.length, 3);
+    // Revenu en mode Simple, on n'est pas coincé : un cadenas ouvre l'image et son son.
+    await p.expert(false);
+    await p.cliquer('[aria-label="Déverrouiller"]');
+    await p.calme();
+    s = await p.seq();
+    c.egal("déverrouillée en mode Simple", [s.video[0].locked, s.audio[0].locked], [false, false]);
+    await p.expert();
     await p.moteur("edit_apply", { op: { op: "patch_track", id: piste.id, patch: { locked: false, muted: true } } });
     await p.aller_a(1);
     c.vrai("piste muette : image noire", proche(await p.pixel(0.5, 0.1), [0, 0, 0], 4));
